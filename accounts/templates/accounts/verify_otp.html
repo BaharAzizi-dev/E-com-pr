@@ -1,0 +1,12 @@
+﻿{% extends 'base.html' %}
+{% block content %}
+<h2>تایید کد</h2>
+<form method="post" action="/accounts/otp/verify/">
+  {% csrf_token %}
+  <input type="hidden" name="phone" value="{{ phone }}">
+  <label>کد ۶ رقمی</label>
+  <input type="text" name="code" maxlength="6" required>
+  <button type="submit">تایید</button>
+</form>
+{% if error %}<p>{{ error }}</p>{% endif %}
+{% endblock %}

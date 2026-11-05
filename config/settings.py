@@ -20,6 +20,7 @@ INSTALLED_APPS = [
     'django.contrib.sessions',
     'django.contrib.messages',
     'django.contrib.staticfiles',
+    'accounts',
     'core',
 ]
 
@@ -78,7 +79,10 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').exists() else []
 
-DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
+AUTHENTICATION_BACKENDS = [
+    'accounts.backends.PhoneBackend',
+    'django.contrib.auth.backends.ModelBackend',
+]
 
 PAYMENT_MODE = os.getenv('PAYMENT_MODE', 'mock').lower()
 

@@ -1,5 +1,10 @@
-{% extends 'base.html' %}
+﻿{% extends 'base.html' %}
 {% block content %}
-<h1>سلام دنیا</h1>
-<p>لایه پایه RTL</p>
+<h1>خانه</h1>
+{% if request.user.is_authenticated %}
+<p>سلام {{ request.user.phone }}</p>
+<p><a href="/accounts/logout/">خروج</a></p>
+{% else %}
+<p><a href="/accounts/otp/request/">ورود</a></p>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,10 @@
+﻿{% extends 'base.html' %}
+{% block content %}
+<h2>Dev Inbox (Mock)</h2>
+<table>
+<tr><th>ID</th><th>Phone</th><th>Code</th><th>Created</th></tr>
+{% for r in rows %}
+<tr><td>{{ r.0 }}</td><td>{{ r.1 }}</td><td>{{ r.2 }}</td><td>{{ r.3 }}</td></tr>
+{% endfor %}
+</table>
+{% endblock %}

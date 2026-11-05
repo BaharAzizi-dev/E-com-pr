@@ -1,0 +1,13 @@
+﻿{% extends 'base.html' %}
+{% block content %}
+<h2>ورود / ثبت‌نام</h2>
+<form method="post" action="/accounts/otp/request/">
+  {% csrf_token %}
+  <label>شماره موبایل</label>
+  <input type="text" name="phone" placeholder="09123456789" required>
+  <button type="submit">ارسال کد</button>
+</form>
+{% if sent %}
+<p>در صورت وجود یا عدم وجود حساب، کد برای شما ارسال شد.</p>
+{% endif %}
+{% endblock %}

@@ -19,7 +19,7 @@ No P1 work starts until G3 is passed and the week-9 items are done.
 
 ## Phase 0: setup (week 1)
 
-- [x] Team roles agreed: who owns payments and ledger, who owns catalog and UI, who owns jobs and tests
+- [ ] Team roles agreed: who owns payments and ledger, who owns catalog and UI, who owns jobs and tests
 - [x] Repository, branching rule and CI that runs the tests on every push
 - [x] PostgreSQL (or MySQL/InnoDB) running locally for everyone; no SQLite (NFR-04)
 - [x] Migrations tool set up; first migration creates every table in PRD Section 11

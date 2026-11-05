@@ -1,33 +1,47 @@
 ﻿import hashlib
-import random
+import hmac
+import logging
+import secrets
 from datetime import timedelta
 
 from django.conf import settings
 from django.db import connection, transaction
 from django.utils import timezone
 
-from core.settings_reader import get_system_setting
+from accounts.validators import validate_iranian_mobile
+
+logger = logging.getLogger(__name__)
 
 
-def hash_code(code):
-    return hashlib.sha256(str(code).encode('utf-8')).hexdigest()
+def _mask_phone(phone):
+    phone = str(phone)
+    if len(phone) <= 4:
+        return '***'
+    return '***' + phone[-4:]
+
+
+def hash_code(code, phone=None):
+    key = settings.SECRET_KEY
+    if phone is not None:
+        key = key + str(phone)
+    return hmac.new(key.encode('utf-8'), str(code).encode('utf-8'), hashlib.sha256).hexdigest()
 
 
 def generate_code():
-    return f'{random.randint(0, 999999):06d}'
+    return f'{secrets.randbelow(1000000):06d}'
 
 
-def _rate_key_phone(phone):
-    return f'phone:{phone}'
+def _rate_key_phone(phone, action):
+    return f'{action}:phone:{phone}'
 
 
-def _rate_key_ip(ip):
+def _rate_key_ip(ip, action):
     if not ip:
         return None
-    return f'ip:{ip}'
+    return f'{action}:ip:{ip}'
 
 
-def _check_rate_limit(key, max_hits=5, window_minutes=60):
+def _check_rate_limit(key, max_hits, window_minutes=60):
     if not key:
         return True
     now = timezone.now()
@@ -43,27 +57,46 @@ def _check_rate_limit(key, max_hits=5, window_minutes=60):
 
 
 def create_otp(phone, ip=None):
-    from accounts.validators import validate_iranian_mobile
     phone = validate_iranian_mobile(phone)
-    if not _check_rate_limit(_rate_key_phone(phone), max_hits=5, window_minutes=60):
-        raise ValueError('rate_limited')
-    if ip and not _check_rate_limit(_rate_key_ip(ip), max_hits=10, window_minutes=60):
-        raise ValueError('rate_limited')
-    code = generate_code()
-    code_h = hash_code(code)
     now = timezone.now()
+
+    if not _check_rate_limit(_rate_key_phone(phone, 'req'), max_hits=5, window_minutes=60):
+        raise ValueError('rate_limited')
+    if ip and not _check_rate_limit(_rate_key_ip(ip, 'req'), max_hits=10, window_minutes=60):
+        raise ValueError('rate_limited')
+
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT created_at FROM otp_challenge WHERE phone = %s ORDER BY id DESC LIMIT 1',
+            [phone],
+        )
+        row = cur.fetchone()
+    if row and (now - row[0]).total_seconds() < 60:
+        raise ValueError('cooldown')
+
+    code = generate_code()
+    code_h = hash_code(code, phone)
     expires_at = now + timedelta(minutes=2)
+
     with transaction.atomic():
         with connection.cursor() as cur:
+            cur.execute(
+                'UPDATE otp_challenge SET invalidated_at = %s WHERE phone = %s AND consumed_at IS NULL AND invalidated_at IS NULL',
+                [now, phone],
+            )
             cur.execute(
                 'INSERT INTO otp_challenge (phone, code_hash, created_at, expires_at, attempts, ip) VALUES (%s, %s, %s, %s, 0, %s)',
                 [phone, code_h, now, expires_at, ip],
             )
-    # Write to dev inbox in mock mode only
+
     if getattr(settings, 'PAYMENT_MODE', 'mock') == 'mock':
         try:
             with connection.cursor() as cur:
-                cur.execute('INSERT INTO demo.dev_inbox (phone, code, created_at) VALUES (%s, %s, %s)', [phone, code, now])
-        except Exception:
-            pass
+                cur.execute(
+                    'INSERT INTO demo.dev_inbox (phone, code, created_at) VALUES (%s, %s, %s)',
+                    [phone, code, now],
+                )
+        except Exception as exc:
+            logger.error('dev_inbox_write_failed phone=%s error=%s', _mask_phone(phone), exc)
+
     return code

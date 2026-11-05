@@ -1,11 +1,8 @@
-﻿from django.test import TestCase
-from django.urls import reverse
+﻿
 from django.conf import settings
-import os
+from django.test import TestCase
 
-from accounts.otp import create_otp, hash_code
-from django.contrib.auth import get_user_model
-from django.db import connection
+from accounts.otp import create_otp
 
 
 class OTPTests(TestCase):
@@ -13,8 +10,9 @@ class OTPTests(TestCase):
         pass
 
     def test_iranian_mobile_validation(self):
-        from accounts.validators import validate_iranian_mobile
         from django.core.exceptions import ValidationError
+
+        from accounts.validators import validate_iranian_mobile
         self.assertEqual(validate_iranian_mobile('09123456789'), '09123456789')
         with self.assertRaises(ValidationError):
             validate_iranian_mobile('123456')

@@ -1,8 +1,13 @@
+import hashlib
+
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import models
 
 
 class User(AbstractBaseUser):
+    password = None
+    last_login = None
+
     phone = models.CharField(max_length=11, unique=True)
     display_name = models.CharField(max_length=255, blank=True, default='')
     status = models.CharField(max_length=20, default='active')
@@ -19,9 +24,18 @@ class User(AbstractBaseUser):
     def __str__(self):
         return self.phone
 
+    @property
+    def is_active(self):
+        return self.status == 'active'
+
+    def get_session_auth_hash(self):
+        return hashlib.sha256(f'{self.pk}:{self.status}'.encode()).hexdigest()
+
 
 class UserRole(models.Model):
-    user = models.ForeignKey(User, on_delete=models.CASCADE, db_column='user_id', primary_key=True)
+    pk = models.CompositePrimaryKey('user', 'role')
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, db_column='user_id')
     role = models.CharField(max_length=20)
     status = models.CharField(max_length=20, default='active')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -29,7 +43,6 @@ class UserRole(models.Model):
     class Meta:
         db_table = 'user_role'
         managed = False
-        unique_together = (('user', 'role'),)
 
 
 class OtpChallenge(models.Model):
@@ -60,4 +73,38 @@ class AuditLog(models.Model):
 
     class Meta:
         db_table = 'audit_log'
+        managed = False
+
+
+class Store(models.Model):
+    seller = models.ForeignKey(User, on_delete=models.CASCADE, db_column='seller_id', to_field='id')
+    category_id = models.BigIntegerField()
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default='')
+    image_path = models.TextField(null=True, blank=True)
+    status = models.CharField(max_length=20, default='active')
+    delivery_instructions = models.TextField(blank=True, default='')
+    delivery_contact = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'store'
+        managed = False
+
+
+class Product(models.Model):
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, db_column='store_id')
+    category_id = models.BigIntegerField()
+    name = models.CharField(max_length=255)
+    description = models.TextField(blank=True, default='')
+    price = models.BigIntegerField()
+    stock_on_hand = models.IntegerField(default=0)
+    stock_reserved = models.IntegerField(default=0)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'product'
         managed = False

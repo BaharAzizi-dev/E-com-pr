@@ -1,87 +1,120 @@
-﻿import hashlib
-from datetime import timedelta
+import hmac
+import logging
 
-from django.contrib.auth import get_user_model, login
-from django.contrib.auth.backends import ModelBackend
+from django.contrib.auth import get_user_model
 from django.db import connection, transaction
 from django.utils import timezone
 
-from accounts.otp import hash_code
+from accounts.mixins import get_client_ip
+from accounts.otp import _check_rate_limit, _rate_key_ip, _rate_key_phone, hash_code
+from accounts.validators import validate_iranian_mobile
+from core.audit import write_audit
+
+logger = logging.getLogger(__name__)
 
 
-class PhoneBackend(ModelBackend):
+class PhoneBackend:
     def authenticate(self, request, phone=None, code=None):
         if not phone or not code:
             return None
-        phone = str(phone).strip()
-        code_h = hash_code(code)
+        try:
+            phone = validate_iranian_mobile(phone)
+        except Exception:
+            return None
+        ip = get_client_ip(request)
+
+        if ip and not _check_rate_limit(_rate_key_ip(ip, 'verify'), max_hits=10, window_minutes=60):
+            return None
+        if not _check_rate_limit(_rate_key_phone(phone, 'verify'), max_hits=5, window_minutes=60):
+            return None
+
         now = timezone.now()
         with transaction.atomic():
             with connection.cursor() as cur:
                 cur.execute(
-                    'SELECT id, attempts, expires_at, consumed_at, invalidated_at FROM otp_challenge WHERE phone = %s AND code_hash = %s ORDER BY id DESC FOR UPDATE',
-                    [phone, code_h],
+                    "SELECT id, code_hash, expires_at, attempts FROM otp_challenge "
+                    "WHERE phone = %s AND consumed_at IS NULL AND invalidated_at IS NULL AND expires_at > %s "
+                    "ORDER BY id DESC LIMIT 1 FOR UPDATE",
+                    [phone, now],
                 )
                 row = cur.fetchone()
                 if not row:
                     return None
-                cid, attempts, expires_at, consumed_at, invalidated_at = row
-                if consumed_at or invalidated_at:
+                cid, stored_hash, expires_at, attempts = row
+                computed = hash_code(code, phone)
+                if not hmac.compare_digest(stored_hash, computed):
+                    attempts = attempts + 1
+                    if attempts >= 5:
+                        cur.execute(
+                            'UPDATE otp_challenge SET attempts = %s, invalidated_at = %s WHERE id = %s',
+                            [attempts, now, cid],
+                        )
+                    else:
+                        cur.execute(
+                            'UPDATE otp_challenge SET attempts = %s WHERE id = %s',
+                            [attempts, cid],
+                        )
+                    if attempts >= 5:
+                        try:
+                            write_audit(None, 'otp_lockout', target_type='phone', reason='5 wrong OTP attempts', ip=ip)
+                        except Exception as exc:
+                            logger.error('audit_write_failed action=otp_lockout error=%s', exc)
                     return None
-                if expires_at < now:
-                    cur.execute('UPDATE otp_challenge SET invalidated_at = %s WHERE id = %s', [now, cid])
-                    return None
-                if attempts >= 5:
-                    cur.execute('UPDATE otp_challenge SET invalidated_at = %s WHERE id = %s', [now, cid])
-                    return None
-                cur.execute('UPDATE otp_challenge SET attempts = attempts + 1 WHERE id = %s', [cid])
-                new_attempts = attempts + 1
-                if new_attempts >= 5:
-                    cur.execute('UPDATE otp_challenge SET invalidated_at = %s WHERE id = %s', [now, cid])
-                    return None
-        with connection.cursor() as cur:
-            cur.execute(
-                'SELECT id, attempts, expires_at, consumed_at, invalidated_at FROM otp_challenge WHERE phone = %s AND code_hash = %s ORDER BY id DESC',
-                [phone, code_h],
-            )
-            row = cur.fetchone()
-        if not row:
-            return None
-        cid, attempts, expires_at, consumed_at, invalidated_at = row
-        if consumed_at or invalidated_at or expires_at < now or attempts >= 5:
-            return None
-        with transaction.atomic():
-            with connection.cursor() as cur:
-                cur.execute('UPDATE otp_challenge SET consumed_at = %s WHERE id = %s AND consumed_at IS NULL', [now, cid])
+                cur.execute(
+                    'UPDATE otp_challenge SET consumed_at = %s WHERE id = %s AND consumed_at IS NULL',
+                    [now, cid],
+                )
                 if cur.rowcount == 0:
                     return None
-                cur.execute('SELECT id FROM app_user WHERE phone = %s', [phone])
-                urow = cur.fetchone()
-                if urow:
-                    user_id = urow[0]
+                cur.execute(
+                    "INSERT INTO app_user (phone, display_name, status, created_at, last_login_at) "
+                    "VALUES (%s, '', 'active', %s, %s) ON CONFLICT (phone) DO NOTHING RETURNING id",
+                    [phone, now, now],
+                )
+                row = cur.fetchone()
+                if row:
+                    user_id = row[0]
+                    cur.execute(
+                        "INSERT INTO user_role (user_id, role, status, created_at) VALUES (%s, 'buyer', 'active', %s) "
+                        "ON CONFLICT (user_id, role) DO NOTHING",
+                        [user_id, now],
+                    )
                 else:
-                    cur.execute("INSERT INTO app_user (phone, display_name, status, created_at) VALUES (%s, '', 'active', %s) RETURNING id", [phone, now])
+                    cur.execute('SELECT id FROM app_user WHERE phone = %s', [phone])
                     user_id = cur.fetchone()[0]
-                    cur.execute("INSERT INTO user_role (user_id, role, status, created_at) VALUES (%s, 'buyer', 'active', %s)", [user_id, now])
-            User = get_user_model()
+                cur.execute('SELECT status FROM app_user WHERE id = %s', [user_id])
+                status = cur.fetchone()[0]
+
+        if status != 'active':
             try:
-                user = User.objects.get(pk=user_id)
-                # Don't save if no changes, just return user
-                try:
-                    if getattr(user, 'last_login_at') != now:
-                        user.last_login_at = now
-                        user.save(update_fields=['last_login_at'])
-                except Exception:
-                    pass
-            except Exception:
-                user = User(pk=user_id)
-                user.save_base(raw=True) if hasattr(user, 'save_base') else None
-            return user
+                write_audit(user_id, 'blocked_user_login_attempt', target_type='user', target_id=user_id, reason='user not active', ip=ip)
+            except Exception as exc:
+                logger.error('audit_write_failed action=blocked_user_login_attempt error=%s', exc)
+            return None
+
+        User = get_user_model()
+        try:
+            user = User.objects.get(pk=user_id)
+        except Exception as exc:
+            logger.error('user_load_failed user_id=%s error=%s', user_id, exc)
+            return None
+        user.last_login_at = now
+        try:
+            user.save(update_fields=['last_login_at'])
+        except Exception as exc:
+            logger.error('last_login_update_failed user_id=%s error=%s', user_id, exc)
+        try:
+            write_audit(user_id, 'login_success', target_type='user', target_id=user_id, ip=ip)
+        except Exception as exc:
+            logger.error('audit_write_failed action=login_success error=%s', exc)
+        return user
 
     def get_user(self, user_id):
         User = get_user_model()
         try:
             user = User.objects.get(pk=user_id)
-            return user
         except Exception:
             return None
+        if not user.is_active:
+            return None
+        return user

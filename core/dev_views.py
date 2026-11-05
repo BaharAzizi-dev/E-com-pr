@@ -8,6 +8,6 @@ def dev_inbox(request):
         raise Http404()
     from django.db import connection
     with connection.cursor() as cur:
-        cur.execute('SELECT id, phone, code, created_at FROM demo.dev_inbox ORDER BY id DESC LIMIT 100')
+        cur.execute('SELECT id, phone, code, created_at FROM demo.dev_inbox ORDER BY id DESC LIMIT 20')
         rows = cur.fetchall()
     return render(request, 'dev/inbox.html', {'rows': rows})

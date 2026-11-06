@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% block title %}{% if mode == 'edit' %}ویرایش محصول{% else %}افزودن محصول{% endif %}{% endblock %}
+{% block content %}
+<h1>{% if mode == 'edit' %}ویرایش محصول{% else %}افزودن محصول{% endif %}</h1>
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <p>توجه: موجودی فیزیکی نمی‌تواند کمتر از موجودی رزروشده باشد. (موجودی رزروشده توسط سیستم مدیریت می‌شود.)</p>
+  <button type="submit">ذخیره</button>
+</form>
+{% if mode == 'edit' and product %}
+  <h2>تصاویر (حداکثر ۳)</h2>
+  {% if image_error %}<p class="error">{{ image_error|escape }}</p>{% endif %}
+  <ul>
+  {% for img in images %}
+    <li><img src="{% url 'serve_product_image' img.id %}" style="max-width:120px;max-height:120px;"></li>
+  {% empty %}<li>تصویری ندارد.</li>{% endfor %}
+  </ul>
+  {% if images|length < 3 %}
+  <form method="post" enctype="multipart/form-data" action="{% url 'seller_product_image_upload' product.id %}">{% csrf_token %}
+    <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+    <button type="submit">بارگذاری تصویر</button>
+  </form>
+  {% endif %}
+{% endif %}
+{% endblock %}

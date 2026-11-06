@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}جستجو{% endblock %}
+{% block content %}
+<h1>جستجو</h1>
+<form method="get" action="{% url 'search' %}">
+  <input type="text" name="q" value="{{ q|escape }}" placeholder="جستجوی محصول یا فروشگاه">
+  <button type="submit">جستجو</button>
+</form>
+{% if q %}
+  {% if results %}
+  <ul>
+  {% for p in results %}
+    <li><a href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a> — {{ p.store.name|escape }} — {{ p.price_toman }} تومان — {{ p.stock_label }}</li>
+  {% endfor %}
+  </ul>
+  {% else %}
+  <p>نتیجه‌ای یافت نشد.</p>
+  {% endif %}
+{% endif %}
+{% endblock %}

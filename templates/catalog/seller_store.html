@@ -1,0 +1,21 @@
+{% extends 'base.html' %}
+{% block title %}فروشگاه من{% endblock %}
+{% block content %}
+<h1>فروشگاه من</h1>
+{% if store %}
+<p>نام: {{ store.name|escape }}</p>
+<p>وضعیت: {{ store.status }}</p>
+<p><a href="{% url 'seller_products' %}">مدیریت محصولات</a></p>
+{% else %}
+  {% if can_create %}
+  <h2>ایجاد فروشگاه</h2>
+  <form method="post">{% csrf_token %}
+    {{ form.as_p }}
+    <button type="submit">ایجاد</button>
+  </form>
+  {% else %}
+  <p>برای ایجاد فروشگاه باید فروشندهٔ تأییدشده باشید.</p>
+  <p><a href="{% url 'seller_apply' %}">درخواست فروشندگی</a></p>
+  {% endif %}
+{% endif %}
+{% endblock %}

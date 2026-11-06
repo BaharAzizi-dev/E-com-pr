@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}درخواست فروشندگی{% endblock %}
+{% block content %}
+<h1>درخواست فروشندگی</h1>
+{% if existing and existing.review_status == 'pending_review' %}
+<p>درخواست شما در حال بررسی است.</p>
+<p><a href="{% url 'seller_application_status' %}">مشاهده وضعیت</a></p>
+{% elif existing and existing.review_status == 'approved' %}
+<p>درخواست شما تأیید شده است.</p>
+<p><a href="{% url 'seller_store' %}">فروشگاه من</a></p>
+{% else %}
+{% if existing and existing.review_status == 'rejected' %}
+<p>درخواست قبلی رد شده است. می‌توانید دوباره درخواست دهید.</p>
+{% endif %}
+<form method="post">{% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">ارسال درخواست</button>
+</form>
+{% endif %}
+{% endblock %}

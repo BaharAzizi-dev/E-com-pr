@@ -1,0 +1,15 @@
+{% extends 'base.html' %}
+{% block title %}محصولات من{% endblock %}
+{% block content %}
+<h1>محصولات فروشگاه {{ store.name|escape }}</h1>
+<p><a href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
+<table border="1" cellpadding="4">
+  <tr><th>نام</th><th>قیمت (تومان)</th><th>موجودی فیزیکی</th><th>رزروشده</th><th>قابل فروش</th><th>فعال</th><th>ویرایش</th></tr>
+  {% for p in products %}
+  <tr>
+    <td>{{ p.name|escape }}</td><td>{{ p.price_toman }}</td><td>{{ p.stock_on_hand }}</td><td>{{ p.stock_reserved }}</td><td>{{ p.available }}</td><td>{{ p.is_active }}</td>
+    <td><a href="{% url 'seller_product_edit' p.id %}">ویرایش</a></td>
+  </tr>
+  {% empty %}<tr><td colspan="7">محصولی نیست.</td></tr>{% endfor %}
+</table>
+{% endblock %}

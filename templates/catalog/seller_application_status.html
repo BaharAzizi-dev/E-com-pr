@@ -1,0 +1,18 @@
+{% extends 'base.html' %}
+{% block title %}وضعیت درخواست فروشندگی{% endblock %}
+{% block content %}
+<h1>وضعیت درخواست فروشندگی</h1>
+{% if not profile %}
+<p>درخواستی ثبت نشده است.</p>
+<p><a href="{% url 'seller_apply' %}">ثبت درخواست</a></p>
+{% else %}
+<p>وضعیت: {{ profile.review_status }}</p>
+{% if profile.review_status == 'rejected' and profile.review_reason %}
+<p>دلیل رد: {{ profile.review_reason|escape }}</p>
+<p><a href="{% url 'seller_apply' %}">ارسال مجدد درخواست</a></p>
+{% endif %}
+{% if profile.review_status == 'approved' %}
+<p><a href="{% url 'seller_store' %}">مدیریت فروشگاه</a></p>
+{% endif %}
+{% endif %}
+{% endblock %}

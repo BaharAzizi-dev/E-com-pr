@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+{% block title %}{{ product.name }}{% endblock %}
+{% block content %}
+<h1>{{ product.name|escape }}</h1>
+<div>
+{% for img in images %}
+  <img src="{% url 'serve_product_image' img.id %}" alt="{{ product.name|escape }}" style="max-width:200px;max-height:200px;">
+{% endfor %}
+</div>
+<p>قیمت: {{ price_toman }} تومان</p>
+<p>وضعیت موجودی: {{ stock_label }}</p>
+<p>{{ product.description|escape }}</p>
+<label>تعداد: <input type="number" name="qty" value="1" min="1"></label>
+<button type="button" disabled>افزودن به سبد خرید</button>
+<p><small>سبد خرید در بخش بعدی پیاده‌سازی می‌شود.</small></p>
+{% endblock %}

@@ -1,0 +1,27 @@
+{% extends 'base.html' %}
+{% block title %}بررسی درخواست‌های فروشندگی{% endblock %}
+{% block content %}
+<h1>درخواست‌های فروشندگی</h1>
+{% if error %}<p class="error">{{ error|escape }}</p>{% endif %}
+<table border="1" cellpadding="4">
+  <tr><th>کاربر</th><th>نام فروشگاه</th><th>دسته فعالیت</th><th>خوابگاه/ساختمان</th><th>وضعیت</th><th>اقدام</th></tr>
+  {% for a in apps %}
+  <tr>
+    <td>{{ a.user_id }}</td>
+    <td>{{ a.store_name|escape }}</td>
+    <td>{{ a.activity_category|escape }}</td>
+    <td>{{ a.dorm_building|escape }}</td>
+    <td>{{ a.review_status }}</td>
+    <td>
+      {% if a.review_status == 'pending_review' %}
+      <form method="post" action="{% url 'admin_seller_application_review' a.user_id %}">{% csrf_token %}
+        <input type="text" name="reason" placeholder="دلیل (الزامی)" required>
+        <button name="action" value="approve" type="submit">تأیید</button>
+        <button name="action" value="reject" type="submit">رد</button>
+      </form>
+      {% else %}-{% endif %}
+    </td>
+  </tr>
+  {% empty %}<tr><td colspan="6">موردی نیست.</td></tr>{% endfor %}
+</table>
+{% endblock %}

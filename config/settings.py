@@ -24,6 +24,7 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'accounts',
     'core',
+    'catalog',
 ]
 
 MIDDLEWARE = [
@@ -75,6 +76,12 @@ USE_TZ = True
 
 STATIC_URL = 'static/'
 STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').exists() else []
+
+PRIVATE_UPLOADS_ROOT = Path(os.getenv('PRIVATE_UPLOADS_ROOT', str(BASE_DIR / 'private_uploads')))
+PRIVATE_UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
+MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_IMAGE_PIXELS = 25_000_000
+IMAGE_MAX_SIDE = 1600
 
 AUTH_USER_MODEL = 'core.User'
 

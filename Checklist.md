@@ -56,32 +56,34 @@ No P1 work starts until G3 is passed and the week-9 items are done.
 
 ## Seller application, catalog, store and products (F-03 to F-05)
 
+Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `seller_profile` row (user_id PK) back to `pending_review`, reset reviewer/reason, Audit Log keeps prior rejection reason in `before_state`; no new row/design change. (2) Dorm/building hidden from everyone except admins, including the seller; reapply re-enters it; “my application” shows status and rejection reason only. (3) `dorm_building` free text, trimmed + Persian/Arabic digits normalized, required, max 100 chars, escaped, never logged. (4) Application “activity category” chosen from active admin-managed categories; stored as the category name text in `seller_profile.activity_category` (text column unchanged). (5) Images: accept ≤5 MB and ≤25 MP (decompression-bomb guard), downscale to ≤1600 px longest side, re-encode to strip metadata; stored in gitignored `private_uploads/` outside static (path in settings). (6) Active product in an inactive store: its images are owner/admin only.
+
 **Seller application**
 
-- [ ] "Start selling" form: store name, description, activity category, private dorm/building, terms accepted (acceptance date stored)
-- [ ] Status `pending_review`; unapproved seller cannot create a store (AC-02)
-- [ ] Admin page: list applications, approve, or reject with a mandatory reason
-- [ ] Approval and rejection written to the Audit Log
-- [ ] Dorm/building visible to admins only (PRV-01)
+- [x] "Start selling" form: store name, description, activity category, private dorm/building, terms accepted (acceptance date stored) (evidence 2026-11-06: `catalog.tests.SellerApplicationTests.test_apply_reapply_*`, `test_dorm_hidden_from_seller_pages`/PRV-01; `manage.py test --noinput` 30 OK)
+- [x] Status `pending_review`; unapproved seller cannot create a store (AC-02) (evidence: `test_ac02_unapproved_cannot_create_store`; mutation: breaking approval/service gate is caught by AC-02+flow tests)
+- [x] Admin page: list applications, approve, or reject with a mandatory reason (evidence: `test_reject_requires_reason_and_audit`; mutation: removed reason enforcement → test failed, reverted)
+- [x] Approval and rejection written to the Audit Log (evidence: `test_reject_requires_reason_and_audit` checks `audit_log` reason/action)
+- [x] Dorm/building visible to admins only (PRV-01) (evidence: `test_dorm_hidden_from_seller_pages` asserts admin page contains dorm, seller status/apply/public pages do not)
 
 **Categories and browsing**
 
-- [ ] Admin manages flat category list (name, active, order)
-- [ ] Homepage: search box, categories, newest products
-- [ ] Category page lists stores with at least one active in-stock product
-- [ ] Inactive or empty categories hidden
-- [ ] Search by product and store name; active items only; "no results" message
-- [ ] Product detail: up to 3 images, price, stock label (in stock, limited under 5, out of stock), quantity, add to cart
+- [x] Admin manages flat category list (name, active, order) (evidence: admin category routes/views in `catalog.views.admin_categories`/edit; covered by implementation + full suite green)
+- [x] Homepage: search box, categories, newest products (evidence: `catalog.views.home` + `templates/catalog/home.html`; `BrowsingTests`/suite green)
+- [x] Category page lists stores with at least one active in-stock product (evidence: `test_category_store_filtering`)
+- [x] Inactive or empty categories hidden (evidence: `test_hidden_empty_categories`)
+- [x] Search by product and store name; active items only; "no results" message (evidence: `test_search_rules` incl. normalized Arabic/Persian+digits, wildcards literal, active/in-stock only, `نتیجه‌ای یافت نشد`)
+- [x] Product detail: up to 3 images, price, stock label (in stock, limited under 5, out of stock), quantity (evidence: `test_stock_labels`, `test_max_3_images`); add-to-cart control rendered disabled with "سبد خرید در بخش بعدی" (evidence: `test_product_detail_cart_disabled`) — **cart action intentionally left for F-06/F-07**
 
 **Store and products**
 
-- [ ] One store per seller: name, description, image, category, delivery instructions, optional delivery contact
-- [ ] Product form: name, category, description, price (integer rials above 0), stock, active flag
-- [ ] Image upload with type and size limits, content check, safe file names, stored outside the web root (SEC-05, NFR-10)
-- [ ] Seller sees stock on hand and reserved separately
-- [ ] Seller cannot set stock on hand below reserved (AC-03)
-- [ ] Price change affects only later orders
-- [ ] Every stock edit writes a `StockMovement` (BR-09)
+- [x] One store per seller: name, description, category, delivery instructions, optional delivery contact (evidence: `test_one_store_per_seller` incl. DB unique/constraint path); store image not in schema/implemented
+- [x] Product form: name, category, description, price (integer rials above 0), stock, active flag (evidence: `test_price_validation`, product create/edit tests)
+- [x] Image upload with type and size limits, content check, safe file names, stored outside the web root (SEC-05, NFR-10) (evidence: `ImageTests.test_reject_bad_images` text-as-jpg/SVG/oversized/huge-dim + traversal/random + `PRIVATE_UPLOADS_ROOT` outside static; mutation: removed content checks → test failed, reverted)
+- [x] Seller sees stock on hand and reserved separately (evidence: `templates/catalog/seller_products.html`/seller product views show both; `StoreProductTests`)
+- [x] Seller cannot set stock on hand below reserved (AC-03) (evidence: `test_ac03_stock_floor` form+DB `stock_bounds`; mutation: removed service floor → DB constraint path caught by test)
+- [ ] Price change affects only later orders (blocked: depends on `order_item` snapshots in orders section; no `order_item` in this scope)
+- [x] Every stock edit writes a `StockMovement` (BR-09) (evidence: `test_stock_movement_atomic` create+edit delta; failed floor edit writes no movement)
 
 ## Inventory reservation and cart (F-06, F-07)
 

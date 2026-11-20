@@ -56,17 +56,23 @@ seller_queryset = enforce_seller_ownership
 
 def revoke_user_sessions(user_id):
     from django.contrib.sessions.models import Session
+
+    from core.audit import write_audit
     if user_id is None:
         return 0
     count = 0
     for s in Session.objects.all():
         try:
             data = s.get_decoded()
-        except Exception:
+        except Exception:  # noqa: BLE001, S112
             continue
         if str(data.get('_auth_user_id')) == str(user_id):
             s.delete()
             count += 1
+    try:
+        write_audit(user_id, 'session_revocation', target_type='user', target_id=user_id, reason='session revocation')
+    except Exception:  # noqa: BLE001, S110
+        pass
     return count
 
 
@@ -92,9 +98,9 @@ def check_not_own_store(buyer, store):
     if buyer is None or store is None:
         raise PermissionDenied('buyer and store are required')
     buyer_id = _user_id(buyer)
-    store_seller_id = getattr(store, 'seller_id', None)
+    store_seller_id = store.seller_id if hasattr(store, 'seller_id') else None
     if store_seller_id is None and hasattr(store, 'seller'):
-        store_seller_id = _user_id(store.seller)
+        store_seller_id = _user_id(store.seller if hasattr(store, 'seller') else None)
     if str(store_seller_id) == str(buyer_id):
         raise PermissionDenied('seller cannot buy from own store')
     return True

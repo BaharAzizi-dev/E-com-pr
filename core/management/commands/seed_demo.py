@@ -1,12 +1,379 @@
-from django.core.management.base import BaseCommand
+"""Seed the demo accounts, categories and products described in PRD 12.4.
+
+The command is intentionally mock-mode only.  It is idempotent: running it a
+second time leaves the row counts unchanged and creates no duplicate audit
+rows.  Where a service function exists it is used (seller applications,
+approvals, stores, products); user/role/category rows are written directly
+because the project has no service layer for them yet.
+"""
+from collections import Counter
+
+from django.conf import settings
+from django.core.management.base import BaseCommand, CommandError
+from django.db import connection, transaction
+from django.utils import timezone
+
+from catalog.models import Category, SellerProfile
+from catalog.services import (
+    admin_review_seller,
+    apply_for_seller,
+    create_product,
+    create_store,
+)
+from core.audit import write_audit
+from core.models import Product, Store, User, UserRole
+
+ADMINS = (
+    {'phone': '09000000000', 'display_name': 'مدیر نمایشی ۱'},
+    {'phone': '09000000009', 'display_name': 'مدیر نمایشی ۲'},
+)
+
+BUYERS = (
+    {'phone': '09000000001', 'display_name': 'خریدار نمایشی ۱'},
+    {'phone': '09000000002', 'display_name': 'خریدار نمایشی ۲'},
+    {'phone': '09000000003', 'display_name': 'خریدار نمایشی ۳'},
+)
+
+SELLERS = (
+    {
+        'phone': '09000000011',
+        'display_name': 'فروشنده نمایشی ۱',
+        'store_name': 'Glow Room',
+        'category': 'Cosmetics',
+        'dorm_building': 'خوابگاه نمایشی ۱ (داده ساختگی)',
+        'description': 'فروشگاه نمایشی محصولات آرایشی و بهداشتی.',
+        'delivery_instructions': 'تحویل در ورودی خوابگاه نمایشی ۱.',
+        'delivery_contact': '09000000011',
+    },
+    {
+        'phone': '09000000012',
+        'display_name': 'فروشنده نمایشی ۲',
+        'store_name': 'Midnight Bites',
+        'category': 'Food',
+        'dorm_building': 'خوابگاه نمایشی ۲ (داده ساختگی)',
+        'description': 'فروشگاه نمایشی خوراکی و شیرینی خانگی.',
+        'delivery_instructions': 'تحویل در لابی خوابگاه نمایشی ۲.',
+        'delivery_contact': '09000000012',
+    },
+)
+
+PENDING_SELLER = {
+    'phone': '09000000013',
+    'display_name': 'فروشنده نمایشی ۳ (در انتظار تأیید)',
+    'store_name': 'Pending Demo Store',
+    'category': 'Handmade',
+    'dorm_building': 'خوابگاه نمایشی ۳ (داده ساختگی)',
+    'description': 'درخواست نمایشی برای صفحهٔ تأیید مدیر.',
+}
+
+CATEGORIES = (
+    ('Cosmetics', 10),
+    ('Food', 20),
+    ('Clothing', 30),
+    ('Handmade', 40),
+)
+
+PRODUCTS = (
+    {
+        'seller': '09000000011',
+        'name': 'کرم مرطوب‌کننده گلاب',
+        'category': 'Cosmetics',
+        'price': 450_000,
+        'stock': 12,
+        'active': True,
+        'description': 'محصول نمایشی؛ موجودی زیاد.',
+    },
+    {
+        'seller': '09000000011',
+        'name': 'روغن آرگان مو',
+        'category': 'Cosmetics',
+        'price': 320_000,
+        'stock': 7,
+        'active': True,
+        'description': 'محصول نمایشی.',
+    },
+    {
+        'seller': '09000000011',
+        'name': 'رژ لب مات',
+        'category': 'Cosmetics',
+        'price': 180_000,
+        'stock': 20,
+        'active': True,
+        'description': 'محصول نمایشی.',
+    },
+    {
+        'seller': '09000000011',
+        'name': 'Last Item Demo',
+        'category': 'Cosmetics',
+        'price': 990_000,
+        'stock': 1,
+        'active': True,
+        'description': 'برای سناریوی خرید هم‌زمان آخرین موجودی (PRD 12.4).',
+    },
+    {
+        'seller': '09000000012',
+        'name': 'کیک شکلاتی خانگی',
+        'category': 'Food',
+        'price': 150_000,
+        'stock': 8,
+        'active': True,
+        'description': 'محصول نمایشی.',
+    },
+    {
+        'seller': '09000000012',
+        'name': 'کوکی جو دوسر',
+        'category': 'Food',
+        'price': 90_000,
+        'stock': 15,
+        'active': True,
+        'description': 'محصول نمایشی.',
+    },
+    {
+        'seller': '09000000012',
+        'name': 'نوشیدنی لیمو (ناموجود)',
+        'category': 'Food',
+        'price': 60_000,
+        'stock': 0,
+        'active': True,
+        'description': 'محصول نمایشی بدون موجودی (PRD 12.4).',
+    },
+    {
+        'seller': '09000000012',
+        'name': 'بستهٔ تست غیرفعال',
+        'category': 'Food',
+        'price': 120_000,
+        'stock': 5,
+        'active': False,
+        'description': 'محصول نمایشی غیرفعال (PRD 12.4).',
+    },
+)
 
 
 class Command(BaseCommand):
-    help = 'Seed skeleton for demo accounts and products (PRD 12.4).'
+    help = 'Seed demo accounts, categories and products (PRD 12.4). Mock mode only.'
 
     def handle(self, *args, **options):
-        self.stdout.write('Seed script skeleton: not yet implemented.')
-        # TODO: create admin 09000000000; buyers 09000000001..003;
-        # sellers 09000000011 (Glow Room), 09000000012 (Midnight Bites), 09000000013 (pending);
-        # ~8 products including Last Item Demo (stock_on_hand=1), one stock 0, one inactive.
-        self.stdout.write('Done (skeleton).')
+        if str(getattr(settings, 'PAYMENT_MODE', 'mock')).lower() != 'mock':
+            raise CommandError(
+                'seed_demo refuses to run: PAYMENT_MODE must be "mock". '
+                'Demo accounts must never be created in live mode.'
+            )
+
+        self.created = Counter()
+        self.existing = Counter()
+
+        with transaction.atomic():
+            categories = self._ensure_categories()
+            admins = [
+                self._ensure_user(spec['phone'], spec['display_name'], ('buyer', 'admin'))
+                for spec in ADMINS
+            ]
+            for spec in BUYERS:
+                self._ensure_user(spec['phone'], spec['display_name'], ('buyer',))
+            for spec in SELLERS:
+                self._ensure_approved_seller(spec, admins[0], categories)
+            self._ensure_pending_seller(PENDING_SELLER, categories)
+
+        self._print_summary()
+        self._print_login_help()
+
+    def _ensure_categories(self):
+        result = {}
+        for name, sort_order in CATEGORIES:
+            category, created = Category.objects.get_or_create(
+                name=name,
+                defaults={'is_active': True, 'sort_order': sort_order},
+            )
+            if created:
+                self.created['category'] += 1
+            else:
+                self.existing['category'] += 1
+                changed = False
+                if not category.is_active:
+                    category.is_active = True
+                    changed = True
+                if category.sort_order != sort_order:
+                    category.sort_order = sort_order
+                    changed = True
+                if changed:
+                    category.save(update_fields=['is_active', 'sort_order'])
+            result[name] = category
+        return result
+
+    def _ensure_user(self, phone, display_name, roles):
+        user = User.objects.filter(phone=phone).first()
+        if user is None:
+            now = timezone.now()
+            with connection.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO app_user (phone, display_name, status, created_at) "
+                    "VALUES (%s, %s, 'active', %s) RETURNING id",
+                    [phone, display_name, now],
+                )
+                user_id = cur.fetchone()[0]
+            write_audit(
+                None,
+                'demo_seed.user_created',
+                target_type='user',
+                target_id=user_id,
+                after_state={'phone': phone, 'roles': list(roles)},
+            )
+            self.created['user'] += 1
+            user = User.objects.get(id=user_id)
+        else:
+            self.existing['user'] += 1
+
+        active_roles = set(
+            UserRole.objects.filter(user_id=user.id, status='active').values_list('role', flat=True)
+        )
+        for role in roles:
+            if role in active_roles:
+                continue
+            now = timezone.now()
+            with connection.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO user_role (user_id, role, status, created_at) "
+                    "VALUES (%s, %s, 'active', %s) "
+                    "ON CONFLICT (user_id, role) DO UPDATE SET status = 'active'",
+                    [user.id, role, now],
+                )
+            write_audit(
+                None,
+                'demo_seed.role_granted',
+                target_type='user',
+                target_id=user.id,
+                after_state={'role': role},
+            )
+            self.created['role'] += 1
+        return user
+
+    def _ensure_approved_seller(self, spec, admin, categories):
+        category = categories[spec['category']]
+        user = self._ensure_user(spec['phone'], spec['display_name'], ('buyer', 'seller'))
+        profile = SellerProfile.objects.filter(user_id=user.id).first()
+        if profile is None:
+            apply_for_seller(
+                user,
+                store_name=spec['store_name'],
+                description=spec['description'],
+                activity_category=category.name,
+                dorm_building=spec['dorm_building'],
+                terms_accepted=True,
+            )
+            self.created['seller_profile'] += 1
+            profile = SellerProfile.objects.get(user_id=user.id)
+        else:
+            self.existing['seller_profile'] += 1
+
+        if profile.review_status == 'rejected':
+            apply_for_seller(
+                user,
+                store_name=spec['store_name'],
+                description=spec['description'],
+                activity_category=category.name,
+                dorm_building=spec['dorm_building'],
+                terms_accepted=True,
+            )
+            profile = SellerProfile.objects.get(user_id=user.id)
+
+        if profile.review_status == 'pending_review':
+            admin_review_seller(
+                admin,
+                user.id,
+                'approve',
+                reason='Demo seed: approve the two demo sellers',
+            )
+            self.created['seller_approval'] += 1
+
+        store = Store.objects.filter(seller_id=user.id).first()
+        if store is None:
+            store = create_store(
+                user,
+                name=spec['store_name'],
+                description=spec['description'],
+                category_id=category.id,
+                delivery_instructions=spec['delivery_instructions'],
+                delivery_contact=spec['delivery_contact'],
+            )
+            self.created['store'] += 1
+        else:
+            self.existing['store'] += 1
+            if store.status != 'active':
+                store.status = 'active'
+                store.save(update_fields=['status'])
+
+        for item in PRODUCTS:
+            if item['seller'] != spec['phone']:
+                continue
+            if Product.objects.filter(store_id=store.id, name=item['name']).exists():
+                self.existing['product'] += 1
+                continue
+            create_product(
+                user,
+                store,
+                name=item['name'],
+                category_id=categories[item['category']].id,
+                description=item['description'],
+                price=item['price'],
+                stock_on_hand=item['stock'],
+                is_active=item['active'],
+            )
+            self.created['product'] += 1
+
+    def _ensure_pending_seller(self, spec, categories):
+        category = categories[spec['category']]
+        user = self._ensure_user(spec['phone'], spec['display_name'], ('buyer',))
+        profile = SellerProfile.objects.filter(user_id=user.id).first()
+        if profile is None:
+            apply_for_seller(
+                user,
+                store_name=spec['store_name'],
+                description=spec['description'],
+                activity_category=category.name,
+                dorm_building=spec['dorm_building'],
+                terms_accepted=True,
+            )
+            self.created['seller_profile'] += 1
+        else:
+            self.existing['seller_profile'] += 1
+            if profile.review_status == 'rejected':
+                apply_for_seller(
+                    user,
+                    store_name=spec['store_name'],
+                    description=spec['description'],
+                    activity_category=category.name,
+                    dorm_building=spec['dorm_building'],
+                    terms_accepted=True,
+                )
+
+    def _print_summary(self):
+        self.stdout.write(self.style.SUCCESS('Demo seed complete (PAYMENT_MODE=mock).'))
+        self.stdout.write(
+            '  users={users} categories={categories} seller_profiles={profiles} '
+            'stores={stores} products={products}'.format(
+                users=User.objects.count(),
+                categories=Category.objects.count(),
+                profiles=SellerProfile.objects.count(),
+                stores=Store.objects.count(),
+                products=Product.objects.count(),
+            )
+        )
+        created = ', '.join(f'{key}={value}' for key, value in sorted(self.created.items())) or 'none'
+        existing = ', '.join(f'{key}={value}' for key, value in sorted(self.existing.items())) or 'none'
+        self.stdout.write(f'  created this run: {created}')
+        self.stdout.write(f'  already present:  {existing}')
+
+    def _print_login_help(self):
+        self.stdout.write('')
+        self.stdout.write('Log in through the real OTP flow (mock mode only):')
+        self.stdout.write('  1. GET  http://127.0.0.1:8000/accounts/otp/request/   -> enter the phone')
+        self.stdout.write('  2. GET  http://127.0.0.1:8000/dev/inbox/              -> read the newest code')
+        self.stdout.write('  3. GET  http://127.0.0.1:8000/accounts/otp/verify/?phone=<phone>')
+        self.stdout.write('')
+        self.stdout.write('  ADMIN  : 09000000000 (second admin: 09000000009)')
+        self.stdout.write('           after login: /manage/seller-applications/')
+        self.stdout.write('  SELLER : 09000000011 (Glow Room) or 09000000012 (Midnight Bites)')
+        self.stdout.write('           after login: /sell/products/')
+        self.stdout.write('  BUYER  : 09000000001, 09000000002 or 09000000003')
+        self.stdout.write('           after login: /')
+        self.stdout.write('  PENDING: 09000000013 is left pending for the admin approval demo.')

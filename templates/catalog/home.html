@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load persian_tags %}
 {% block title %}خانه{% endblock %}
 {% block content %}
 <h1>فروشگاه خوابگاه</h1>
@@ -15,7 +16,7 @@
 <h2>جدیدترین محصولات</h2>
 <ul>
 {% for p in newest %}
-  <li><a href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a> — {{ p.store.name|escape }} — {{ p.price_toman }} تومان — {{ p.stock_label }}</li>
+  <li><a href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a> — {{ p.store.name|escape }} — {{ p.price|toman }} تومان — {{ p.stock_label }}</li>
 {% empty %}<li>محصولی موجود نیست.</li>{% endfor %}
 </ul>
 {% endblock %}

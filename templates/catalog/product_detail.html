@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load persian_tags %}
 {% block title %}{{ product.name }}{% endblock %}
 {% block content %}
 <h1>{{ product.name|escape }}</h1>
@@ -7,7 +8,9 @@
   <img src="{% url 'serve_product_image' img.id %}" alt="{{ product.name|escape }}" style="max-width:200px;max-height:200px;">
 {% endfor %}
 </div>
-<p>قیمت: {{ price_toman }} تومان</p>
+<p>قیمت: {{ product.price|toman }} تومان</p>
+<p><small>قیمت به ریال: {{ product.price|rials }} ریال</small></p>
+<p>تاریخ ثبت: {{ product.created_at|jalali }}</p>
 <p>وضعیت موجودی: {{ stock_label }}</p>
 <p>{{ product.description|escape }}</p>
 <label>تعداد: <input type="number" name="qty" value="1" min="1"></label>

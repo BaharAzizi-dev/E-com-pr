@@ -28,7 +28,26 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
+          cache: 'pip'
       - run: pip install -r requirements.txt
+      - run: python manage.py check
+        env:
+          DB_NAME: dorm_marketplace
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DJANGO_SECRET_KEY: ci-secret
+          PAYMENT_MODE: mock
+      - run: python manage.py makemigrations --check --dry-run
+        env:
+          DB_NAME: dorm_marketplace
+          DB_USER: postgres
+          DB_PASSWORD: postgres
+          DB_HOST: localhost
+          DB_PORT: 5432
+          DJANGO_SECRET_KEY: ci-secret
+          PAYMENT_MODE: mock
       - run: python manage.py migrate
         env:
           DB_NAME: dorm_marketplace

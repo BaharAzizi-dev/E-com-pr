@@ -55,7 +55,7 @@ class Category(models.Model):
     class Meta:
         db_table = 'category'
         managed = False
-        ordering = ['sort_order', 'id']
+        ordering = ['sort_order', 'id']  # noqa: RUF012
 
     def __str__(self):
         return self.name
@@ -69,8 +69,8 @@ class ProductImage(models.Model):
     class Meta:
         db_table = 'product_image'
         managed = False
-        ordering = ['sort_order', 'id']
-        unique_together = [('product', 'sort_order')]
+        ordering = ['sort_order', 'id']  # noqa: RUF012
+        unique_together = [('product', 'sort_order')]  # noqa: RUF012
 
 
 class StockMovement(models.Model):
@@ -94,4 +94,4 @@ class StockMovement(models.Model):
     class Meta:
         db_table = 'stock_movement'
         managed = False
-        ordering = ['-created_at', '-id']
+        ordering = ['-created_at', '-id']  # noqa: RUF012

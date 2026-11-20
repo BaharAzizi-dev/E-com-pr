@@ -349,14 +349,9 @@ class Command(BaseCommand):
     def _print_summary(self):
         self.stdout.write(self.style.SUCCESS('Demo seed complete (PAYMENT_MODE=mock).'))
         self.stdout.write(
-            '  users={users} categories={categories} seller_profiles={profiles} '
-            'stores={stores} products={products}'.format(
-                users=User.objects.count(),
-                categories=Category.objects.count(),
-                profiles=SellerProfile.objects.count(),
-                stores=Store.objects.count(),
-                products=Product.objects.count(),
-            )
+            f'  users={User.objects.count()} categories={Category.objects.count()} '
+            f'seller_profiles={SellerProfile.objects.count()} stores={Store.objects.count()} '
+            f'products={Product.objects.count()}'
         )
         created = ', '.join(f'{key}={value}' for key, value in sorted(self.created.items())) or 'none'
         existing = ', '.join(f'{key}={value}' for key, value in sorted(self.existing.items())) or 'none'

@@ -4,7 +4,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
@@ -277,13 +277,11 @@ class StoreProductTests(CatalogBase):
         self.store = Store.objects.get(seller_id=self.seller.id)
 
     def test_one_store_per_seller(self):
-        r = self.seller_c.post('/sell/store/', {'name': 'S2', 'description': '', 'category': str(self.cat.id), 'delivery_instructions': '', 'delivery_contact': ''})
+        self.seller_c.post('/sell/store/', {'name': 'S2', 'description': '', 'category': str(self.cat.id), 'delivery_instructions': '', 'delivery_contact': ''})
         self.assertEqual(Store.objects.filter(seller_id=self.seller.id).count(), 1)
         # direct DB
-        with self.assertRaises(Exception):
-            with transaction.atomic():
-                with connection.cursor() as cur:
-                    cur.execute("INSERT INTO store(seller_id,category_id,name,description,status,delivery_instructions,created_at,updated_at) VALUES(%s,%s,'X','','active','',now(),now())", [self.seller.id, self.cat.id])
+        with self.assertRaises(IntegrityError), transaction.atomic(), connection.cursor() as cur:
+            cur.execute("INSERT INTO store(seller_id,category_id,name,description,status,delivery_instructions,created_at,updated_at) VALUES(%s,%s,'X','','active','',now(),now())", [self.seller.id, self.cat.id])
 
     def test_price_validation(self):
         url = '/sell/products/new/'
@@ -302,9 +300,8 @@ class StoreProductTests(CatalogBase):
         p.refresh_from_db()
         self.assertEqual(p.stock_on_hand, 10)
         # DB constraint direct
-        with self.assertRaises(Exception), transaction.atomic():
-            with connection.cursor() as cur:
-                cur.execute("UPDATE product SET stock_on_hand=3 WHERE id=%s", [p.id])
+        with self.assertRaises(IntegrityError), transaction.atomic(), connection.cursor() as cur:
+            cur.execute("UPDATE product SET stock_on_hand=3 WHERE id=%s", [p.id])
         # valid
         r = self.seller_c.post(f'/sell/products/{p.id}/edit/', {'name': p.name, 'category': str(self.cat.id), 'description': '', 'price': str(p.price), 'stock_on_hand': '4', 'is_active': 'on'})
         self.assertEqual(r.status_code, 302)
@@ -335,7 +332,7 @@ class IsolationTests(CatalogBase):
         cat = make_category('Food')
         a, _ = make_approved_seller('09120000401', cat=cat)
         b, _ = make_approved_seller('09120000402', cat=cat)
-        store_a = make_store(a, cat, 'AStore')
+        make_store(a, cat, 'AStore')
         store_b = make_store(b, cat, 'BStore')
         prod_b = make_product(store_b, cat, 'BProd')
         ac = login_client(a)

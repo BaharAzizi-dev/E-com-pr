@@ -197,7 +197,7 @@ def create_product(user, store, *, name, category_id, description, price, stock_
     price_val = validate_price_rials(price)
     try:
         stock_val = int(str(stock_on_hand).strip())
-    except Exception:
+    except (TypeError, ValueError):
         raise ServiceError('موجودی نامعتبر است.')
     if stock_val < 0:
         raise ServiceError('موجودی نمی‌تواند منفی باشد.')
@@ -241,7 +241,7 @@ def update_product(user, product, *, name, category_id, description, price, stoc
     price_val = validate_price_rials(price)
     try:
         new_stock = int(str(stock_on_hand).strip())
-    except Exception:
+    except (TypeError, ValueError):
         raise ServiceError('موجودی نامعتبر است.')
     cat = Category.objects.filter(id=category_id, is_active=True).first()
     if cat is None:
@@ -259,10 +259,7 @@ def update_product(user, product, *, name, category_id, description, price, stoc
         locked.price = price_val
         locked.stock_on_hand = new_stock
         locked.is_active = bool(is_active)
-        try:
-            locked.save()
-        except Exception:
-            raise
+        locked.save()
         if delta != 0:
             StockMovement.objects.create(
                 product_id=locked.id,

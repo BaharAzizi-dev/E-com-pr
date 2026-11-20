@@ -1,7 +1,6 @@
 from django import forms
 
-from catalog.models import Category, SellerProfile
-from core.models import Store
+from catalog.models import Category
 
 
 class SellerApplicationForm(forms.Form):

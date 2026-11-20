@@ -88,7 +88,7 @@ def validate_and_reencode(upload: UploadedFile):
 
 
 def save_private_image(payload: bytes, filename: str):
-    root = Path(getattr(settings, "PRIVATE_UPLOADS_ROOT"))
+    root = Path(settings.PRIVATE_UPLOADS_ROOT)
     root.mkdir(parents=True, exist_ok=True)
     safe = os.path.basename(filename)
     dest = root / safe

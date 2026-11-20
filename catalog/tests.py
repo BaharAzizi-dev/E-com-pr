@@ -1,17 +1,14 @@
 import io
 import json
-import os
-import shutil
 from pathlib import Path
 
 from django.conf import settings
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, connection, transaction
+from django.db import connection, transaction
 from django.test import Client, TestCase, override_settings
 from django.utils import timezone
 from PIL import Image
 
-from catalog.images import validate_and_reencode, ImageValidationError
 from catalog.models import Category, ProductImage, SellerProfile, StockMovement
 from core.models import Product, Store, User
 
@@ -305,10 +302,9 @@ class StoreProductTests(CatalogBase):
         p.refresh_from_db()
         self.assertEqual(p.stock_on_hand, 10)
         # DB constraint direct
-        with self.assertRaises(Exception):
-            with transaction.atomic():
-                with connection.cursor() as cur:
-                    cur.execute("UPDATE product SET stock_on_hand=3 WHERE id=%s", [p.id])
+        with self.assertRaises(Exception), transaction.atomic():
+            with connection.cursor() as cur:
+                cur.execute("UPDATE product SET stock_on_hand=3 WHERE id=%s", [p.id])
         # valid
         r = self.seller_c.post(f'/sell/products/{p.id}/edit/', {'name': p.name, 'category': str(self.cat.id), 'description': '', 'price': str(p.price), 'stock_on_hand': '4', 'is_active': 'on'})
         self.assertEqual(r.status_code, 302)

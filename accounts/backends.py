@@ -19,7 +19,7 @@ class PhoneBackend:
             return None
         try:
             phone = validate_iranian_mobile(phone)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
         ip = get_client_ip(request)
 
@@ -29,8 +29,7 @@ class PhoneBackend:
             return None
 
         now = timezone.now()
-        with transaction.atomic():
-            with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
                 cur.execute(
                     "SELECT id, code_hash, expires_at, attempts FROM otp_challenge "
                     "WHERE phone = %s AND consumed_at IS NULL AND invalidated_at IS NULL AND expires_at > %s "
@@ -40,7 +39,7 @@ class PhoneBackend:
                 row = cur.fetchone()
                 if not row:
                     return None
-                cid, stored_hash, expires_at, attempts = row
+                cid, stored_hash, _expires_at, attempts = row
                 computed = hash_code(code, phone)
                 if not hmac.compare_digest(stored_hash, computed):
                     attempts = attempts + 1
@@ -57,7 +56,7 @@ class PhoneBackend:
                     if attempts >= 5:
                         try:
                             write_audit(None, 'otp_lockout', target_type='phone', reason='5 wrong OTP attempts', ip=ip)
-                        except Exception as exc:
+                        except Exception as exc:  # noqa: BLE001
                             logger.error('audit_write_failed action=otp_lockout error=%s', exc)
                     return None
                 cur.execute(
@@ -88,24 +87,24 @@ class PhoneBackend:
         if status != 'active':
             try:
                 write_audit(user_id, 'blocked_user_login_attempt', target_type='user', target_id=user_id, reason='user not active', ip=ip)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 logger.error('audit_write_failed action=blocked_user_login_attempt error=%s', exc)
             return None
 
         User = get_user_model()
         try:
             user = User.objects.get(pk=user_id)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.error('user_load_failed user_id=%s error=%s', user_id, exc)
             return None
         user.last_login_at = now
         try:
             user.save(update_fields=['last_login_at'])
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.error('last_login_update_failed user_id=%s error=%s', user_id, exc)
         try:
             write_audit(user_id, 'login_success', target_type='user', target_id=user_id, ip=ip)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.error('audit_write_failed action=login_success error=%s', exc)
         return user
 
@@ -113,7 +112,7 @@ class PhoneBackend:
         User = get_user_model()
         try:
             user = User.objects.get(pk=user_id)
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
         if not user.is_active:
             return None

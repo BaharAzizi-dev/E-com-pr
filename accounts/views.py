@@ -1,3 +1,5 @@
+import logging
+
 from django import forms
 from django.contrib.auth import authenticate, login, logout
 from django.http import HttpResponseNotAllowed
@@ -29,13 +31,12 @@ class RequestOtpView(View):
         if form.is_valid():
             try:
                 phone = validate_iranian_mobile(form.cleaned_data['phone'])
-            except Exception:
+            except Exception:  # noqa: BLE001
                 phone = None
         if phone is not None:
             try:
                 create_otp(phone, ip=get_client_ip(request))
-            except Exception as exc:
-                import logging
+            except Exception as exc:  # noqa: BLE001
                 logging.getLogger(__name__).info('otp_request_not_created phone=%s reason=%s', phone[-4:], exc)
         return render(request, 'accounts/request_otp.html', {'sent': True}, status=200)
 
@@ -51,7 +52,7 @@ class VerifyOtpView(View):
             return render(request, 'accounts/verify_otp.html', {'error': 'کد نامعتبر است'}, status=200)
         try:
             phone = validate_iranian_mobile(form.cleaned_data['phone'])
-        except Exception:
+        except Exception:  # noqa: BLE001
             return render(request, 'accounts/verify_otp.html', {'error': 'کد نامعتبر است'}, status=200)
         code = form.cleaned_data['code']
         user = authenticate(request, phone=phone, code=code)
@@ -75,7 +76,6 @@ def logout_view(request):
     if user_id is not None:
         try:
             write_audit(user_id, 'logout', target_type='user', target_id=user_id, ip=ip)
-        except Exception as exc:
-            import logging
+        except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).error('audit_write_failed action=logout error=%s', exc)
     return redirect('/')

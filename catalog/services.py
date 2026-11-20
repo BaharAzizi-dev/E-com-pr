@@ -1,13 +1,11 @@
-from dataclasses import dataclass
 
 from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 
-from accounts.mixins import get_user_roles, has_role
+from accounts.mixins import has_role
 from catalog.models import Category, SellerProfile, StockMovement
-from catalog.search import escape_like, normalize_search_text
 from core.audit import write_audit
-from core.models import Product, Store, User
+from core.models import Product, Store
 
 
 class ServiceError(Exception):

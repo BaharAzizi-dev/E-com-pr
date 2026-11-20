@@ -15,7 +15,7 @@ class User(AbstractBaseUser):
     last_login_at = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = 'phone'
-    REQUIRED_FIELDS = []
+    REQUIRED_FIELDS = []  # noqa: RUF012
 
     class Meta:
         db_table = 'app_user'

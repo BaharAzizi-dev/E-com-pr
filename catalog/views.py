@@ -2,21 +2,27 @@ import mimetypes
 from pathlib import Path
 
 from django.conf import settings
-from django.contrib.auth.decorators import login_required
-from django.db import connection, transaction
-from django.db.models import Count, F, Q
+from django.db import connection
+from django.db.models import F
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils.decorators import method_decorator
-from django.views import View
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST
 
-from accounts.mixins import get_client_ip, get_user_roles, has_role
+from accounts.mixins import get_client_ip, has_role
 from accounts.permissions import role_required
-from catalog.forms import AdminCategoryForm, ProductForm, SellerApplicationForm, StoreForm
-from catalog.images import ImageValidationError, save_private_image, validate_and_reencode
-from catalog.models import Category, ProductImage, SellerProfile, StockMovement
+from catalog.forms import (
+    AdminCategoryForm,
+    ProductForm,
+    SellerApplicationForm,
+    StoreForm,
+)
+from catalog.images import (
+    ImageValidationError,
+    save_private_image,
+    validate_and_reencode,
+)
+from catalog.models import Category, ProductImage, SellerProfile
 from catalog.search import escape_like, normalize_search_text
 from catalog.services import (
     ServiceError,
@@ -28,7 +34,7 @@ from catalog.services import (
     update_product,
 )
 from core.audit import write_audit
-from core.models import Product, Store, User
+from core.models import Product, Store
 from core.persian import format_toman, normalize_digits
 
 
@@ -422,7 +428,7 @@ def serve_product_image(request, image_id):
         uid = request.user.id
         if not (has_role(uid, 'admin') or str(store.seller_id) == str(uid)):
             raise Http404()
-    root = Path(getattr(settings, 'PRIVATE_UPLOADS_ROOT'))
+    root = Path(settings.PRIVATE_UPLOADS_ROOT)
     # file_path stored as basename
     safe = Path(img.file_path).name
     full = root / safe

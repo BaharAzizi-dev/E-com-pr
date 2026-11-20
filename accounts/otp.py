@@ -78,8 +78,7 @@ def create_otp(phone, ip=None):
     code_h = hash_code(code, phone)
     expires_at = now + timedelta(minutes=2)
 
-    with transaction.atomic():
-        with connection.cursor() as cur:
+    with transaction.atomic(), connection.cursor() as cur:
             cur.execute(
                 'UPDATE otp_challenge SET invalidated_at = %s WHERE phone = %s AND consumed_at IS NULL AND invalidated_at IS NULL',
                 [now, phone],
@@ -96,7 +95,7 @@ def create_otp(phone, ip=None):
                     'INSERT INTO demo.dev_inbox (phone, code, created_at) VALUES (%s, %s, %s)',
                     [phone, code, now],
                 )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             logger.error('dev_inbox_write_failed phone=%s error=%s', _mask_phone(phone), exc)
 
     return code

@@ -352,6 +352,10 @@ None cause test failures; CI does **not** run ruff, so CI is green.
    visible in `git log` metadata — so the password appears to double as a personal
    credential. Recommend rotating it. Also `DJANGO_SECRET_KEY` is the placeholder
    default; safe only because DEBUG=True.
+   **Verified 2026-11-20:** an equality check (which printed only true/false) returned
+   true. The PostgreSQL password was then rotated and `DJANGO_SECRET_KEY` regenerated;
+   both new values live only in the gitignored `.env`. The old string still appears as
+   the git author email in existing commit metadata; history was not rewritten.
 5. **Role checks return 404 instead of 403** (`accounts/permissions.py:13` raises
    `Http404`). Deliberate (hides existence) but it conflicts with the PRD's AC-01 which
    asks for **403** on role mismatch — tests accept `(403, 404)`. Documented divergence

@@ -16,6 +16,14 @@ ALLOWED_HOSTS = [h.strip() for h in os.getenv('DJANGO_ALLOWED_HOSTS', 'localhost
 if not DEBUG and SECRET_KEY == 'dev-secret-key-change-in-production':
     raise RuntimeError('Refusing to start with the default dev SECRET_KEY when DEBUG is off.')
 
+# Production-only transport security (SEC-06). Local development runs on plain
+# HTTP, so every switch below stays off while DEBUG is on. When DEBUG is off the
+# app redirects HTTP to HTTPS and tells browsers to keep using HTTPS.
+SECURE_SSL_REDIRECT = not DEBUG
+SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0  # one year
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
+SECURE_HSTS_PRELOAD = not DEBUG
+
 INSTALLED_APPS = [
     'django.contrib.auth',
     'django.contrib.contenttypes',

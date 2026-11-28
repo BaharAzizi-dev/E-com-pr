@@ -30,6 +30,7 @@ jobs:
           python-version: '3.13'
           cache: 'pip'
       - run: pip install -r requirements.txt
+      - run: ruff check .
       - run: python manage.py check
         env:
           DB_NAME: dorm_marketplace

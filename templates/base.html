@@ -1,12 +1,15 @@
 <!DOCTYPE html>
+{% load static %}
 <html lang="fa" dir="rtl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Dorm Marketplace{% endblock %}</title>
+  <link rel="preload" href="{% static 'fonts/Vazirmatn-Regular.woff2' %}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{% static 'css/fonts.css' %}">
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Vazirmatn', Tahoma, sans-serif; direction: rtl; }
+    body { margin: 0; font-family: 'Vazirmatn', 'Vazir', 'Segoe UI', Tahoma, Arial, sans-serif; direction: rtl; }
     .container { max-width: 1100px; margin: 0 auto; padding: 1rem; }
     .navbar { background: #f8f9fa; padding: 0.75rem 1rem; margin-bottom: 1rem; }
     .row { display: flex; flex-wrap: wrap; gap: 1rem; }

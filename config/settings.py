@@ -29,6 +29,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'core.middleware.RequestIDMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -110,11 +111,13 @@ LOGGING = {
     'disable_existing_loggers': False,
     'formatters': {
         'structured': {
-            'format': '{levelname} {asctime} {name} {message}',
-            'style': '{',
+            '()': 'core.logging_filters.JsonFormatter',
         },
     },
     'filters': {
+        'request_id': {
+            '()': 'core.logging_filters.RequestIDFilter',
+        },
         'redact': {
             '()': 'core.logging_filters.RedactSecretsFilter',
         },
@@ -123,7 +126,7 @@ LOGGING = {
         'console': {
             'class': 'logging.StreamHandler',
             'formatter': 'structured',
-            'filters': ['redact'],
+            'filters': ['request_id', 'redact'],
         },
     },
     'root': {

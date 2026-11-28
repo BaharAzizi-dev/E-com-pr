@@ -1,12 +1,14 @@
 """URL configuration."""
 from django.conf import settings
 from django.urls import include, path
+from django.views.generic import TemplateView
 
 from accounts import views as accounts_views
 from core.dev_views import dev_inbox
 
 urlpatterns = [
     path('', include('catalog.urls')),
+    path('rules/', TemplateView.as_view(template_name='rules.html'), name='rules'),
     path('accounts/otp/request/', accounts_views.RequestOtpView.as_view(), name='otp_request'),
     path('accounts/otp/verify/', accounts_views.VerifyOtpView.as_view(), name='otp_verify'),
     path('accounts/logout/', accounts_views.logout_view, name='logout'),

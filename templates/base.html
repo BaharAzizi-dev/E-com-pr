@@ -39,6 +39,7 @@
     .search-form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .search-form input { flex: 1 1 220px; min-width: 0; }
     .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .site-footer { margin-top: 2rem; padding: 1rem 0; border-top: 1px solid #e5e7eb; background: #f8f9fa; }
     .product-images { display: flex; flex-wrap: wrap; gap: 0.5rem; }
     .product-images img { max-width: 100%; height: auto; border-radius: 0.5rem; }
     img { max-width: 100%; height: auto; }
@@ -83,6 +84,11 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
+  <footer class="site-footer">
+    <div class="container">
+      <a href="{% url 'rules' %}">قوانین و حریم خصوصی</a>
+    </div>
+  </footer>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

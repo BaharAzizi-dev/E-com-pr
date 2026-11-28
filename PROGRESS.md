@@ -115,3 +115,121 @@ Both test suites exit 0. The only warning is the expected Pillow decompression-b
   - create/push the repository and open the PR for `feat/demo-seed-runbook` (it is stacked on the earlier unmerged `feat/repo-hygiene-ci-secrets` branch, so that one needs pushing/merge first or the two can go in one PR).
 - After a remote exists: wait for CI, fix any failures, merge only when green.
 - Phase 3+ (cart, reservation, payments, ledger, jobs, fulfilment, refunds, wallet/payouts, reports) remains not started. G2/G3/G4 are not met.
+
+---
+
+# Phase 0 and Phase 1 hardening — 2026-11-28
+
+Branch: `feat/phase0-1-hardening`, stacked on `feat/demo-seed-runbook` (`75157c0`).
+The prompt did not name a branch, so a new one was created from the current tip.
+Every step below is its own commit; nothing from Phase 3 or later was built.
+
+## What was done
+
+**(a) Jalali and currency template filters.** `core/templatetags/persian_tags.py` adds
+`jalali` (Gregorian date to Jalali with Latin digits), `toman` and `rials` (integer
+Rial to grouped Toman or Rial). They are used in the catalog templates, so no page
+prints a raw number or a Gregorian date any more.
+
+**(b) Self-hosted Vazirmatn.** Vazirmatn v33.003 Regular/Medium/Bold `woff2` files
+live in `static/fonts/`, are declared with `@font-face` in `static/css/fonts.css`,
+and are loaded by `base.html`. The OFL licence is kept in `static/fonts/LICENSE.txt`.
+No font is fetched from a third-party CDN.
+
+**(c) Structured logs with request IDs.** `core/middleware.py::RequestIDMiddleware`
+gives every request an id (a short, log-safe incoming `X-Request-ID` is reused,
+anything else is replaced) and echoes it in the response header.
+`core/request_context.py` stores it in a context variable, so it is correct for sync
+and async views. Logs are one JSON object per line through
+`core/logging_filters.py::JsonFormatter` and always carry `request_id`. Redaction is
+unchanged for messages and now also covers exception text, including
+`otp`/`code`/`passcode` shapes.
+
+**(d) Lint in CI.** `.github/workflows/ci.yml` now runs `ruff check .` next to
+`python manage.py check`.
+
+**(e) Phone-width layout.** `base.html` and the home, search, category, product,
+seller and admin tables now use wrapping containers, a responsive card grid, a
+scrollable `.table-wrap` around every table, and fluid images. Verified only by
+static markers in `catalog/tests.py`; **no real-browser check was possible**
+(neither Playwright nor Selenium is installed), so visual correctness at 360 px is
+not proven.
+
+**(f) `TEAM.md`.** Filled from names actually found in the repository: only
+**Bahar (@Bahar)** appears (author of `Checklist.md`/PRD documents) and the
+OpenCode auditing agent. No role assignment exists in the repo, so the three areas
+stay `unassigned` rather than inventing owners.
+
+**(g) Scheduler.** `core/management/commands/run_scheduler.py` now declares jobs in
+one `JOBS` tuple and registers them through `register_jobs()`. The previous
+heartbeat job was removed, because it did nothing and hid the fact that no real job
+exists. `JOBS` is empty and the command says so out loud; the five PRD jobs are
+BLOCKED BY Phase 3.
+
+**(h) Session revocation.** `POST /accounts/sessions/revoke/` logs a user out of all
+devices; `GET /manage/users/` plus `POST /manage/users/<id>/revoke-sessions/` let an
+admin force-logout someone. Both delete the server-side sessions (not just the
+cookie) and write one `session_revocation` audit row with actor, target, reason and
+IP. The admin form rejects an empty reason and changes nothing.
+
+**(i) Audit reason contract.** `core/audit.py::write_audit` now takes an explicit
+`requires_reason=True` keyword instead of guessing from words in the action name.
+All implemented admin/security call sites pass it: seller approval/rejection,
+session revocation, OTP lockout, blocked login, demo seed role grants.
+
+**(j) Auth flow tests.** `accounts/tests_flows.py` covers the real OTP login, session
+expiry, logout invalidation, blocked-user login with audit, the per-IP limit, the
+resend cooldown, expired OTP, five wrong attempts, identical responses for
+registered and unregistered numbers (T-37), and the AC-01 role matrix.
+
+**(k) Docs.** `PRD.md` records that wrong-role requests return **404**, not the 403
+written in AC-01, and why (no existence-revealing difference). `Checklist.md` ticks
+only what is actually done and marks the rest `BLOCKED BY Phase 3-8`.
+
+## Test counts after each step
+
+| Step | `pytest` | `manage.py test` | `ruff check .` |
+|---|---|---|---|
+| Baseline on this branch | 33 passed | 33 passed | All checks passed |
+| (a) Jalali / currency filters | 35 passed | 35 passed | All checks passed |
+| (b) Vazirmatn | 36 passed | 36 passed | All checks passed |
+| (c) JSON logs + request IDs | 42 passed | 42 passed | All checks passed |
+| (d) ruff in CI | 42 passed | 42 passed | All checks passed |
+| (e) phone-width layout | 43 passed | 43 passed | All checks passed |
+| (f) `TEAM.md` | 43 passed | 43 passed | All checks passed |
+| (g) scheduler registry | 46 passed | 46 passed | All checks passed |
+| (h) session revocation | 52 passed | 52 passed | All checks passed |
+| (i) explicit audit reason | 56 passed | 56 passed | All checks passed |
+| (j) auth flow tests | 70 passed | 70 passed | All checks passed |
+| (k) PRD / Checklist notes | 70 passed | 70 passed | All checks passed |
+
+Final run: `pytest` 70 passed, `manage.py test` 70 tests OK (exit 0),
+`ruff check .` all checks passed. The only warning is the expected Pillow
+decompression-bomb warning from the intentionally huge test image. `pytest` and
+`manage.py test` are always run one after the other, because they share the same
+`test_dorm_marketplace` database.
+
+## Failed / blocked
+
+- **No PR, no CI, no merge.** This machine has no git remote and no `gh`, so the
+  branch cannot be pushed and GitHub CI cannot run. **I could not verify GitHub CI.**
+  Nothing was merged.
+- **BR-10 end to end is BLOCKED BY Phase 3.** There is no cart or checkout yet, so
+  "a seller cannot buy from their own store" is only a unit-tested helper, not a
+  proven end-to-end rule.
+- **Audit coverage for payouts, refunds, settings and forged callbacks is BLOCKED BY
+  Phase 4-8.** Those features do not exist; no placeholder audit rows were written.
+- **AC-01 security event is partial.** A plain wrong-role request returns 404 but
+  does not yet write a security-event row. This is recorded in `PRD.md` and
+  `Checklist.md`, not claimed as done.
+- **Real-browser layout check not done.** Only static CSS markers are tested.
+
+## Still left
+
+- Single smallest action for the user: install and authenticate GitHub CLI, add the
+  remote, then push the stacked branches in order and open the PR(s):
+  `winget install --id GitHub.cli`, `gh auth login`, `git remote add origin <url>`,
+  `git push -u origin feat/phase0-1-hardening`.
+- After a remote exists: wait for CI, fix failures, merge only when green.
+- Phase 3+ (cart, reservation, payments, ledger, jobs, fulfilment, refunds,
+  wallet/payouts, reports) remains not started. G2/G3/G4 are not met.

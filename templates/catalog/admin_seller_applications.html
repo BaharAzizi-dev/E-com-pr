@@ -3,6 +3,11 @@
 {% block title %}بررسی درخواست‌های فروشندگی{% endblock %}
 {% block content %}
 <h1>درخواست‌های فروشندگی</h1>
+<p>
+  <a href="{% url 'admin_sessions' %}">مدیریت نشست‌های کاربران</a>
+  ·
+  <a href="{% url 'admin_categories' %}">دسته‌بندی‌ها</a>
+</p>
 {% if error %}<p class="error">{{ error|escape }}</p>{% endif %}
 <div class="table-wrap">
 <table border="1" cellpadding="4">

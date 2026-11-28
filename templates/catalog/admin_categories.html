@@ -2,6 +2,11 @@
 {% block title %}مدیریت دسته‌بندی‌ها{% endblock %}
 {% block content %}
 <h1>دسته‌بندی‌ها</h1>
+<p>
+  <a href="{% url 'admin_sessions' %}">مدیریت نشست‌های کاربران</a>
+  ·
+  <a href="{% url 'admin_seller_applications' %}">درخواست‌های فروشندگی</a>
+</p>
 <h2>افزودن</h2>
 <form method="post" action="{% url 'admin_category_create' %}">{% csrf_token %}
   {{ form.as_p }}

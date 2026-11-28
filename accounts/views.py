@@ -1,17 +1,22 @@
 import logging
 
 from django import forms
+from django.contrib import messages
 from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth.decorators import login_required
 from django.http import HttpResponseNotAllowed
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.utils.decorators import method_decorator
 from django.views import View
 from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_POST
 
-from accounts.mixins import get_client_ip
+from accounts.mixins import get_client_ip, revoke_user_sessions
 from accounts.otp import create_otp
+from accounts.permissions import role_required
 from accounts.validators import validate_iranian_mobile
 from core.audit import write_audit
+from core.models import User
 
 
 class PhoneForm(forms.Form):
@@ -79,3 +84,47 @@ def logout_view(request):
         except Exception as exc:  # noqa: BLE001
             logging.getLogger(__name__).error('audit_write_failed action=logout error=%s', exc)
     return redirect('/')
+
+
+@login_required
+@csrf_protect
+@require_POST
+def logout_all_devices(request):
+    """Log the current user out of every device (server-side revocation)."""
+    reason = (request.POST.get('reason') or '').strip() or 'user requested logout all devices'
+    count = revoke_user_sessions(
+        request.user.id,
+        reason=reason,
+        actor_user_id=request.user.id,
+        ip=get_client_ip(request),
+    )
+    logout(request)
+    request.session.flush()
+    messages.success(request, f'همهٔ نشست‌ها بسته شد ({count} نشست).')
+    return redirect('/')
+
+
+@role_required('admin')
+@csrf_protect
+def admin_sessions(request):
+    users = User.objects.all().order_by('id')
+    return render(request, 'catalog/admin_sessions.html', {'users': users})
+
+
+@role_required('admin')
+@csrf_protect
+@require_POST
+def admin_revoke_sessions(request, user_id):
+    target = get_object_or_404(User, id=user_id)
+    reason = (request.POST.get('reason') or '').strip()
+    if not reason:
+        messages.error(request, 'ثبت دلیل برای خروج اجباری الزامی است.')
+        return redirect('admin_sessions')
+    count = revoke_user_sessions(
+        target.id,
+        reason=reason,
+        actor_user_id=request.user.id,
+        ip=get_client_ip(request),
+    )
+    messages.success(request, f'{count} نشست کاربر {target.phone} بسته شد.')
+    return redirect('admin_sessions')

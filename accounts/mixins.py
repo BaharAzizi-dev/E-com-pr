@@ -1,5 +1,9 @@
+import logging
+
 from django.core.exceptions import PermissionDenied
 from django.db import connection
+
+logger = logging.getLogger(__name__)
 
 
 def get_user_roles(user_id):
@@ -54,12 +58,21 @@ def enforce_seller_ownership(queryset_or_model, user=None, user_id=None, column=
 seller_queryset = enforce_seller_ownership
 
 
-def revoke_user_sessions(user_id):
+def revoke_user_sessions(user_id, *, reason, actor_user_id=None, ip=None):
+    """Delete every server-side session for ``user_id`` and write one audit row.
+
+    ``reason`` is mandatory: this is an administrative/security action, so the
+    caller must say why it happened. ``actor_user_id`` is the person who asked
+    (the user themselves for "log out everywhere", or an admin).
+    """
     from django.contrib.sessions.models import Session
 
     from core.audit import write_audit
     if user_id is None:
         return 0
+    reason = (reason or '').strip()
+    if not reason:
+        raise ValueError('reason is required for session revocation')
     count = 0
     for s in Session.objects.all():
         try:
@@ -70,9 +83,16 @@ def revoke_user_sessions(user_id):
             s.delete()
             count += 1
     try:
-        write_audit(user_id, 'session_revocation', target_type='user', target_id=user_id, reason='session revocation')
-    except Exception:  # noqa: BLE001, S110
-        pass
+        write_audit(
+            actor_user_id if actor_user_id is not None else user_id,
+            'session_revocation',
+            target_type='user',
+            target_id=user_id,
+            reason=reason,
+            ip=ip,
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.error('audit_write_failed action=session_revocation error=%s', exc)
     return count
 
 

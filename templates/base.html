@@ -21,6 +21,10 @@
     .navbar { background: #f8f9fa; padding: 0.75rem 1rem; margin-bottom: 1rem; }
     .navbar .container { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
     .nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+    .nav-links form { margin: 0; }
+    .nav-links button { cursor: pointer; }
+    .messages p { padding: 0.5rem 0.75rem; border-radius: 0.375rem; background: #eef6ff; }
+    .messages p.error { background: #fff0f0; }
     .row { display: flex; flex-wrap: wrap; gap: 1rem; }
     .col { flex: 1 1 300px; min-width: 0; }
     .card-list {
@@ -57,9 +61,26 @@
   <nav class="navbar">
     <div class="container">
       <a href="/">{% block brand %}Dorm Marketplace{% endblock %}</a>
+      <div class="nav-links">
+        {% if user.is_authenticated %}
+          <form method="post" action="{% url 'logout_all_devices' %}">{% csrf_token %}
+            <button type="submit">خروج از همه دستگاه‌ها</button>
+          </form>
+          <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+            <button type="submit">خروج</button>
+          </form>
+        {% else %}
+          <a href="{% url 'otp_request' %}">ورود</a>
+        {% endif %}
+      </div>
     </div>
   </nav>
   <main class="container">
+    {% if messages %}
+      <div class="messages">
+        {% for message in messages %}<p class="{{ message.tags }}">{{ message }}</p>{% endfor %}
+      </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
   {% block extra_scripts %}{% endblock %}

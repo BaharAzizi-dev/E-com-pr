@@ -4,6 +4,7 @@
 {% block content %}
 <h1>درخواست‌های فروشندگی</h1>
 {% if error %}<p class="error">{{ error|escape }}</p>{% endif %}
+<div class="table-wrap">
 <table border="1" cellpadding="4">
   <tr><th>کاربر</th><th>نام فروشگاه</th><th>دسته فعالیت</th><th>خوابگاه/ساختمان</th><th>وضعیت</th><th>تاریخ ثبت</th><th>اقدام</th></tr>
   {% for a in apps %}
@@ -26,4 +27,5 @@
   </tr>
   {% empty %}<tr><td colspan="7">موردی نیست.</td></tr>{% endfor %}
 </table>
+</div>
 {% endblock %}

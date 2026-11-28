@@ -2,7 +2,7 @@
 {% block title %}{{ category.name }}{% endblock %}
 {% block content %}
 <h1>{{ category.name|escape }}</h1>
-<ul>
+<ul class="card-list">
 {% for s in stores %}
   <li><a href="{% url 'search' %}?q={{ s.name|urlencode }}">{{ s.name|escape }}</a></li>
 {% empty %}<li>فروشگاهی با کالای موجود در این دسته نیست.</li>{% endfor %}

@@ -3,18 +3,18 @@
 {% block title %}خانه{% endblock %}
 {% block content %}
 <h1>فروشگاه خوابگاه</h1>
-<form method="get" action="{% url 'search' %}">
+<form method="get" action="{% url 'search' %}" class="search-form">
   <input type="text" name="q" placeholder="جستجوی محصول یا فروشگاه">
   <button type="submit">جستجو</button>
 </form>
 <h2>دسته‌بندی‌ها</h2>
-<ul>
+<ul class="card-list">
 {% for c in categories %}
   <li><a href="{% url 'category_detail' c.id %}">{{ c.name|escape }}</a></li>
 {% empty %}<li>دسته‌بندی فعالی وجود ندارد.</li>{% endfor %}
 </ul>
 <h2>جدیدترین محصولات</h2>
-<ul>
+<ul class="card-list">
 {% for p in newest %}
   <li><a href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a> — {{ p.store.name|escape }} — {{ p.price|toman }} تومان — {{ p.stock_label }}</li>
 {% empty %}<li>محصولی موجود نیست.</li>{% endfor %}

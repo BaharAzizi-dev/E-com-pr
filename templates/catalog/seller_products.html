@@ -4,6 +4,7 @@
 {% block content %}
 <h1>محصولات فروشگاه {{ store.name|escape }}</h1>
 <p><a href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
+<div class="table-wrap">
 <table border="1" cellpadding="4">
   <tr><th>نام</th><th>قیمت (تومان)</th><th>موجودی فیزیکی</th><th>رزروشده</th><th>قابل فروش</th><th>فعال</th><th>آخرین ویرایش</th><th>ویرایش</th></tr>
   {% for p in products %}
@@ -13,4 +14,5 @@
   </tr>
   {% empty %}<tr><td colspan="8">محصولی نیست.</td></tr>{% endfor %}
 </table>
+</div>
 {% endblock %}

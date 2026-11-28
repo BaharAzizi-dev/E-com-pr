@@ -266,6 +266,15 @@ class BrowsingTests(CatalogBase):
         self.assertContains(r, 'disabled')
         self.assertContains(r, 'سبد خرید در بخش بعدی')
 
+    def test_phone_layout_markers(self):
+        home = Client().get('/')
+        self.assertContains(home, 'name="viewport"')
+        self.assertContains(home, 'class="card-list"')
+        self.assertContains(home, '@media (max-width: 600px)')
+        detail = Client().get(f'/products/{self.prod.id}/')
+        self.assertContains(detail, 'class="product-images"')
+        self.assertContains(detail, 'max-width: 100%')
+
 
 class StoreProductTests(CatalogBase):
     def setUp(self):

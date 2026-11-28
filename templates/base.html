@@ -9,14 +9,46 @@
   <link rel="stylesheet" href="{% static 'css/fonts.css' %}">
   <style>
     * { box-sizing: border-box; }
-    body { margin: 0; font-family: 'Vazirmatn', 'Vazir', 'Segoe UI', Tahoma, Arial, sans-serif; direction: rtl; }
-    .container { max-width: 1100px; margin: 0 auto; padding: 1rem; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      font-family: 'Vazirmatn', 'Vazir', 'Segoe UI', Tahoma, Arial, sans-serif;
+      direction: rtl;
+      line-height: 1.7;
+      overflow-wrap: anywhere;
+    }
+    .container { width: 100%; max-width: 1100px; margin: 0 auto; padding: 1rem; }
     .navbar { background: #f8f9fa; padding: 0.75rem 1rem; margin-bottom: 1rem; }
+    .navbar .container { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
+    .nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
     .row { display: flex; flex-wrap: wrap; gap: 1rem; }
-    .col { flex: 1 1 300px; }
+    .col { flex: 1 1 300px; min-width: 0; }
+    .card-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 0.75rem;
+    }
+    .card-list li { border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 0.75rem; }
+    .search-form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .search-form input { flex: 1 1 220px; min-width: 0; }
+    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
+    .product-images { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .product-images img { max-width: 100%; height: auto; border-radius: 0.5rem; }
+    img { max-width: 100%; height: auto; }
+    input, button, select, textarea { font: inherit; max-width: 100%; }
+    @media (max-width: 600px) {
+      .container { padding: 0.75rem; }
+      .col { flex-basis: 100%; }
+      .card-list { grid-template-columns: 1fr; }
+      .navbar { padding: 0.5rem 0.75rem; }
+    }
     @media (max-width: 480px) {
       .container { padding: 0.5rem; }
       .col { flex: 1 1 100%; }
+      h1 { font-size: 1.35rem; }
     }
   </style>
   {% block extra_head %}{% endblock %}

@@ -475,6 +475,15 @@ Criteria marked *(P1)* belong to P1 features.
 - Seller A requests seller B's order/product/wallet ID ⇒ 403/404 with no data and no existence-revealing difference.
 - 5 wrong OTPs ⇒ code invalidated; resend at most once per 60 s; expired OTP (> 2 min) rejected; the response is identical for registered and unregistered numbers.
 
+> **Divergence recorded 2026-11-28 (Phase 1, item k).** The implementation keeps
+> **404** for a wrong-role request, not the 403 written above.
+> `accounts/permissions.py::role_required` raises `Http404` so a buyer cannot tell
+> a seller/admin page apart from a missing page. This matches the
+> "no existence-revealing difference" rule and the existing tests assert 404.
+> Still missing from AC-01: a plain role mismatch does **not** yet write a
+> security-event Audit Log row; that gap is listed in `PROGRESS.md` rather than
+> claimed as done.
+
 **AC-02 Seller onboarding and payout details**
 - Application ⇒ `pending_review`; an unapproved seller cannot create a store.
 - Payout request without admin-approved identity/IBAN ⇒ rejected with a clear message.

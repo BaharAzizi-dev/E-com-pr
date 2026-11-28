@@ -43,16 +43,16 @@ No P1 work starts until G3 is passed and the week-9 items are done.
 - [ ] Rate limits per phone and per IP
 - [ ] Identical response for registered and unregistered numbers (no account enumeration, AC-01)
 - [ ] Mock SMS adapter writes codes to the Dev Inbox page at `/dev/inbox` (mock mode only)
-- [ ] Sessions with expiry and server-side revocation; logout works
-- [ ] CSRF protection on all state-changing requests (SEC-04)
-- [ ] Role model: buyer, seller, admin; every endpoint checks role on the server
-- [ ] Ownership checks on orders, products, wallet, ledger and payouts (no IDOR, SEC-01)
-- [ ] Data-access layer enforces `seller_id = current user` for every seller query (SEC-12)
-- [ ] Seller cannot buy from their own store (BR-10)
-- [ ] Audit Log table, append-only, with actor, action, target, before/after, reason, IP, time
-- [ ] Audit Log written for: role changes, seller approval, settings changes, payout actions, admin cancellations, security events
-- [ ] Every financial or admin action requires a reason
-- [ ] Tests: T-37 (OTP rules), T-23 (seller isolation), AC-01 cases
+- [x] Sessions with expiry and server-side revocation; logout works (evidence 2026-11-28: `accounts/tests_flows.py` expiry/logout; `accounts/tests_sessions.py` self and admin revocation with audit reason)
+- [x] CSRF protection on all state-changing requests (SEC-04)
+- [x] Role model: buyer, seller, admin; every endpoint checks role on the server
+- [ ] Ownership checks on orders, products, wallet, ledger and payouts (no IDOR, SEC-01) — products/seller pages are covered by T-23; orders/wallet/ledger/payouts are **BLOCKED BY Phase 3-8**
+- [ ] Data-access layer enforces `seller_id = current user` for every seller query (SEC-12) — covered for existing catalog queries; later modules **BLOCKED BY Phase 3-8**
+- [ ] Seller cannot buy from their own store (BR-10) — **BLOCKED BY Phase 3** end to end: no cart/checkout exists. The `check_not_own_store` helper exists and is unit-tested only.
+- [x] Audit Log table, append-only, with actor, action, target, before/after, reason, IP, time
+- [ ] Audit Log written for: role changes, seller approval, settings changes, payout actions, admin cancellations, security events — **PARTIAL**: seller approval, session revocation, OTP lockout and blocked login are written. Audit for **settings, payouts, refunds and forged callbacks is BLOCKED BY Phase 4-8** (those features do not exist); no fake rows are written.
+- [ ] Every financial or admin action requires a reason — explicit `requires_reason=True` contract now exists in `core/audit.py` for the implemented admin/security actions; later financial actions are **BLOCKED BY Phase 4-8**
+- [ ] Tests: T-37 (OTP rules), T-23 (seller isolation), AC-01 cases — T-37 and AC-01 role-matrix tests added 2026-11-28; AC-01 still lacks a security-event row for plain role mismatch (404 divergence recorded in PRD.md)
 
 ## Seller application, catalog, store and products (F-03 to F-05)
 

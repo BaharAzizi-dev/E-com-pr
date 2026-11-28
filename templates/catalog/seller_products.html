@@ -6,7 +6,7 @@
 <p><a href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
 <div class="table-wrap">
 <table border="1" cellpadding="4">
-  <tr><th>نام</th><th>قیمت (تومان)</th><th>موجودی فیزیکی</th><th>رزروشده</th><th>قابل فروش</th><th>فعال</th><th>آخرین ویرایش</th><th>ویرایش</th></tr>
+  <tr><th scope="col">نام</th><th scope="col">قیمت (تومان)</th><th scope="col">موجودی فیزیکی</th><th scope="col">رزروشده</th><th scope="col">قابل فروش</th><th scope="col">فعال</th><th scope="col">آخرین ویرایش</th><th scope="col">ویرایش</th></tr>
   {% for p in products %}
   <tr>
     <td>{{ p.name|escape }}</td><td>{{ p.price|toman }}</td><td>{{ p.stock_on_hand }}</td><td>{{ p.stock_reserved }}</td><td>{{ p.available }}</td><td>{{ p.is_active }}</td><td>{{ p.updated_at|jalali }}</td>

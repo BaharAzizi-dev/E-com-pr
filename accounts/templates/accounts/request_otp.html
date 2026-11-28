@@ -3,8 +3,9 @@
 <h2>ورود / ثبت‌نام</h2>
 <form method="post" action="/accounts/otp/request/">
   {% csrf_token %}
-  <label>شماره موبایل</label>
-  <input type="text" name="phone" placeholder="09123456789" required>
+  <label for="id_phone">شماره موبایل</label>
+  <input id="id_phone" type="tel" name="phone" placeholder="09123456789" required
+         inputmode="numeric" autocomplete="tel" dir="ltr">
   <button type="submit">ارسال کد</button>
 </form>
 {% if sent %}

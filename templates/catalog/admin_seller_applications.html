@@ -8,10 +8,10 @@
   ·
   <a href="{% url 'admin_categories' %}">دسته‌بندی‌ها</a>
 </p>
-{% if error %}<p class="error">{{ error|escape }}</p>{% endif %}
+{% if error %}<p class="error" role="alert">{{ error|escape }}</p>{% endif %}
 <div class="table-wrap">
 <table border="1" cellpadding="4">
-  <tr><th>کاربر</th><th>نام فروشگاه</th><th>دسته فعالیت</th><th>خوابگاه/ساختمان</th><th>وضعیت</th><th>تاریخ ثبت</th><th>اقدام</th></tr>
+  <tr><th scope="col">کاربر</th><th scope="col">نام فروشگاه</th><th scope="col">دسته فعالیت</th><th scope="col">خوابگاه/ساختمان</th><th scope="col">وضعیت</th><th scope="col">تاریخ ثبت</th><th scope="col">اقدام</th></tr>
   {% for a in apps %}
   <tr>
     <td>{{ a.user_id }}</td>
@@ -23,7 +23,7 @@
     <td>
       {% if a.review_status == 'pending_review' %}
       <form method="post" action="{% url 'admin_seller_application_review' a.user_id %}">{% csrf_token %}
-        <input type="text" name="reason" placeholder="دلیل (الزامی)" required>
+        <input type="text" name="reason" placeholder="دلیل (الزامی)" aria-label="دلیل تصمیم" required>
         <button name="action" value="approve" type="submit">تأیید</button>
         <button name="action" value="reject" type="submit">رد</button>
       </form>

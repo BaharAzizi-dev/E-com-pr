@@ -13,7 +13,8 @@
 <p>تاریخ ثبت: {{ product.created_at|jalali }}</p>
 <p>وضعیت موجودی: {{ stock_label }}</p>
 <p>{{ product.description|escape }}</p>
-<label>تعداد: <input type="number" name="qty" value="1" min="1"></label>
-<button type="button" disabled>افزودن به سبد خرید</button>
-<p><small>سبد خرید در بخش بعدی پیاده‌سازی می‌شود.</small></p>
+<label for="id_qty">تعداد:</label>
+<input id="id_qty" type="number" name="qty" value="1" min="1" aria-describedby="cart-note">
+<button type="button" disabled aria-describedby="cart-note">افزودن به سبد خرید</button>
+<p id="cart-note"><small>سبد خرید در بخش بعدی پیاده‌سازی می‌شود.</small></p>
 {% endblock %}

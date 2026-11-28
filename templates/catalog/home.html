@@ -3,8 +3,9 @@
 {% block title %}خانه{% endblock %}
 {% block content %}
 <h1>فروشگاه خوابگاه</h1>
-<form method="get" action="{% url 'search' %}" class="search-form">
-  <input type="text" name="q" placeholder="جستجوی محصول یا فروشگاه">
+<form method="get" action="{% url 'search' %}" class="search-form" role="search">
+  <label class="visually-hidden" for="home-search">جستجوی محصول یا فروشگاه</label>
+  <input id="home-search" type="text" name="q" placeholder="جستجوی محصول یا فروشگاه" autocomplete="off">
   <button type="submit">جستجو</button>
 </form>
 <h2>دسته‌بندی‌ها</h2>

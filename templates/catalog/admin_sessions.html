@@ -10,7 +10,7 @@
 <p>خروج اجباری، همهٔ نشست‌های سرور آن کاربر را حذف می‌کند و در گزارش حسابرسی ثبت می‌شود.</p>
 <div class="table-wrap">
 <table border="1" cellpadding="4">
-  <tr><th>شناسه</th><th>موبایل</th><th>نام نمایشی</th><th>وضعیت</th><th>خروج اجباری</th></tr>
+  <tr><th scope="col">شناسه</th><th scope="col">موبایل</th><th scope="col">نام نمایشی</th><th scope="col">وضعیت</th><th scope="col">خروج اجباری</th></tr>
   {% for u in users %}
   <tr>
     <td>{{ u.id }}</td>
@@ -19,7 +19,7 @@
     <td>{{ u.status }}</td>
     <td>
       <form method="post" action="{% url 'admin_revoke_sessions' u.id %}">{% csrf_token %}
-        <input type="text" name="reason" placeholder="دلیل (الزامی)" required>
+        <input type="text" name="reason" placeholder="دلیل (الزامی)" aria-label="دلیل خروج اجباری" required>
         <button type="submit">خروج از همه دستگاه‌ها</button>
       </form>
     </td>

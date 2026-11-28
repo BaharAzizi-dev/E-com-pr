@@ -9,15 +9,16 @@
 </form>
 {% if mode == 'edit' and product %}
   <h2>تصاویر (حداکثر ۳)</h2>
-  {% if image_error %}<p class="error">{{ image_error|escape }}</p>{% endif %}
+  {% if image_error %}<p class="error" role="alert">{{ image_error|escape }}</p>{% endif %}
   <ul>
   {% for img in images %}
-    <li><img src="{% url 'serve_product_image' img.id %}" style="max-width:120px;max-height:120px;"></li>
+    <li><img src="{% url 'serve_product_image' img.id %}" alt="تصویر محصول" style="max-width:120px;max-height:120px;"></li>
   {% empty %}<li>تصویری ندارد.</li>{% endfor %}
   </ul>
   {% if images|length < 3 %}
   <form method="post" enctype="multipart/form-data" action="{% url 'seller_product_image_upload' product.id %}">{% csrf_token %}
-    <input type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+    <label for="product-image">تصویر محصول</label>
+    <input id="product-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
     <button type="submit">بارگذاری تصویر</button>
   </form>
   {% endif %}

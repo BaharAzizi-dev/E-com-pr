@@ -4,9 +4,11 @@
 <form method="post" action="/accounts/otp/verify/">
   {% csrf_token %}
   <input type="hidden" name="phone" value="{{ phone }}">
-  <label>کد ۶ رقمی</label>
-  <input type="text" name="code" maxlength="6" required>
+  <label for="id_code">کد ۶ رقمی</label>
+  <input id="id_code" type="text" name="code" maxlength="6" required
+         inputmode="numeric" autocomplete="one-time-code" dir="ltr" aria-describedby="code-help">
+  <p id="code-help">کد ۶ رقمی ارسال‌شده را وارد کنید.</p>
   <button type="submit">تایید</button>
 </form>
-{% if error %}<p>{{ error }}</p>{% endif %}
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% endblock %}

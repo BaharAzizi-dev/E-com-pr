@@ -55,7 +55,7 @@ class PhoneBackend:
                         )
                     if attempts >= 5:
                         try:
-                            write_audit(None, 'otp_lockout', target_type='phone', reason='5 wrong OTP attempts', ip=ip)
+                            write_audit(None, 'otp_lockout', target_type='phone', reason='5 wrong OTP attempts', ip=ip, requires_reason=True)
                         except Exception as exc:  # noqa: BLE001
                             logger.error('audit_write_failed action=otp_lockout error=%s', exc)
                     return None
@@ -86,7 +86,7 @@ class PhoneBackend:
 
         if status != 'active':
             try:
-                write_audit(user_id, 'blocked_user_login_attempt', target_type='user', target_id=user_id, reason='user not active', ip=ip)
+                write_audit(user_id, 'blocked_user_login_attempt', target_type='user', target_id=user_id, reason='user not active', ip=ip, requires_reason=True)
             except Exception as exc:  # noqa: BLE001
                 logger.error('audit_write_failed action=blocked_user_login_attempt error=%s', exc)
             return None

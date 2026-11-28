@@ -243,6 +243,8 @@ class Command(BaseCommand):
                 target_type='user',
                 target_id=user.id,
                 after_state={'role': role},
+                reason='demo seed',
+                requires_reason=True,
             )
             self.created['role'] += 1
         return user

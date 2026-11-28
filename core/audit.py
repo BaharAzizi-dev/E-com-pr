@@ -6,19 +6,27 @@ from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-_REASON_REQUIRED_KEYWORDS = (
-    'payout', 'refund', 'cancel', 'settings', 'admin', 'role_change',
-    'seller_approval', 'financial',
-)
 
+def write_audit(
+    actor_user_id,
+    action,
+    target_type=None,
+    target_id=None,
+    before_state=None,
+    after_state=None,
+    reason=None,
+    ip=None,
+    *,
+    requires_reason=False,
+):
+    """Append one audit row.
 
-def _reason_required(action):
-    a = (action or '').lower()
-    return any(k in a for k in _REASON_REQUIRED_KEYWORDS)
-
-
-def write_audit(actor_user_id, action, target_type=None, target_id=None, before_state=None, after_state=None, reason=None, ip=None):
-    if _reason_required(action) and not reason:
+    ``requires_reason`` is an explicit contract, not a keyword guess: callers
+    performing an admin or financial action must pass ``requires_reason=True``
+    and a non-blank ``reason``. This keeps a typo or an unusual action name from
+    silently skipping the requirement.
+    """
+    if requires_reason and not (reason or '').strip():
         raise ValueError('reason is required for this action')
     with connection.cursor() as cur:
         cur.execute(

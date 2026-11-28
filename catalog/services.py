@@ -114,7 +114,8 @@ def admin_review_seller(admin_user, target_user_id, action, *, reason, ip=None):
                 )
             write_audit(_actor_id(admin_user), 'seller_application.approved', target_type='seller_profile',
                         target_id=target_user_id, before_state=before,
-                        after_state={'review_status': 'approved'}, reason=reason_clean, ip=ip)
+                        after_state={'review_status': 'approved'}, reason=reason_clean, ip=ip,
+                        requires_reason=True)
         else:
             profile.review_status = 'rejected'
             profile.reviewed_by_id = _actor_id(admin_user)
@@ -123,7 +124,8 @@ def admin_review_seller(admin_user, target_user_id, action, *, reason, ip=None):
             profile.save()
             write_audit(_actor_id(admin_user), 'seller_application.rejected', target_type='seller_profile',
                         target_id=target_user_id, before_state=before,
-                        after_state={'review_status': 'rejected'}, reason=reason_clean, ip=ip)
+                        after_state={'review_status': 'rejected'}, reason=reason_clean, ip=ip,
+                        requires_reason=True)
         return profile
 
 

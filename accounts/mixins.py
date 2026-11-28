@@ -90,6 +90,7 @@ def revoke_user_sessions(user_id, *, reason, actor_user_id=None, ip=None):
             target_id=user_id,
             reason=reason,
             ip=ip,
+            requires_reason=True,
         )
     except Exception as exc:  # noqa: BLE001
         logger.error('audit_write_failed action=session_revocation error=%s', exc)

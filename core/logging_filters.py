@@ -12,12 +12,15 @@ _SECRET_PATTERNS = [
 ]
 
 
+def redact_text(text):
+    for pat in _SECRET_PATTERNS:
+        text = pat.sub('***', text)
+    return text
+
+
 class RedactSecretsFilter(logging.Filter):
     def filter(self, record):
-        msg = record.getMessage()
-        for pat in _SECRET_PATTERNS:
-            msg = pat.sub('***', msg)
-        record.msg = msg
+        record.msg = redact_text(record.getMessage())
         record.args = ()
         return True
 
@@ -42,5 +45,5 @@ class JsonFormatter(logging.Formatter):
             'request_id': getattr(record, 'request_id', '-'),
         }
         if record.exc_info:
-            payload['exception'] = self.formatException(record.exc_info)
+            payload['exception'] = redact_text(self.formatException(record.exc_info))
         return json.dumps(payload)

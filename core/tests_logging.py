@@ -82,3 +82,50 @@ class OtpLoggingTests(TestCase):
         text = '\n'.join(captured.output)
         self.assertNotIn(code, text)
         self.assertNotIn(phone, text)
+
+
+class DevInboxFailureLoggingTests(TestCase):
+    def test_dev_inbox_failure_does_not_log_the_otp_or_full_phone(self):
+        phone = '09123456789'
+        with (
+            patch('accounts.otp._check_rate_limit', return_value=True),
+            patch('accounts.otp.generate_code', return_value='654321'),
+            patch(
+                'accounts.otp._write_dev_inbox',
+                side_effect=Exception(
+                    'DETAIL: Failing row contains (09123456789, 654321)'
+                ),
+            ),
+            self.assertLogs('accounts.otp', level='ERROR') as captured,
+        ):
+            from accounts.otp import create_otp
+
+            code = create_otp(phone)
+
+        self.assertEqual(code, '654321')
+        text = '\n'.join(captured.output)
+        self.assertNotIn('654321', text)
+        self.assertNotIn(phone, text)
+        self.assertIn('***6789', text)
+        self.assertIn('Exception', text)
+
+
+class OtpRequestFailureLoggingTests(TestCase):
+    def test_request_failure_does_not_log_the_raw_exception(self):
+        phone = '09123456789'
+        with (
+            patch(
+                'accounts.views.create_otp',
+                side_effect=Exception(
+                    'DETAIL: Failing row contains (09123456789, 654321)'
+                ),
+            ),
+            self.assertLogs('accounts.views', level='INFO') as captured,
+        ):
+            response = self.client.post(reverse('otp_request'), {'phone': phone})
+
+        self.assertEqual(response.status_code, 200)
+        text = '\n'.join(captured.output)
+        self.assertNotIn('654321', text)
+        self.assertNotIn(phone, text)
+        self.assertIn('Exception', text)

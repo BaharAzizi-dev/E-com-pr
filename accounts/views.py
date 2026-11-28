@@ -42,7 +42,13 @@ class RequestOtpView(View):
             try:
                 create_otp(phone, ip=get_client_ip(request))
             except Exception as exc:  # noqa: BLE001
-                logging.getLogger(__name__).info('otp_request_not_created phone=%s reason=%s', phone[-4:], exc)
+                # Log only the masked phone and the exception class; database
+                # errors can contain full phone numbers in their detail text.
+                logging.getLogger(__name__).info(
+                    'otp_request_not_created phone=%s error_type=%s',
+                    phone[-4:],
+                    type(exc).__name__,
+                )
         return render(request, 'accounts/request_otp.html', {'sent': True}, status=200)
 
     def get(self, request):

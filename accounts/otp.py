@@ -31,6 +31,14 @@ def generate_code():
     return f'{secrets.randbelow(1000000):06d}'
 
 
+def _write_dev_inbox(phone, code, now):
+    with connection.cursor() as cur:
+        cur.execute(
+            'INSERT INTO demo.dev_inbox (phone, code, created_at) VALUES (%s, %s, %s)',
+            [phone, code, now],
+        )
+
+
 def _rate_key_phone(phone, action):
     return f'{action}:phone:{phone}'
 
@@ -90,12 +98,14 @@ def create_otp(phone, ip=None):
 
     if getattr(settings, 'PAYMENT_MODE', 'mock') == 'mock':
         try:
-            with connection.cursor() as cur:
-                cur.execute(
-                    'INSERT INTO demo.dev_inbox (phone, code, created_at) VALUES (%s, %s, %s)',
-                    [phone, code, now],
-                )
+            _write_dev_inbox(phone, code, now)
         except Exception as exc:  # noqa: BLE001
-            logger.error('dev_inbox_write_failed phone=%s error=%s', _mask_phone(phone), exc)
+            # Never log the raw exception here: a PostgreSQL error can include
+            # the failing row (phone + OTP code) in its DETAIL text.
+            logger.error(
+                'dev_inbox_write_failed phone=%s error_type=%s',
+                _mask_phone(phone),
+                type(exc).__name__,
+            )
 
     return code

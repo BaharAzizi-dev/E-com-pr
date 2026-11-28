@@ -114,6 +114,16 @@ TRUSTED_PROXY_COUNT = int(os.getenv('TRUSTED_PROXY_COUNT', '0'))
 
 PAYMENT_MODE = os.getenv('PAYMENT_MODE', 'mock').lower()
 
+# Mock-only features. They default to on in mock mode and off in live mode.
+# `core/startup.py` refuses to start if either is explicitly enabled in live
+# mode, and `config/urls.py` only registers the Dev Inbox when it is enabled.
+DEV_INBOX_ENABLED = os.getenv(
+    'DEV_INBOX_ENABLED', 'true' if PAYMENT_MODE == 'mock' else 'false'
+).lower() in ('1', 'true', 'yes')
+MOCK_PAYMENT_GATEWAY_ENABLED = os.getenv(
+    'MOCK_PAYMENT_GATEWAY_ENABLED', 'false'
+).lower() in ('1', 'true', 'yes')
+
 LOGGING = {
     'version': 1,
     'disable_existing_loggers': False,

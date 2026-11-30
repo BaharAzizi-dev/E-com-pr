@@ -233,3 +233,122 @@ decompression-bomb warning from the intentionally huge test image. `pytest` and
 - After a remote exists: wait for CI, fix failures, merge only when green.
 - Phase 3+ (cart, reservation, payments, ledger, jobs, fulfilment, refunds,
   wallet/payouts, reports) remains not started. G2/G3/G4 are not met.
+
+---
+
+# Security, operations, rules page, accessibility and logging audit — 2026-11-30
+
+Branch: `feat/security-ops-a11y`, created from `feat/phase0-1-hardening` (`6542b89`).
+The prompt did not name a branch, so a new one was created per `BRANCHING.md`.
+Every step below is its own commit. No Phase 3 or later feature was built.
+
+## Done
+
+1. **Production-only transport security (SEC-06).** When `DEBUG` is off,
+   `config/settings.py` now turns on `SECURE_SSL_REDIRECT`, one-year HSTS
+   (`SECURE_HSTS_SECONDS = 31536000`, including subdomains and preload) and keeps
+   the existing secure session/CSRF cookies. In development all of them stay off
+   so plain `runserver` still works. `core/tests_security.py` re-reads the settings
+   module in a subprocess for both values and checks every switch.
+2. **Live-mode startup guard (architecture §11.3).** `core/startup.py` refuses to
+   start when `PAYMENT_MODE=live` and any of these is present: the default or an
+   empty `SECRET_KEY`, `DEV_INBOX_ENABLED`, `MOCK_PAYMENT_GATEWAY_ENABLED`, or a
+   `DEMO_*` timer override. An unknown `PAYMENT_MODE` is also refused.
+   `core/apps.py::ready` runs the guard for every entry point. `config/urls.py`
+   now registers the Dev Inbox only when `DEV_INBOX_ENABLED` is on (default: mock
+   only). I ran `manage.py check` for real: live + default key + Dev Inbox gave
+   exit 1 with the guard message; a safe live configuration gave exit 0.
+   `core/tests_startup.py` covers each case.
+3. **Windows backup and restore (NFR-07).** Added `scripts/_db_common.ps1`,
+   `scripts/backup_db.ps1`, `scripts/restore_db.ps1` and
+   `scripts/test_restore.ps1`. They read `.env`, pass the password only through
+   `PGPASSWORD`, never print it, refuse to restore over the configured database
+   without `-Force`, and validate the target database name. `backups/` is now
+   gitignored. **I actually ran `scripts/test_restore.ps1`:**
+   `PASS: backup -> restore -> verify (39 tables, 8 system_setting rows).`
+   It then dropped the scratch database and removed the dump.
+4. **Static Persian rules page (PRV-06).** `/rules/` renders `templates/rules.html`
+   with a plain-language data-collection notice, who can see what, the
+   cancellation/refund table, delivery rules, retention and security notes. The
+   footer in `templates/base.html` links to it. `core/tests_rules.py` checks the
+   public page and the footer link.
+5. **Accessibility pass (NFR-08, partial).** Fixed the cheap items: skip link and
+   `main` target, visible `:focus-visible` outline, link colour with better
+   contrast, labels for the hand-written search/OTP/quantity/image inputs,
+   `autocomplete`/`inputmode` hints, `role="status"`/`aria-live` messages,
+   `role="alert"` errors, `alt` text on seller image previews, and `scope="col"`
+   table headers. `core/tests_accessibility.py` checks these markers. **What is
+   still not done is listed under "Still left".**
+6. **Logging audit (NFR-06).** I read every `logger.*`/`logging.*` call in project
+   code. Most log only IDs, action names or masked values. Two calls could include
+   a raw database exception: `accounts/otp.py` when writing the Dev Inbox, and
+   `accounts/views.py` when OTP creation fails. A PostgreSQL error can include the
+   failing row (full phone and OTP) in its `DETAIL` text, so both now log only the
+   masked phone and `type(exc).__name__`. `core/tests_logging.py` forces a failure
+   whose text contains `09123456789` and `654321` and asserts neither reaches the
+   log.
+7. **Dead code (AUDIT LOW #9 and #10).** I confirmed with searches that nothing
+   referenced `CSRFMiddlewareFix` (not in `MIDDLEWARE`), the root
+   `templates/home.html`, or `core/views.py::home` (the only thing that rendered
+   that template). Removed all three. The stock-floor concurrency test was **not**
+   added: see "Failed / blocked".
+
+## Test counts after each step
+
+| Step | `pytest` | `manage.py test` | `ruff check .` |
+|---|---|---|---|
+| Baseline before this prompt | 70 passed | 70 passed | All checks passed |
+| 1. HTTPS/HSTS/secure cookies | **72 passed** | 72 passed | All checks passed |
+| 2. live-mode startup guard | **82 passed** | 82 passed | All checks passed |
+| 3. backup/restore scripts + real restore | 82 passed | 82 passed | All checks passed |
+| 4. Persian rules page | **84 passed** | 84 passed | All checks passed |
+| 5. accessibility pass | **89 passed** | 89 passed | All checks passed |
+| 6. logging audit/fix | **91 passed** | 91 passed | All checks passed |
+| 7. dead code removal | 91 passed | 91 passed | All checks passed |
+
+Both suites exit 0. The only warning is the expected Pillow decompression-bomb
+warning from the intentionally huge test image. The actual restore run is separate
+from these counts and passed as shown above.
+
+Final re-verification after the docs edits: `pytest` 91 passed, then
+`manage.py test` 91 passed, then `pytest` again 91 passed, all exit 0. One earlier
+`pytest` run reported 91 setup errors while `manage.py test` passed; rerunning
+`pytest` alone and then in both orders was clean every time. Both runners share
+the `test_dorm_marketplace` database, so the likely cause was stale test-database
+state from overlapping runs, not a code defect. I did not reproduce it again.
+
+## Failed / blocked
+
+- **No PR, no CI, no merge.** This machine still has no git remote and no `gh`, so
+  the branch cannot be pushed and GitHub CI cannot run. **I could not verify GitHub
+  CI.** Nothing was merged.
+- **Callback rate limiting is BLOCKED BY Phase 4** — there is no callback endpoint.
+- **SEC-11 alerts are BLOCKED BY Phase 4-8** — no payments, IBAN changes or refunds
+  exist to alert on.
+- **PRV-02 is BLOCKED BY Phase 6** (no orders/delivery info) and **PRV-04 is BLOCKED
+  BY Phase 9** (no seller reports).
+- **The stock-floor concurrency test is BLOCKED BY Phase 3.** There is no
+  cart/reservation code, so there is no real race to test; a test now would be
+  invented and unreliable. T-02 stays unticked.
+- **Real-browser accessibility is not verified.** No Playwright, Selenium, screen
+  reader or contrast tool is installed, so I could only add and test static
+  markers. I could not verify keyboard order, focus management or measured
+  contrast in Chrome/Safari/Firefox.
+- **Checkout and payment-result accessibility is BLOCKED BY Phase 3/4** because
+  those pages do not exist.
+- **The restore test is local evidence only.** CI is Ubuntu and does not run the
+  PowerShell scripts, so GitHub CI will not exercise backup/restore yet.
+
+## Still left
+
+- Single smallest action for the user: install and authenticate GitHub CLI, add
+  the remote, push this branch and open the PR; merge only when CI is green:
+  `winget install --id GitHub.cli`, `gh auth login`,
+  `git remote add origin <url>`, `git push -u origin feat/security-ops-a11y`.
+- Optional follow-up: add a CI job that runs a pg_dump/pg_restore round trip (Linux
+  `bash` equivalent, or a Windows runner for these PowerShell scripts).
+- Accessibility follow-up: keyboard-only walkthrough, screen-reader smoke test,
+  axe/Lighthouse contrast scan, table captions, and `aria-describedby` on every
+  form error.
+- Phase 3+ (cart, reservation, payments, ledger, jobs, fulfilment, refunds,
+  wallet/payouts, reports) remains not started. G2/G3/G4 are not met.

@@ -262,35 +262,35 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 **Security**
 
 - [ ] Input validation, output encoding (XSS), parameterized queries only (SEC-04)
-- [ ] HTTPS and HSTS outside local development (SEC-06)
-- [ ] Callback endpoint rate limited and discloses nothing (SEC-07)
-- [ ] Mock endpoints exist only when `PAYMENT_MODE=mock` (SEC-07)
+- [x] HTTPS and HSTS outside local development (SEC-06) — evidence 2026-11-30: `config/settings.py` sets `SECURE_SSL_REDIRECT`, one-year HSTS (with subdomains/preload) and secure session/CSRF cookies when `DEBUG` is off; `core/tests_security.py` checks both production and development values.
+- [ ] Callback endpoint rate limited and discloses nothing (SEC-07) — **BLOCKED BY Phase 4**: no callback endpoint exists yet.
+- [ ] Mock endpoints exist only when `PAYMENT_MODE=mock` (SEC-07) — **PARTIAL**: the Dev Inbox route is registered only when `DEV_INBOX_ENABLED` is on (default: mock only), and `core/startup.py` refuses to start in live mode with mock switches or demo overrides. Payment mock endpoints are **BLOCKED BY Phase 4**.
 - [ ] Idempotency through unique keys and DB constraints on every financial operation (SEC-08)
 - [ ] Audit Log cannot be edited or deleted from the app (SEC-09)
-- [ ] Alerts logged for repeated failed payments, frequent IBAN changes, many refunds (SEC-11)
+- [ ] Alerts logged for repeated failed payments, frequent IBAN changes, many refunds (SEC-11) — **BLOCKED BY Phase 4-8**: those events do not exist yet.
 - [ ] At least two admin accounts planned for live mode (SEC-09)
 
 **Privacy**
 
 - [ ] Phone numbers, rooms and identity never on public pages (PRV-01)
-- [ ] Delivery info only to the order's parties from `accepted` (PRV-02)
-- [ ] Seller reports show only the buyer's display name (PRV-04)
-- [ ] Rules page and plain-language notice of data collected (PRV-06, BR-41)
+- [ ] Delivery info only to the order's parties from `accepted` (PRV-02) — **BLOCKED BY Phase 6**: no orders exist yet.
+- [ ] Seller reports show only the buyer's display name (PRV-04) — **BLOCKED BY Phase 9**: no seller reports exist yet.
+- [x] Rules page and plain-language notice of data collected (PRV-06, BR-41) — evidence 2026-11-30: `/rules/` renders `templates/rules.html` with the data notice, cancellation/refund table and delivery/privacy text; linked from the footer in `templates/base.html`; `core/tests_rules.py` checks it.
 
 **Non-functional**
 
 - [ ] Persian RTL on every screen; Jalali dates; times stored in UTC, shown in Asia/Tehran (NFR-01)
 - [ ] Works on phone width in current Chrome, Safari, Firefox (NFR-02)
-- [ ] Keyboard-operable checkout and payment-result pages, labels and contrast (NFR-08)
-- [ ] Backup taken before each demo and restore tested once (NFR-07)
-- [ ] Logs contain no OTPs, secrets or card data (NFR-06)
+- [ ] Keyboard-operable checkout and payment-result pages, labels and contrast (NFR-08) — **PARTIAL** 2026-11-30: skip link, visible `:focus-visible` outline, labels on hand-written inputs, `aria-live` messages, `role="alert"` errors and `scope="col"` table headers are in place. Checkout and payment-result pages are **BLOCKED BY Phase 3/4**, and a real keyboard/screen-reader/contrast-tool pass has not been done.
+- [x] Backup taken before each demo and restore tested once (NFR-07) — evidence 2026-11-30: `scripts/backup_db.ps1` and `scripts/restore_db.ps1`; `scripts/test_restore.ps1` actually ran a dump, restored it into `dorm_marketplace_restore_test`, compared 39 tables and 8 `system_setting` rows, then dropped the scratch database.
+- [x] Logs contain no OTPs, secrets or card data (NFR-06) — evidence 2026-11-30: every logging call was reviewed; the two calls that could include a database error now log only a masked phone and the exception class, so a PostgreSQL `DETAIL` row cannot leak the OTP. `core/tests_logging.py` forces a failure containing a phone and code and asserts neither appears in the log.
 
 ## P0 test gate
 
 Evidence for each test is a database, ledger or log record, not only a screen.
 
 - [ ] T-01 Full purchase, from OTP login to admin marking the payout paid
-- [ ] T-02 Concurrent last-unit purchase, 100 scripted runs
+- [ ] T-02 Concurrent last-unit purchase, 100 scripted runs — **BLOCKED BY Phase 3**: there is no cart/reservation code to race, so a stock-floor concurrency test would not be reliable yet.
 - [ ] T-03 Reservation expiry
 - [ ] T-04 Failed payment then retry
 - [ ] T-05 Same callback sent 5 times
@@ -310,7 +310,7 @@ Evidence for each test is a database, ledger or log record, not only a screen.
 - [ ] T-28 Payout without approved IBAN; IBAN change while a request is open
 - [ ] T-32 Lost callback recovered by the reconciliation job
 - [ ] T-34 Decline, cancel and abandon scenarios
-- [ ] T-36 Live-mode lockout returns 404 on mock URLs
+- [ ] T-36 Live-mode lockout returns 404 on mock URLs — **PARTIAL** 2026-11-30: the Dev Inbox route is not registered in live mode and the startup guard refuses live+mock; the full test needs the Phase 4 mock payment URLs.
 - [ ] T-37 OTP rules and identical responses
 - [ ] AC-01 to AC-10 and AC-12 pass for all P0 items
 
@@ -332,7 +332,7 @@ Evidence for each test is a database, ledger or log record, not only a screen.
 
 **Before the day**
 
-- [ ] Database backup taken and restore tested
+- [x] Database backup taken and restore tested — evidence 2026-11-30: `scripts/test_restore.ps1` passed with 39 tables and 8 `system_setting` rows restored into a scratch database.
 - [ ] Reset demo data works from Demo Controls
 - [ ] Second laptop or device tried for the two-browser step
 - [ ] Everyone on the team can explain which parts are real (verification, ledger, escrow) and which are simulated (card entry, SMS, bank transfer)

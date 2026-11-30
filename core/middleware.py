@@ -1,14 +1,8 @@
-﻿from django.utils.deprecation import MiddlewareMixin
-
-from core.request_context import (
+﻿from core.request_context import (
     clean_request_id,
     reset_request_id,
     set_request_id,
 )
-
-
-class CSRFMiddlewareFix(MiddlewareMixin):
-    pass
 
 
 class RequestIDMiddleware:

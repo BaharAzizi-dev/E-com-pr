@@ -1,5 +1,114 @@
 # PROGRESS
 
+## Verified facts on 2026-12-02
+
+Everything in this section was re-run on this machine on **2026-12-02** on branch
+`docs/truthful-update`. None of it is copied from the earlier notes above.
+
+**Git / GitHub**
+
+- `git status` → clean, no uncommitted work.
+- `git remote -v` → **empty: this repository has no remote.**
+- `gh` is **not installed**, so `gh pr list` / `gh run list` could not be run at
+  all. **No pull request exists and no CI run has ever executed.** I could not
+  verify CI on GitHub.
+- Branches: `main`, `feat/repo-hygiene-ci-secrets`, `feat/demo-seed-runbook`,
+  `feat/phase0-1-hardening`, `feat/security-ops-a11y`, plus this branch
+  `docs/truthful-update`. The feature branches are all ancestors of this branch,
+  so nothing is "left open" — there is no hosting to open it against.
+- **`main` is 31 commits behind** and does **not** contain `AUDIT.md`,
+  `PROGRESS.md` or `PRESENTATION_NOTES.md` at all. All earlier work lives on
+  `feat/security-ops-a11y`. `docs/truthful-update` was created from `main` and
+  then fast-forwarded to that tip so the documents would exist (no content was
+  changed by the fast-forward).
+- Audit baseline: `5e5436a 2026-11-20 docs: add audit, architecture, presentation
+  and verification reports`.
+- `git log 5e5436a..HEAD` → **31 commits**.
+- `git diff --stat 5e5436a..HEAD` → **69 files changed, 3315 insertions(+),
+  164 deletions(-)**.
+
+**Fresh command results (2026-12-02)**
+
+| Command | Result |
+|---|---|
+| `.venv\Scripts\python.exe -m pytest` | **92 passed**, 1 warning (expected Pillow), exit 0 |
+| `.venv\Scripts\python.exe manage.py test` | **Ran 92 tests … OK**, exit 0 |
+| `.venv\Scripts\python.exe -m ruff check .` | **All checks passed!** (0 errors), exit 0 |
+| `.venv\Scripts\python.exe manage.py check` | no issues (0 silenced), exit 0 |
+| `manage.py makemigrations --check --dry-run` | No changes detected, exit 0 |
+
+Tests per file (pytest collection): `accounts/test_login_e2e.py` 1,
+`accounts/tests_auth.py` 4, `accounts/tests_flows.py` 14,
+`accounts/tests_isolation.py` 3, `accounts/tests_sessions.py` 6,
+`catalog/tests.py` 20, `core/tests.py` 7, `core/tests_accessibility.py` 5,
+`core/tests_audit.py` 4, `core/tests_logging.py` 8, `core/tests_rules.py` 2,
+`core/tests_scheduler.py` 3, `core/tests_security.py` 2, `core/tests_seed.py` 3,
+`core/tests_startup.py` 10 = **92**. The two runners collect the same 92.
+
+**Seed and gate G1 (run on a fresh database)**
+
+- Created a throwaway database `dorm_marketplace_seedtest`, ran `manage.py
+  migrate --noinput` then `manage.py seed_demo`:
+  `users=8 categories=4 seller_profiles=3 stores=2 products=8`,
+  second run `created this run: none` → **idempotent**. The database was dropped
+  afterwards (only `dorm_marketplace` remains).
+- Real OTP flow on that fresh database (`/accounts/otp/request/` →
+  `/dev/inbox/` → `/accounts/otp/verify/`):
+  - admin `09000000000` → verify **302 → `/`**, `/manage/seller-applications/` **200**, `/sell/products/` **404**
+  - seller `09000000011` → verify **302 → `/`**, `/sell/products/` **200**, `/manage/seller-applications/` **404**
+  - buyer `09000000001` → verify **302 → `/`**, `/` **200**, `/manage/seller-applications/` **404**
+  - **G1 is met for all three roles.**
+- `& .\scripts\test_restore.ps1` printed
+  `PASS: backup -> restore -> verify (39 tables, 8 system_setting rows).`
+  (When the script is run with its stderr redirected, PowerShell stops on a
+  harmless `dropdb … does not exist, skipping` NOTICE; run as `& .\scripts\...`
+  it passes. That is a shell quirk, not a script failure.)
+
+**What changed since the audit baseline, per checklist phase**
+
+- **Phase 0 setup — CHANGED (still PARTIAL):** seed script implemented;
+  `pytest.ini` now collects `tests_*.py` so both runners see the same tests;
+  CI gained `ruff`, `manage.py check` and `makemigrations --check`; `.env.example`
+  added; `.gitignore` extended; Jalali/toman template filters wired;
+  self-hosted Vazirmatn fonts; JSON logs with request IDs; phone-width CSS;
+  `TEAM.md` filled from repo names (roles still unassigned); scheduler heartbeat
+  removed (now honestly reports 0 jobs).
+- **Auth, roles, audit log — CHANGED (still PARTIAL):** server-side session
+  revocation for users and admins with audit rows; explicit
+  `requires_reason=True` contract replaced the keyword rule; T-37, AC-01 role
+  matrix, session-expiry/logout/blocked-user/IP-limit tests; end-to-end OTP
+  login test.
+- **Seller application, catalog, store, products — unchanged, re-verified 2026-12-02.**
+- **Inventory and cart — unchanged (NOT STARTED), re-verified 2026-12-02.**
+- **Checkout / gateway / payment verify — unchanged (NOT STARTED), re-verified 2026-12-02.**
+- **Background jobs and ledger — unchanged status (NOT STARTED); only the
+  scheduler registry was refactored and `JOBS` is empty.**
+- **Fulfilment and timeline — unchanged (NOT STARTED).**
+- **Cancellation and refunds — unchanged (NOT STARTED).**
+- **Seller wallet and payouts — unchanged (NOT STARTED).**
+- **Reports and demo tooling — CHANGED (partly):** the demo *seed data* (admins,
+  buyers, sellers, 4 categories, 8 products) now exists and is tested; the Demo
+  Controls page, "run jobs now", timers and reset still do not exist.
+- **Cross-cutting security/privacy/NFR — CHANGED (still PARTIAL):** HTTPS/HSTS
+  and secure cookies outside DEBUG; live-mode startup guard; Windows
+  backup/restore scripts with a passing restore test; `/rules/` privacy page;
+  accessibility markers (skip link, focus, labels, `scope="col"`); JSON logs and
+  OTP/phone redaction; dead code removed (`CSRFMiddlewareFix`, root
+  `templates/home.html`).
+- **P0 test gate — CHANGED (still mostly NOT STARTED):** T-37 and parts of AC-01
+  and T-23 now have tests; every other gate test still depends on Phase 3–8.
+- **Demo rehearsal — CHANGED (still mostly NOT STARTED):** backup taken and
+  restore tested.
+- **P1 backlog — unchanged (NOT STARTED).**
+
+**Gates**
+
+- **G1 Login — now MET for all three roles** (was "buyer only" in the audit).
+- **G2 Stock, G3 Payment, G4 Demo — still not met** (no cart, payment or ledger
+  code exists).
+
+---
+
 Date: 2026-11-20
 Branch: `feat/repo-hygiene-ci-secrets` (no branch name was supplied in the prompt, so this name was chosen per `BRANCHING.md`)
 Base: `main` at `a8c0993`

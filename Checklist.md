@@ -15,34 +15,40 @@ Tick an item only when it works end to end and its evidence exists: a database r
 | G3 Payment | Week 6 | T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass and every ledger transaction sums to zero |
 | G4 Demo | Week 10 | Demo script runs end to end with no manual database edits |
 
+**Gate status on 2026-12-02:** **G1 is met** for all three roles (verified through the real OTP flow on a fresh database). **G2, G3 and G4 are not met** — the cart, payment, ledger, order and demo-tooling features they test do not exist yet.
+
 No P1 work starts until G3 is passed and the week-9 items are done.
 
 ## Phase 0: setup (week 1)
 
-- [ ] Team roles agreed: who owns payments and ledger, who owns catalog and UI, who owns jobs and tests
-- [x] Repository, branching rule and CI that runs the tests on every push
-- [x] PostgreSQL (or MySQL/InnoDB) running locally for everyone; no SQLite (NFR-04)
-- [x] Migrations tool set up; first migration creates every table in PRD Section 11
-- [x] DB constraints in place: `CHECK(0 <= stock_reserved <= stock_on_hand)`, `UNIQUE` on payment `authority`, payment `ref_id`, order `idempotency_key`, refund `idempotency_key`, payout `payout_ref`
-- [x] Partial unique rule: one `paid` payment per order; one open payout request per seller
-- [x] `SystemSetting` table seeded: commission 500 bps, buyer fee 0, min order 100,000, min payout 500,000, TTL 15 min, SLA 12 h, auto-complete 48 h
-- [x] Settings read through one function so demo timers (3 min, 5 min, 5 min) can override live values
-- [x] `PAYMENT_MODE` read from the environment only; default is `mock`; never stored in the database
-- [x] Secrets and config from environment variables; `.env` ignored by git (NFR-09)
-- [x] One scheduler process for background jobs (NFR-05)
-- [x] Persian RTL layout shell, Jalali date helper, toman/rial formatter with digit grouping, Persian and Latin digit input (NFR-01)
-- [x] Responsive base layout tested on a phone-width screen (NFR-02)
-- [x] Structured logger that never prints OTPs, secrets or card data (NFR-06)
-- [x] Seed script skeleton for the demo accounts and products (PRD 12.4)
+*Re-checked 2026-12-02 against the code, a fresh test run and a fresh database.*
+
+- [ ] Team roles agreed: who owns payments and ledger, who owns catalog and UI, who owns jobs and tests — **not blocked by a phase**; it needs a human decision. Re-checked 2026-12-02: `TEAM.md` still lists all three areas as `unassigned`.
+- [ ] Repository, branching rule and CI that runs the tests on every push — **re-checked 2026-12-02: not true as written, so unticked.** The repository and `.github/workflows/ci.yml` exist, but the workflow only triggers on pushes/PRs **to `main`** (not to every branch), this repository **has no remote at all**, therefore CI has **never run**, and **no pull request has ever been opened**. `BRANCHING.md` exists but has never been followed.
+- [x] PostgreSQL (or MySQL/InnoDB) running locally for everyone; no SQLite (NFR-04) — evidence 2026-12-02: `config/settings.py:68-75` uses the `postgresql` engine; `.env` (gitignored) points at `dorm_marketplace`; `psql` 18.6 answered on `localhost:5432`.
+- [x] Migrations tool set up; first migration creates every table in PRD Section 11 — evidence 2026-12-02: `core/migrations/0001_initial.py` contains **29 `CREATE TABLE`** statements; a brand-new database migrated cleanly (`core.0001`, `core.0002`, `catalog.0001`, `sessions.0001`).
+- [x] DB constraints in place: `CHECK(0 <= stock_reserved <= stock_on_hand)`, `UNIQUE` on payment `authority`, payment `ref_id`, order `idempotency_key`, refund `idempotency_key`, payout `payout_ref` — evidence 2026-12-02: `scripts\check_db_guards.sql` run live printed the `stock_bounds` definition and proved a bad stock update is rejected (transaction rolled back).
+- [x] Partial unique rule: one `paid` payment per order; one open payout request per seller — evidence 2026-12-02: the same script printed `one_paid_payment_per_order`; `one_open_payout_per_seller` is in `core/migrations/0001_initial.py`.
+- [x] `SystemSetting` table seeded: commission 500 bps, buyer fee 0, min order 100,000, min payout 500,000, TTL 15 min, SLA 12 h, auto-complete 48 h — evidence 2026-12-02: `SELECT count(*) FROM system_setting` = **8**.
+- [x] Settings read through one function so demo timers (3 min, 5 min, 5 min) can override live values — evidence: `core/settings_reader.py::get_system_setting` applies `DEMO_*` env overrides; `get_payment_mode()` reads the env only.
+- [x] `PAYMENT_MODE` read from the environment only; default is `mock`; never stored in the database — evidence: `config/settings.py:115` (`os.getenv`), `settings_reader.get_payment_mode()`.
+- [x] Secrets and config from environment variables; `.env` ignored by git (NFR-09) — evidence 2026-12-02: `.gitignore` contains `.env`; `.env.example` documents every variable; `git log --all` never tracked `.env`.
+- [x] One scheduler process for background jobs (NFR-05) — evidence 2026-12-02: `core/management/commands/run_scheduler.py` runs one `BlockingScheduler`. **Note:** `JOBS` is deliberately empty and the command says `0 jobs`; the five PRD jobs are **BLOCKED BY Phase 3**.
+- [x] Persian RTL layout shell, Jalali date helper, toman/rial formatter with digit grouping, Persian and Latin digit input (NFR-01) — evidence 2026-12-02: `templates/base.html` has `lang="fa" dir="rtl"`; `core/templatetags/persian_tags.py` exposes `jalali` / `toman` / `rials`, used in home, search, product detail, seller product and admin templates; `normalize_digits` is used in `accounts/validators.py`, `catalog/search.py` and `catalog/views.py`; Vazirmatn is self-hosted in `static/fonts/`.
+- [ ] Responsive base layout tested on a phone-width screen (NFR-02) — **unticked 2026-12-02: the CSS exists but was never tested on a phone-width screen.** `base.html` and the catalog templates contain `@media (max-width: 600px)` rules and `catalog/tests.py::test_phone_layout_markers` asserts that text exists — that is a marker check, **not** a browser check. No Playwright/Selenium is installed, so nothing was verified in a real browser. **Not blocked by a phase**; it needs a real-browser pass.
+- [x] Structured logger that never prints OTPs, secrets or card data (NFR-06) — evidence 2026-12-02: `core/logging_filters.py` writes one JSON object per line with a `request_id`, redacts 11-digit phones, 16-digit card numbers and `otp/code/passcode = <digits>`, and redacts exception text; `core/tests_logging.py` (8 tests) forces a failure containing a phone and code and asserts neither reaches the log.
+- [x] Seed script skeleton for the demo accounts and products (PRD 12.4) — evidence 2026-12-02: `core/management/commands/seed_demo.py` is fully implemented (not a skeleton): on a brand-new database it created `users=8 categories=4 seller_profiles=3 stores=2 products=8`, a second run created nothing (idempotent), and it refuses to run unless `PAYMENT_MODE=mock`; `core/tests_seed.py` covers it.
 
 ## Auth, roles and Audit Log (F-01, F-02)
 
-- [ ] Single sign-in screen: phone number, then 6-digit OTP; new numbers get a buyer account automatically
-- [ ] Phone validation for Iranian mobile numbers; one phone = one account
-- [ ] OTP stored hashed; valid 2 minutes; 5 wrong attempts invalidate it; resend only after 60 seconds
-- [ ] Rate limits per phone and per IP
-- [ ] Identical response for registered and unregistered numbers (no account enumeration, AC-01)
-- [ ] Mock SMS adapter writes codes to the Dev Inbox page at `/dev/inbox` (mock mode only)
+*Re-checked 2026-12-02: `accounts/tests_flows.py` (14), `accounts/tests_sessions.py` (6), `accounts/tests_auth.py` (4), `accounts/tests_isolation.py` (3) and `accounts/test_login_e2e.py` (1) all pass.*
+
+- [x] Single sign-in screen: phone number, then 6-digit OTP; new numbers get a buyer account automatically — evidence 2026-12-02: `accounts/tests_flows.py::test_end_to_end_otp_login_creates_a_buyer` and `accounts/test_login_e2e.py` walk the real `/accounts/otp/request/` → `/dev/inbox/` → `/accounts/otp/verify/` flow.
+- [x] Phone validation for Iranian mobile numbers; one phone = one account — evidence: `accounts/validators.py`, the `phone_format` CHECK and `app_user.phone UNIQUE`; `accounts/tests_auth.py::test_*phone*`.
+- [x] OTP stored hashed; valid 2 minutes; 5 wrong attempts invalidate it; resend only after 60 seconds — evidence 2026-12-02: `accounts/tests_flows.py::test_expired_otp_is_rejected`, `test_five_wrong_attempts_invalidate_the_code`, `test_resend_cooldown_is_enforced`; hashing in `accounts/otp.py` (HMAC-SHA256).
+- [x] Rate limits per phone and per IP — evidence: `accounts/tests_flows.py::test_per_ip_limit_blocks_the_eleventh_request`; counters in `accounts/otp.py` over the `otp_rate_counter` table.
+- [x] Identical response for registered and unregistered numbers (no account enumeration, AC-01) — evidence: `accounts/tests_flows.py::test_registered_and_unregistered_numbers_get_the_same_response`.
+- [x] Mock SMS adapter writes codes to the Dev Inbox page at `/dev/inbox` (mock mode only) — evidence 2026-12-02: `config/urls.py` registers `/dev/inbox/` only when `DEV_INBOX_ENABLED` is on (default: mock only), so live mode is a plain 404; `accounts/tests_auth.py` covers mock/live.
 - [x] Sessions with expiry and server-side revocation; logout works (evidence 2026-11-28: `accounts/tests_flows.py` expiry/logout; `accounts/tests_sessions.py` self and admin revocation with audit reason)
 - [x] CSRF protection on all state-changing requests (SEC-04)
 - [x] Role model: buyer, seller, admin; every endpoint checks role on the server
@@ -52,15 +58,17 @@ No P1 work starts until G3 is passed and the week-9 items are done.
 - [x] Audit Log table, append-only, with actor, action, target, before/after, reason, IP, time
 - [ ] Audit Log written for: role changes, seller approval, settings changes, payout actions, admin cancellations, security events — **PARTIAL**: seller approval, session revocation, OTP lockout and blocked login are written. Audit for **settings, payouts, refunds and forged callbacks is BLOCKED BY Phase 4-8** (those features do not exist); no fake rows are written.
 - [ ] Every financial or admin action requires a reason — explicit `requires_reason=True` contract now exists in `core/audit.py` for the implemented admin/security actions; later financial actions are **BLOCKED BY Phase 4-8**
-- [ ] Tests: T-37 (OTP rules), T-23 (seller isolation), AC-01 cases — T-37 and AC-01 role-matrix tests added 2026-11-28; AC-01 still lacks a security-event row for plain role mismatch (404 divergence recorded in PRD.md)
+- [ ] Tests: T-37 (OTP rules), T-23 (seller isolation), AC-01 cases — **PARTIAL, re-checked 2026-12-02.** T-37 is covered (`accounts/tests_flows.py`: expired OTP, resend cooldown, five wrong attempts, identical responses) and the AC-01 role matrix is covered (`test_buyer_is_404_on_seller_and_admin_pages`, `test_seller_is_404_on_admin_pages`, `test_admin_is_404_on_seller_pages`, `test_admin_can_reach_admin_pages`, `test_anonymous_is_redirected_to_login`). Still missing: AC-01's **security-event row** for a plain role mismatch (the 404 divergence is recorded in `PRD.md`), and T-23 only covers the endpoints that exist today — the rest is **BLOCKED BY Phase 3-8**.
 
 ## Seller application, catalog, store and products (F-03 to F-05)
+
+*Re-checked 2026-12-02: `catalog/tests.py` runs 20 tests and all pass, so every ticked item below still holds. Since the audit, this section changed only in lint annotations, narrower exception handling in `catalog/services.py`, the explicit `requires_reason=True` audit contract, and the Jalali/toman template filters — no catalog behaviour was reverted.*
 
 Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `seller_profile` row (user_id PK) back to `pending_review`, reset reviewer/reason, Audit Log keeps prior rejection reason in `before_state`; no new row/design change. (2) Dorm/building hidden from everyone except admins, including the seller; reapply re-enters it; “my application” shows status and rejection reason only. (3) `dorm_building` free text, trimmed + Persian/Arabic digits normalized, required, max 100 chars, escaped, never logged. (4) Application “activity category” chosen from active admin-managed categories; stored as the category name text in `seller_profile.activity_category` (text column unchanged). (5) Images: accept ≤5 MB and ≤25 MP (decompression-bomb guard), downscale to ≤1600 px longest side, re-encode to strip metadata; stored in gitignored `private_uploads/` outside static (path in settings). (6) Active product in an inactive store: its images are owner/admin only.
 
 **Seller application**
 
-- [x] "Start selling" form: store name, description, activity category, private dorm/building, terms accepted (acceptance date stored) (evidence 2026-11-06: `catalog.tests.SellerApplicationTests.test_apply_reapply_*`, `test_dorm_hidden_from_seller_pages`/PRV-01; `manage.py test --noinput` 30 OK)
+- [x] "Start selling" form: store name, description, activity category, private dorm/building, terms accepted (acceptance date stored) (evidence re-checked 2026-12-02: `catalog.tests.SellerApplicationTests.test_apply_reapply_*`, `test_dorm_hidden_from_seller_pages`/PRV-01; the full 92-test suite passes)
 - [x] Status `pending_review`; unapproved seller cannot create a store (AC-02) (evidence: `test_ac02_unapproved_cannot_create_store`; mutation: breaking approval/service gate is caught by AC-02+flow tests)
 - [x] Admin page: list applications, approve, or reject with a mandatory reason (evidence: `test_reject_requires_reason_and_audit`; mutation: removed reason enforcement → test failed, reverted)
 - [x] Approval and rejection written to the Audit Log (evidence: `test_reject_requires_reason_and_audit` checks `audit_log` reason/action)
@@ -87,6 +95,12 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Inventory reservation and cart (F-06, F-07)
 
+> **Status 2026-12-02: NOT STARTED — this is Phase 3 itself and no code exists for it.**
+> The `cart`, `cart_item` and `stock_reservation` tables exist (created by
+> `core/migrations/0001_initial.py`) but have **no models, views, services or URLs**, and
+> nothing in `catalog/` reserves stock. Every item below stays unticked; items elsewhere in
+> this checklist that need a cart say **BLOCKED BY Phase 3**.
+
 **Reservation**
 
 - [ ] Single atomic statement: `UPDATE product SET stock_reserved = stock_reserved + :q WHERE id = :id AND stock_on_hand - stock_reserved >= :q`; zero rows means failure
@@ -108,6 +122,13 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [ ] Price breakdown shown in the cart: subtotal, service fee (only if above 0), total
 
 ## Checkout, gateway adapter, mock gateway and payment verify (F-08, F-09)
+
+> **Status 2026-12-02: NOT STARTED — this is Phase 4 and no code exists for it.**
+> There is no `payments` app, no `PaymentGateway` interface, no adapter, no mock gateway
+> and no checkout URL. `mock_gateway.mock_transaction` is declared in
+> `core/sql/schema.sql` but is **not** created by any migration, so it is not in the
+> database. `httpx` (the planned HTTP client) is not in `requirements.txt`.
+> Every item below stays unticked.
 
 **Checkout**
 
@@ -147,6 +168,12 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Background jobs and double-entry ledger (F-10, F-14)
 
+> **Status 2026-12-02: NOT STARTED — this is Phase 5 and no job or ledger code exists.**
+> `core/management/commands/run_scheduler.py` now registers jobs from a single `JOBS`
+> tuple, but `JOBS` is **empty**; the fake heartbeat was removed. The `ledger_transaction`,
+> `ledger_entry` and wallet tables/views exist with their triggers, but there are **no
+> models, posting functions or tests** that write to them. Every item below stays unticked.
+
 **Jobs** (live / demo interval)
 
 - [ ] Reservation expiry, 1 min / 15 s: expire past TTL, cancel the order, release stock
@@ -173,6 +200,9 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Fulfilment, delivery info and order timeline (F-11, F-12)
 
+> **Status 2026-12-02: NOT STARTED — this is Phase 6, and there is no order code at all.**
+> `shop_order` and `order_status_history` exist as database tables only; there are no
+> models, views, services, URLs or state machine. Every item below stays unticked.
 - [ ] State machine enforced on the server; any transition outside the PRD table returns 409, changes nothing and is logged (BR-12)
 - [ ] `OrderStatusHistory` row for every transition: actor, time, reason
 - [ ] Consistency of the three status axes holds after every transition (PRD 5.2 table)
@@ -188,6 +218,9 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Cancellation and full refunds (F-13)
 
+> **Status 2026-12-02: NOT STARTED — this is Phase 7, and there is no refund code.**
+> The `refund` table exists with its `idempotency_key` UNIQUE and `success_has_ref`
+> CHECK, but no application code writes to it. Every item below stays unticked.
 - [ ] Cancellation rule table implemented exactly as PRD 7.5: free for the buyer before payment and in `awaiting_seller`; seller or admin only after `accepted`; none in `ready_for_handover` or `completed`
 - [ ] Buyer cannot cancel directly after `accepted`; the page tells them to ask the seller using the delivery contact
 - [ ] Seller rejection and SLA expiry trigger a full refund
@@ -204,6 +237,10 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Seller wallet and payouts (F-15)
 
+> **Status 2026-12-02: NOT STARTED — this is Phase 8; the wallet is only a database view.**
+> `v_seller_wallet`, `v_wallet_transaction` and `payout_request` exist in the database,
+> but there are no wallet/payout pages, services, IBAN validation or encryption code
+> (`cryptography` is not in `requirements.txt`). Every item below stays unticked.
 **Wallet**
 
 - [ ] Wallet page shows pending, available, payout hold and lifetime paid out, all derived from ledger entries
@@ -234,7 +271,14 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Reports and demo tooling (F-16, F-17)
 
-**Reports**
+> **Status 2026-12-02: PARTLY DONE — only the seeded demo data exists.** The report
+> pages, Demo Controls page, reset button and mock-refund switch are **NOT STARTED**
+> (they are Phase 9 work); the three seed-data items below were verified by running
+> `manage.py seed_demo` on a fresh database.
+
+**Reports** — all items below unticked: no seller report pages, admin dashboard,
+queues, audit-log search or orders/payments page exist. **BLOCKED BY Phase 9** (and by
+Phases 4–8 for the data they would display).
 
 - [ ] Seller: orders list with status, `P`, `C`, `S`
 - [ ] Seller: wallet summary and payout requests with status and bank reference
@@ -246,126 +290,143 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 **Demo tooling (mock mode only)**
 
-- [ ] Demo Controls page: default scenario, run jobs now, timer overrides, reset demo data, link to Dev Inbox
-- [ ] Buttons for forged callback (S10) and amount tamper toggle
-- [ ] `MOCK_REFUND_MODE` switch: success, delayed, fail
-- [ ] Seed data: admin 0900 000 0000, buyers 0001 to 0003, sellers 0011 (Glow Room), 0012 (Midnight Bites), 0013 (pending)
-- [ ] Categories: Cosmetics, Food, Clothing, Handmade
-- [ ] About 8 products including "Last Item Demo" with stock 1, one out of stock, one inactive
-- [ ] Seller 0011 starts with available balance above the minimum payout
-- [ ] Demo timers: TTL 3 min, SLA 5 min, auto-complete 5 min, jobs every 15 s, reconciliation every 30 s
-- [ ] Reset restores seed data in one click
-- [ ] T-36: with `PAYMENT_MODE=live`, mock URLs, Demo Controls and Dev Inbox return 404
+- [ ] Demo Controls page: default scenario, run jobs now, timer overrides, reset demo data, link to Dev Inbox — **BLOCKED BY Phase 9**: no such page exists.
+- [ ] Buttons for forged callback (S10) and amount tamper toggle — **BLOCKED BY Phase 4 and Phase 9**: no callback endpoint and no Demo Controls page.
+- [ ] `MOCK_REFUND_MODE` switch: success, delayed, fail — **BLOCKED BY Phase 7 and Phase 9**: no refund code and no Demo Controls page.
+- [x] Seed data: admin 0900 000 0000, buyers 0001 to 0003, sellers 0011 (Glow Room), 0012 (Midnight Bites), 0013 (pending) — evidence 2026-12-02: `seed_demo` on a fresh database produced `users=8` with exactly those roles/stores; pending seller `09000000013` stays `pending_review`.
+- [x] Categories: Cosmetics, Food, Clothing, Handmade — evidence 2026-12-02: fresh seed produced `categories=4` with those names.
+- [x] About 8 products including "Last Item Demo" with stock 1, one out of stock, one inactive — evidence 2026-12-02: fresh seed produced `products=8`; `core/tests_seed.py` asserts the stock-1, stock-0 and inactive rows.
+- [ ] Seller 0011 starts with available balance above the minimum payout — **BLOCKED BY Phase 8**: there is no wallet balance or payout flow; the seeded seller has products and stock, not money.
+- [ ] Demo timers: TTL 3 min, SLA 5 min, auto-complete 5 min, jobs every 15 s, reconciliation every 30 s — **PARTIAL**: `core/settings_reader.py` reads the `DEMO_*` env overrides, but the jobs themselves are **BLOCKED BY Phase 5**, so the intervals cannot be demonstrated.
+- [ ] Reset restores seed data in one click — **BLOCKED BY Phase 9**: no Demo Controls page; the seed command is idempotent but there is no one-click reset.
+- [ ] T-36: with `PAYMENT_MODE=live`, mock URLs, Demo Controls and Dev Inbox return 404 — **PARTIAL** 2026-12-02: `config/urls.py` does not register `/dev/inbox/` when `DEV_INBOX_ENABLED` is off, and `core/startup.py` refuses to start live with mock switches; the full test is **BLOCKED BY Phase 4 and Phase 9** (no mock payment URLs or Demo Controls page).
 
 ## Cross-cutting: security, privacy and non-functional requirements
 
 **Security**
 
-- [ ] Input validation, output encoding (XSS), parameterized queries only (SEC-04)
-- [x] HTTPS and HSTS outside local development (SEC-06) — evidence 2026-11-30: `config/settings.py` sets `SECURE_SSL_REDIRECT`, one-year HSTS (with subdomains/preload) and secure session/CSRF cookies when `DEBUG` is off; `core/tests_security.py` checks both production and development values.
+*Re-checked 2026-12-02: `scripts\check_db_guards.sql` was run live and all six
+immutability triggers plus `stock_bounds` and `one_paid_payment_per_order` were confirmed.*
+
+- [x] Input validation, output encoding (XSS), parameterized queries only (SEC-04) — evidence 2026-12-02: Django forms and service-layer checks; `catalog/tests.py::test_xss_escaped`; every raw SQL statement uses `%s` parameters — the only string-built SQL fragments are two fixed column names (`p.name`, `s.name`) in `catalog/views.py:229-230`, with user input still in `%s` parameters.
+- [x] HTTPS and HSTS outside local development (SEC-06) — evidence re-verified 2026-12-02: `config/settings.py:22-25` sets `SECURE_SSL_REDIRECT`, one-year HSTS (with subdomains/preload) and secure session/CSRF cookies when `DEBUG` is off; `core/tests_security.py` checks both values.
 - [ ] Callback endpoint rate limited and discloses nothing (SEC-07) — **BLOCKED BY Phase 4**: no callback endpoint exists yet.
 - [ ] Mock endpoints exist only when `PAYMENT_MODE=mock` (SEC-07) — **PARTIAL**: the Dev Inbox route is registered only when `DEV_INBOX_ENABLED` is on (default: mock only), and `core/startup.py` refuses to start in live mode with mock switches or demo overrides. Payment mock endpoints are **BLOCKED BY Phase 4**.
-- [ ] Idempotency through unique keys and DB constraints on every financial operation (SEC-08)
-- [ ] Audit Log cannot be edited or deleted from the app (SEC-09)
+- [ ] Idempotency through unique keys and DB constraints on every financial operation (SEC-08) — **PARTIAL**: the unique keys and constraints were verified live on 2026-12-02, but no financial operation exists in application code; actual use by checkout/refunds/payouts is **BLOCKED BY Phase 4-8**.
+- [x] Audit Log cannot be edited or deleted from the app (SEC-09) — evidence 2026-12-02: `core/migrations/0001_initial.py` creates `audit_log_immutable`, `audit_log_no_truncate` and the `forbid_change()` trigger; `scripts\check_db_guards.sql` proved live that UPDATE and DELETE are rejected; `write_audit()` only INSERTs.
 - [ ] Alerts logged for repeated failed payments, frequent IBAN changes, many refunds (SEC-11) — **BLOCKED BY Phase 4-8**: those events do not exist yet.
-- [ ] At least two admin accounts planned for live mode (SEC-09)
+- [ ] At least two admin accounts planned for live mode (SEC-09) — **not done as written**: `seed_demo` creates two *mock-mode demo* admins (`09000000000`, `09000000009`), verified 2026-12-02, but there is no live-mode admin bootstrap and no two-admin separation of duties. **BLOCKED BY Phase 9** for the demo tooling and by deployment work for live mode.
 
 **Privacy**
 
-- [ ] Phone numbers, rooms and identity never on public pages (PRV-01)
+- [x] Phone numbers, rooms and identity never on public pages (PRV-01) — evidence 2026-12-02: I searched the public templates (`templates/`, `templates/catalog/`) and found no `dorm`, `room`, `identity`, `national` or `delivery_contact` fields; the seller application status page shows status/reason/date only, and `catalog/tests.py::test_prv01_dorm_hidden` asserts the dorm value never appears on the public or non-admin responses it checks. Phone numbers appear only on admin-gated pages (e.g. admin sessions). **Caveat:** this is a code/template check, not a full penetration test.
 - [ ] Delivery info only to the order's parties from `accepted` (PRV-02) — **BLOCKED BY Phase 6**: no orders exist yet.
 - [ ] Seller reports show only the buyer's display name (PRV-04) — **BLOCKED BY Phase 9**: no seller reports exist yet.
-- [x] Rules page and plain-language notice of data collected (PRV-06, BR-41) — evidence 2026-11-30: `/rules/` renders `templates/rules.html` with the data notice, cancellation/refund table and delivery/privacy text; linked from the footer in `templates/base.html`; `core/tests_rules.py` checks it.
+- [x] Rules page and plain-language notice of data collected (PRV-06, BR-41) — evidence 2026-12-02 re-check: `/rules/` renders `templates/rules.html` (data notice, cancellation/refund table, delivery/privacy text), linked from the footer in `templates/base.html`; `core/tests_rules.py` passes.
 
 **Non-functional**
 
-- [ ] Persian RTL on every screen; Jalali dates; times stored in UTC, shown in Asia/Tehran (NFR-01)
-- [ ] Works on phone width in current Chrome, Safari, Firefox (NFR-02)
-- [ ] Keyboard-operable checkout and payment-result pages, labels and contrast (NFR-08) — **PARTIAL** 2026-11-30: skip link, visible `:focus-visible` outline, labels on hand-written inputs, `aria-live` messages, `role="alert"` errors and `scope="col"` table headers are in place. Checkout and payment-result pages are **BLOCKED BY Phase 3/4**, and a real keyboard/screen-reader/contrast-tool pass has not been done.
-- [x] Backup taken before each demo and restore tested once (NFR-07) — evidence 2026-11-30: `scripts/backup_db.ps1` and `scripts/restore_db.ps1`; `scripts/test_restore.ps1` actually ran a dump, restored it into `dorm_marketplace_restore_test`, compared 39 tables and 8 `system_setting` rows, then dropped the scratch database.
-- [x] Logs contain no OTPs, secrets or card data (NFR-06) — evidence 2026-11-30: every logging call was reviewed; the two calls that could include a database error now log only a masked phone and the exception class, so a PostgreSQL `DETAIL` row cannot leak the OTP. `core/tests_logging.py` forces a failure containing a phone and code and asserts neither appears in the log.
+- [x] Persian RTL on every screen; Jalali dates; times stored in UTC, shown in Asia/Tehran (NFR-01) — evidence 2026-12-02: `config/settings.py` has `TIME_ZONE = 'Asia/Tehran'` and `USE_TZ = True`; every template except `base.html` extends it (checked by scanning all templates) and `base.html` declares `lang="fa" dir="rtl"`; no template prints a raw `created_at`/`updated_at` — the Jalali filter is used in home, search, product detail, seller products and admin applications.
+- [ ] Works on phone width in current Chrome, Safari, Firefox (NFR-02) — **unticked 2026-12-02**: CSS media queries exist, but no real browser was used and Playwright/Selenium is not installed. Same status as the Phase 0 phone-width item.
+- [ ] Keyboard-operable checkout and payment-result pages, labels and contrast (NFR-08) — **PARTIAL** re-checked 2026-12-02: skip link, visible `:focus-visible` outline, labels on hand-written inputs, `aria-live` messages, `role="alert"` errors and `scope="col"` table headers are in place (`core/tests_accessibility.py`, 5 tests). Checkout and payment-result pages are **BLOCKED BY Phase 3/4**, and a real keyboard/screen-reader/contrast-tool pass has not been done.
+- [x] Backup taken before each demo and restore tested once (NFR-07) — evidence re-run 2026-12-02: `scripts/backup_db.ps1` and `scripts/restore_db.ps1`; `scripts/test_restore.ps1` dumped the database, restored it into `dorm_marketplace_restore_test`, compared **39 tables and 8 `system_setting` rows**, then dropped the scratch database (`PASS: backup -> restore -> verify`). Note: run it as `& .\scripts\test_restore.ps1`; redirecting its stderr makes PowerShell treat a harmless `dropdb` NOTICE as a failure.
+- [x] Logs contain no OTPs, secrets or card data (NFR-06) — evidence re-checked 2026-12-02: `core/logging_filters.py` masks phones/card numbers/OTP values in messages and exception text; `core/tests_logging.py` (8 tests) forces a failure containing a phone and code and asserts neither reaches the log.
 
 ## P0 test gate
 
 Evidence for each test is a database, ledger or log record, not only a screen.
+**Status 2026-12-02:** only **T-37** is fully covered and **T-23/T-36 are partial**.
+Every other test needs cart/payment/order/refund/payout/report code that does not exist,
+so those rows are **BLOCKED BY Phase 3–9** and stay unticked.
 
-- [ ] T-01 Full purchase, from OTP login to admin marking the payout paid
+- [ ] T-01 Full purchase, from OTP login to admin marking the payout paid — **BLOCKED BY Phase 3–9**: no cart, payment, order or payout flow exists.
 - [ ] T-02 Concurrent last-unit purchase, 100 scripted runs — **BLOCKED BY Phase 3**: there is no cart/reservation code to race, so a stock-floor concurrency test would not be reliable yet.
-- [ ] T-03 Reservation expiry
-- [ ] T-04 Failed payment then retry
-- [ ] T-05 Same callback sent 5 times
-- [ ] T-06 Forged callback
-- [ ] T-07 User never returns; job sets `awaiting_seller`
-- [ ] T-13 Seller rejection
-- [ ] T-14 Seller SLA expiry
-- [ ] T-15 Buyer cancel at each stage
-- [ ] T-16 Failed refund
-- [ ] T-17 Duplicate refund request
-- [ ] T-18 Commission math on 20 boundary amounts, ledger sums to zero
-- [ ] T-20 Wallet release by Received and by auto-complete
-- [ ] T-21 Payout request: double click, over limit, second open request
-- [ ] T-22 Admin payout: mark paid twice, reject, bank return
-- [ ] T-23 Seller A cannot read seller B's data on any endpoint
-- [ ] T-27 Auto-complete
-- [ ] T-28 Payout without approved IBAN; IBAN change while a request is open
-- [ ] T-32 Lost callback recovered by the reconciliation job
-- [ ] T-34 Decline, cancel and abandon scenarios
-- [ ] T-36 Live-mode lockout returns 404 on mock URLs — **PARTIAL** 2026-11-30: the Dev Inbox route is not registered in live mode and the startup guard refuses live+mock; the full test needs the Phase 4 mock payment URLs.
-- [ ] T-37 OTP rules and identical responses
-- [ ] AC-01 to AC-10 and AC-12 pass for all P0 items
+- [ ] T-03 Reservation expiry — **BLOCKED BY Phase 3/5**: no reservation or expiry job exists.
+- [ ] T-04 Failed payment then retry — **BLOCKED BY Phase 4**: no payment flow exists.
+- [ ] T-05 Same callback sent 5 times — **BLOCKED BY Phase 4**: no callback endpoint exists.
+- [ ] T-06 Forged callback — **BLOCKED BY Phase 4**: no callback endpoint exists.
+- [ ] T-07 User never returns; job sets `awaiting_seller` — **BLOCKED BY Phase 5/6**: no jobs or order states exist.
+- [ ] T-13 Seller rejection — **BLOCKED BY Phase 6/7**: no order state machine or refund exists.
+- [ ] T-14 Seller SLA expiry — **BLOCKED BY Phase 5/6**: no SLA job or order states exist.
+- [ ] T-15 Buyer cancel at each stage — **BLOCKED BY Phase 6/7**: no order states or cancellation exist.
+- [ ] T-16 Failed refund — **BLOCKED BY Phase 7**: no refund code exists.
+- [ ] T-17 Duplicate refund request — **BLOCKED BY Phase 7**: no refund code exists.
+- [ ] T-18 Commission math on 20 boundary amounts, ledger sums to zero — **BLOCKED BY Phase 5**: the ledger tables exist but no posting code or commission calculation exists.
+- [ ] T-20 Wallet release by Received and by auto-complete — **BLOCKED BY Phase 5/6/8**: no jobs or wallet code exists.
+- [ ] T-21 Payout request: double click, over limit, second open request — **BLOCKED BY Phase 8**: no payout flow exists (only the DB table/constraint).
+- [ ] T-22 Admin payout: mark paid twice, reject, bank return — **BLOCKED BY Phase 8**: no payout flow exists.
+- [ ] T-23 Seller A cannot read seller B's data on any endpoint — **PARTIAL, re-checked 2026-12-02**: `catalog/tests.py` covers ownership isolation on the seller product/image endpoints that exist today; the rest is **BLOCKED BY Phase 3–9** because the endpoints do not exist yet.
+- [ ] T-27 Auto-complete — **BLOCKED BY Phase 5/6**: no auto-complete job or order states exist.
+- [ ] T-28 Payout without approved IBAN; IBAN change while a request is open — **BLOCKED BY Phase 8**: no IBAN validation or payout flow exists.
+- [ ] T-32 Lost callback recovered by the reconciliation job — **BLOCKED BY Phase 4/5**: no payments or reconciliation job exist.
+- [ ] T-34 Decline, cancel and abandon scenarios — **BLOCKED BY Phase 4**: no payment flow exists.
+- [ ] T-36 Live-mode lockout returns 404 on mock URLs — **PARTIAL** re-checked 2026-12-02: the Dev Inbox route is not registered in live mode and the startup guard refuses live+mock; the full test needs the Phase 4 mock payment URLs.
+- [x] T-37 OTP rules and identical responses — evidence 2026-12-02: `accounts/tests_flows.py` covers expired OTP, resend cooldown, five wrong attempts and identical responses for registered/unregistered numbers; `accounts/tests_auth.py` covers validation. All pass.
+- [ ] AC-01 to AC-10 and AC-12 pass for all P0 items — **BLOCKED BY Phase 3–9**: AC-01 is partly covered today (role matrix in `accounts/tests_flows.py`) but the rest need the missing flows; see the Auth section above.
 
 ## Demo rehearsal and definition of done
 
 **Rehearse the script (PRD 12.7), at least twice end to end**
 
-- [ ] 1 Seller login via Dev Inbox; approve seller 0013 as admin
-- [ ] 2 Buyer browses, adds to cart, shows the price breakdown
-- [ ] 3 Pay with S1; show `awaiting_seller`, wallet pending, ledger rows
-- [ ] 4 Accept, ready, delivery info, Received; wallet available; fees earned on dashboard
-- [ ] 5 Payout: identity and IBAN, admin approval, request, mark paid, reference visible
-- [ ] 6 S2 then retry; S3; S4 and wait 3 minutes for release
-- [ ] 7 S5 lost callback, "under review", run jobs now, paid
-- [ ] 8 S6 duplicate callback and S10 forged callback
-- [ ] 9 Two browsers buy "Last Item Demo"; one succeeds
-- [ ] 10 Seller rejects a paid order; refund; then `MOCK_REFUND_MODE=fail` shows `refund_failed` in the admin queue
-- [ ] 11 Reports: seller wallet and admin dashboard escrow figures
+*Status 2026-12-02: **cannot be rehearsed yet**. Steps 2–11 need cart, payment, order,
+ledger, refund, payout and report code that **does not exist** (Phases 3–9). Step 1 is
+partly possible today: OTP login and admin approval work, but the demo currently only
+has the admin approval half. Every step stays unticked.*
+
+- [ ] 1 Seller login via Dev Inbox; approve seller 0013 as admin — **PARTIAL**: OTP login works for all three roles and admin seller approval exists; the full flow with the seeded pending seller has not been rehearsed end to end. **BLOCKED BY nothing** for the existing part; the interactive demo is a manual pass.
+- [ ] 2 Buyer browses, adds to cart, shows the price breakdown — **BLOCKED BY Phase 3/4**: no cart or checkout exists.
+- [ ] 3 Pay with S1; show `awaiting_seller`, wallet pending, ledger rows — **BLOCKED BY Phase 4/5**: no payment or ledger posting exists.
+- [ ] 4 Accept, ready, delivery info, Received; wallet available; fees earned on dashboard — **BLOCKED BY Phase 5/6/8**: no order states, wallet or dashboard exist.
+- [ ] 5 Payout: identity and IBAN, admin approval, request, mark paid, reference visible — **BLOCKED BY Phase 8**: no payout flow exists.
+- [ ] 6 S2 then retry; S3; S4 and wait 3 minutes for release — **BLOCKED BY Phase 4/5**: no mock scenarios, timers or release job exist.
+- [ ] 7 S5 lost callback, "under review", run jobs now, paid — **BLOCKED BY Phase 4/5/9**: no mock gateway, jobs or Demo Controls exist.
+- [ ] 8 S6 duplicate callback and S10 forged callback — **BLOCKED BY Phase 4/9**: no callback endpoint or Demo Controls exist.
+- [ ] 9 Two browsers buy "Last Item Demo"; one succeeds — **BLOCKED BY Phase 3/4**: no cart or checkout exists.
+- [ ] 10 Seller rejects a paid order; refund; then `MOCK_REFUND_MODE=fail` shows `refund_failed` in the admin queue — **BLOCKED BY Phase 7/9**: no refund code or admin queue exists.
+- [ ] 11 Reports: seller wallet and admin dashboard escrow figures — **BLOCKED BY Phase 8/9**: no reports exist.
 
 **Before the day**
 
-- [x] Database backup taken and restore tested — evidence 2026-11-30: `scripts/test_restore.ps1` passed with 39 tables and 8 `system_setting` rows restored into a scratch database.
-- [ ] Reset demo data works from Demo Controls
-- [ ] Second laptop or device tried for the two-browser step
-- [ ] Everyone on the team can explain which parts are real (verification, ledger, escrow) and which are simulated (card entry, SMS, bank transfer)
+- [x] Database backup taken and restore tested — evidence re-run 2026-12-02: `scripts/test_restore.ps1` passed with **39 tables and 8 `system_setting` rows** restored into a scratch database (`PASS: backup -> restore -> verify`).
+- [ ] Reset demo data works from Demo Controls — **BLOCKED BY Phase 9**: no Demo Controls page exists.
+- [ ] Second laptop or device tried for the two-browser step — **not done**; this is a manual device test and I could not verify it.
+- [ ] Everyone on the team can explain which parts are real (verification, ledger, escrow) and which are simulated (card entry, SMS, bank transfer) — **not done**; it needs the team. Today only OTP login, catalog, seller approval and admin session management are real; there is no payment/ledger/escrow code yet.
 
 **Done means**
 
-- [ ] All P0 tests and acceptance criteria pass with recorded evidence
-- [ ] **Gate G4:** script runs with no manual database edits
-- [ ] PRD and code agree; any change made while building is written back into the PRD
+- [ ] All P0 tests and acceptance criteria pass with recorded evidence — **BLOCKED BY Phase 3–9**: only T-37 is fully covered today.
+- [ ] **Gate G4:** script runs with no manual database edits — **BLOCKED BY Phase 9**: the demo script cannot run yet.
+- [ ] PRD and code agree; any change made while building is written back into the PRD — **not verified as a process**; one known divergence (404 vs AC-01 security-event row) is recorded in `PRD.md`.
 
 ## P1 backlog and post-project items
 
+*Status 2026-12-02: **not started**. P1 cannot start until gate G3 (a working paid
+purchase/ledger/refund path) is passed, which needs Phases 3–7. Every item below stays
+unticked.*
+
 **P1, in suggested order** (only after gate G3 and the week-9 items)
 
-- [ ] F-20 In-app notifications: new paid order, status changes, SLA warning at 75%
-- [ ] F-21 Disputes while `ready_for_handover`, admin decision (T-26)
-- [ ] F-22 Admin settings UI with change history (T-19, T-38, AC-11)
-- [ ] F-23 Sorting and "in stock only" filter
-- [ ] F-24 Late-payment re-reserve and surplus payment handling (T-10, T-11, T-12)
-- [ ] F-25 Transaction history pages for buyer, seller and admin
-- [ ] F-26 Daily reconciliation report, Invariant Checker, data-health page (T-24, T-25)
-- [ ] F-27 CSV export for seller reports
-- [ ] F-28 Admin deactivation of stores and products (T-29)
-- [ ] Extra mock scenarios S7, S8, S9, S11 (T-08, T-09, T-33)
-- [ ] Load test with 50 concurrent checkouts (T-30)
+- [ ] F-20 In-app notifications: new paid order, status changes, SLA warning at 75% — **BLOCKED BY Phase 3–7** (no orders/jobs) and by P1 itself.
+- [ ] F-21 Disputes while `ready_for_handover`, admin decision (T-26) — **BLOCKED BY Phase 6** (no order states).
+- [ ] F-22 Admin settings UI with change history (T-19, T-38, AC-11) — **BLOCKED BY P1**; only the read-only settings reader exists.
+- [ ] F-23 Sorting and "in stock only" filter — **BLOCKED BY P1**; the catalog does not have it today.
+- [ ] F-24 Late-payment re-reserve and surplus payment handling (T-10, T-11, T-12) — **BLOCKED BY Phase 3–5**.
+- [ ] F-25 Transaction history pages for buyer, seller and admin — **BLOCKED BY Phase 4–8**.
+- [ ] F-26 Daily reconciliation report, Invariant Checker, data-health page (T-24, T-25) — **BLOCKED BY Phase 4–5**.
+- [ ] F-27 CSV export for seller reports — **BLOCKED BY Phase 9**.
+- [ ] F-28 Admin deactivation of stores and products (T-29) — **BLOCKED BY P1**; no admin deactivation action exists.
+- [ ] Extra mock scenarios S7, S8, S9, S11 (T-08, T-09, T-33) — **BLOCKED BY Phase 4**.
+- [ ] Load test with 50 concurrent checkouts (T-30) — **BLOCKED BY Phase 3–4**.
 
 **Post-project, only if you go live**
 
-- [ ] OD-14 Legal and tax owner decided with an accountant or lawyer
-- [ ] OD-15 Dormitory rules and handover locations confirmed
-- [ ] Written answers from 2 or 3 providers to PV-01 to PV-10, especially PV-09 on holding funds
-- [ ] e-Namad, tax code, owner identity verification, settlement bank account
-- [ ] Real adapter in sandbox first; mock kept for tests only
-- [ ] Real SMS provider; live timers restored
-- [ ] Minimum order and commission rechecked against the real tariff
-- [ ] Pilot T-31: one real payment, one refund, one payout, all matched across gateway panel, ledger and bank
+*Status 2026-12-02: **not started** — these are business/legal/deployment actions, not code.*
+
+- [ ] OD-14 Legal and tax owner decided with an accountant or lawyer — **outside the repo; I could not verify it.**
+- [ ] OD-15 Dormitory rules and handover locations confirmed — **outside the repo; I could not verify it.**
+- [ ] Written answers from 2 or 3 providers to PV-01 to PV-10, especially PV-09 on holding funds — **outside the repo; I could not verify it.**
+- [ ] e-Namad, tax code, owner identity verification, settlement bank account — **outside the repo; I could not verify it.**
+- [ ] Real adapter in sandbox first; mock kept for tests only — **BLOCKED BY Phase 4** (no adapter exists).
+- [ ] Real SMS provider; live timers restored — **not started**: only the mock SMS/dev-inbox adapter exists.
+- [ ] Minimum order and commission rechecked against the real tariff — **outside the repo; the seed uses 500 bps and 100,000 rial, which are design values, not verified market values.**
+- [ ] Pilot T-31: one real payment, one refund, one payout, all matched across gateway panel, ledger and bank — **BLOCKED BY Phase 4–8**.

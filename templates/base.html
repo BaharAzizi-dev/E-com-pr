@@ -91,6 +91,7 @@
       <a href="/">{% block brand %}Dorm Marketplace{% endblock %}</a>
       <div class="nav-links">
         {% if user.is_authenticated %}
+          <a href="{% url 'cart_detail' %}">سبد خرید</a>
           <form method="post" action="{% url 'logout_all_devices' %}">{% csrf_token %}
             <button type="submit">خروج از همه دستگاه‌ها</button>
           </form>

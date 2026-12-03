@@ -192,10 +192,19 @@ orders, starts both threads on a barrier, and asserts one success, one `Reservat
 one `reserve` movement. The test fails if the database is not PostgreSQL. **Gate G2 is
 met** together with the passing T-03 expiry tests.
 
-Still missing: the cart (`cart`, `cart_item` still have no models/views/services/URLs)
-and the paid-order commit caller. The checkout/order tables remain the only source of
-`order_item` rows; Phase 3 tests create those fixtures directly because checkout is
-Phase 4. **Not BLOCKED — in progress.**
+**Cart (step 4) is built and tested:** `cart/` now has unmanaged `Cart`/`CartItem`
+models, a service (`add_to_cart`, `remove_from_cart`, `cart_summary`), views/URLs and a
+Persian cart page. It is server-side and single-store; a second store raises
+`StoreConflict` and only an explicit confirmation may replace the cart (AC-04). It never
+reserves stock (BR-02), recomputes current prices/availability on every display, and shows
+subtotal / optional buyer fee / total with integer-rial rounding. `cart/tests.py` has 13
+passing tests. The product-detail add-to-cart placeholder is now a real form.
+
+Still missing: the price-change **warning** before checkout (needs the Phase 4 order
+snapshot), the paid-order commit caller, and the checkout half of AC-04 (minimum order,
+idempotency key, displayed = stored = adapter amount). The checkout/order tables remain
+the only source of `order_item` rows; Phase 3 tests create those fixtures directly
+because checkout is Phase 4. **Cart done; checkout remains Phase 4.**
 
 ### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
@@ -654,7 +663,7 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 | 0 | Setup (week 1) | **PARTIAL** — DB, config, settings reader, seed, structured logging and Jalali/toman filters work; team roles, remote/CI, real jobs and phone-width browser test remain |
 | 1 | Auth, roles, audit log (F-01, F-02) | **PARTIAL** — OTP login, rate limits, roles, CSRF, session revocation, audit log + append-only triggers and T-37/AC-01 role matrix are real; financial/role-change audit and AC-01 security-event row remain |
 | 2 | Seller application, catalog, store, products (F-03–F-05) | **DONE** — with one correctly-unticked blocked item (price-change/order snapshots) |
-| 3 | Inventory reservation + cart (F-06, F-07) | **NOT STARTED** — tables only |
+| 3 | Inventory reservation + cart (F-06, F-07) | **PARTIAL, IN PROGRESS (2026-12-03)** — reservation, expiry, T-02 (100/100) and the single-store cart are built and tested; checkout-side AC-04 items and paid-order commit remain Phase 4 |
 | 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **NOT STARTED** |
 | 5 | Background jobs + double-entry ledger (F-10, F-14) | **NOT STARTED** — tables + triggers exist, zero job/posting code (`JOBS` empty) |
 | 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **NOT STARTED** |

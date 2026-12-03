@@ -261,10 +261,14 @@ class BrowsingTests(CatalogBase):
         check(5, 'موجود')
         check(20, 'موجود')
 
-    def test_product_detail_cart_disabled(self):
+    def test_product_detail_cart_enabled(self):
+        # Phase 3 replaced the temporary disabled placeholder with the real
+        # F-07 add-to-cart control. The old assertion encoded that placeholder,
+        # which the PRD marked as "left for F-06/F-07", so it is now obsolete.
         r = Client().get(f'/products/{self.prod.id}/')
-        self.assertContains(r, 'disabled')
-        self.assertContains(r, 'سبد خرید در بخش بعدی')
+        self.assertContains(r, 'action="/cart/items/add/"')
+        self.assertContains(r, 'name="product_id"')
+        self.assertNotContains(r, 'سبد خرید در بخش بعدی')
 
     def test_phone_layout_markers(self):
         home = Client().get('/')

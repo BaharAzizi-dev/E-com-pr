@@ -109,16 +109,16 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [ ] Commit on payment `paid`: on hand and reserved both decrease — **SERVICE READY, NOT WIRED:** `inventory/services.py::commit_reservation` is tested directly (`test_commit_decreases_on_hand_and_reserved_once`), but no payment code can call it until Phase 4.
 - [x] Release is idempotent and happens exactly once (BR-05) — evidence 2026-12-03: `inventory/services.py::release_reservation`; `test_release_is_idempotent_and_happens_once` proves the second call changes nothing and writes no second movement.
 - [ ] Automatic stock return on rejection or cancellation before `ready_for_handover` — **BLOCKED BY Phase 6/7:** those order transitions do not exist. The expiry-specific return is built separately.
-- [ ] Out-of-stock products cannot be added or ordered — **BLOCKED BY cart step:** not built yet.
+- [ ] Out-of-stock products cannot be added or ordered — **HALF PROVEN 2026-12-03:** `cart/tests.py::CartServiceTests::test_out_of_stock_and_inactive_products_cannot_be_added` proves out-of-stock/inactive products cannot be **added**; the "or ordered" half is Phase 4 checkout and is not built.
 - [x] **Gate G2:** T-02 passes 100 of 100 runs; T-03 (expiry) passes — evidence 2026-12-03: `inventory/tests_concurrency.py::T02ConcurrentLastUnitTests::test_t02_100_runs_exactly_one_buyer_wins_the_last_item` printed **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** The test asserts `connection.vendor == 'postgresql'`, so it cannot silently pass on SQLite. `inventory/tests_expiry.py` has 4 passing T-03 tests.
 
 **Cart**
 
-- [ ] Server-side cart, one store only
-- [ ] Adding from another store asks "replace current cart?" and never creates a two-store cart (AC-04)
-- [ ] Price and stock rechecked on every cart display; price change shown before continuing
-- [ ] Cart holds no stock (BR-02)
-- [ ] Price breakdown shown in the cart: subtotal, service fee (only if above 0), total
+- [x] Server-side cart, one store only — evidence 2026-12-03: `cart/models.py`, `cart/services.py::add_to_cart`; `cart/tests.py` 13 tests pass. `Cart` is unique per user and stores exactly one store; `CartItem` belongs to that cart.
+- [x] Adding from another store asks "replace current cart?" and never creates a two-store cart (AC-04) — evidence 2026-12-03: `StoreConflict` is raised without `replace=True`; `test_second_store_requires_confirmation_then_replaces` and `test_add_from_second_store_shows_warning_and_only_replaces_on_confirmation` prove the cart stays on store A until the confirmation POST.
+- [ ] Price and stock rechecked on every cart display; price change shown before continuing — **PARTIAL 2026-12-03:** `cart_summary()` recomputes current price and availability on every display and flags unavailable lines (`test_breakdown_uses_current_price_and_buyer_fee`, `test_display_flags_unavailable_items`). A **price-change warning** needs the checkout price snapshot, which is Phase 4, so it is not claimed.
+- [x] Cart holds no stock (BR-02) — evidence 2026-12-03: `cart/tests.py::CartServiceTests::test_add_creates_server_side_cart_and_item` asserts `stock_reserved == 0` after adding; the cart never calls the reservation service.
+- [x] Price breakdown shown in the cart: subtotal, service fee (only if above 0), total — evidence 2026-12-03: `cart/services.py::cart_summary` uses integer rials and `(P*b+5000)//10000`; `test_breakdown_uses_current_price_and_buyer_fee` and `test_cart_page_shows_breakdown_and_service_fee_only_when_positive` pass. The product detail add-to-cart placeholder was replaced with the real form; the old `test_product_detail_cart_disabled` encoded the temporary placeholder and was renamed to `test_product_detail_cart_enabled` (explained in the test comment).
 
 ## Checkout, gateway adapter, mock gateway and payment verify (F-08, F-09)
 

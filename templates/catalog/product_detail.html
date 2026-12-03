@@ -13,8 +13,16 @@
 <p>تاریخ ثبت: {{ product.created_at|jalali }}</p>
 <p>وضعیت موجودی: {{ stock_label }}</p>
 <p>{{ product.description|escape }}</p>
-<label for="id_qty">تعداد:</label>
-<input id="id_qty" type="number" name="qty" value="1" min="1" aria-describedby="cart-note">
-<button type="button" disabled aria-describedby="cart-note">افزودن به سبد خرید</button>
-<p id="cart-note"><small>سبد خرید در بخش بعدی پیاده‌سازی می‌شود.</small></p>
+{% if available > 0 %}
+<form method="post" action="{% url 'cart_add' %}">
+  {% csrf_token %}
+  <label for="id_qty">تعداد:</label>
+  <input id="id_qty" type="number" name="qty" value="1" min="1" max="{{ available }}" aria-describedby="cart-note">
+  <input type="hidden" name="product_id" value="{{ product.id }}">
+  <button type="submit" aria-describedby="cart-note">افزودن به سبد خرید</button>
+</form>
+<p id="cart-note"><small>با افزودن به سبد، موجودی هنوز رزرو نمی‌شود.</small></p>
+{% else %}
+<p role="alert">این محصول در حال حاضر ناموجود است و قابل افزودن به سبد نیست.</p>
+{% endif %}
 {% endblock %}

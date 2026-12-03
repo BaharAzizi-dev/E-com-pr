@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}سبد خرید{% endblock %}
+{% block content %}
+<h1>سبد خرید</h1>
+
+{% if conflict %}
+<div role="alert" style="border:2px solid #b45309;background:#fffbeb;padding:0.75rem;border-radius:0.5rem;margin-bottom:1rem;">
+  <p>
+    محصول «{{ conflict.product.name|escape }}» از فروشگاه «{{ conflict.new_store.name|escape }}» است،
+    اما سبد فعلی شما از فروشگاه «{{ conflict.current_store.name|escape }}» است.
+    سبد خرید فقط می‌تواند شامل یک فروشگاه باشد.
+  </p>
+  <p>آیا سبد فعلی را با این محصول جایگزین می‌کنید؟</p>
+  <form method="post" action="{% url 'cart_replace' %}">
+    {% csrf_token %}
+    <input type="hidden" name="product_id" value="{{ conflict.product.id }}">
+    <input type="hidden" name="qty" value="{{ conflict.quantity }}">
+    <button type="submit">بله، سبد را جایگزین کن</button>
+    <a href="{% url 'cart_detail' %}">نه، سبد فعلی بماند</a>
+  </form>
+</div>
+{% endif %}
+
+{% if not items %}
+<p>سبد خرید شما خالی است. <a href="/">بازگشت به فروشگاه</a></p>
+{% else %}
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr>
+      <th scope="col">محصول</th>
+      <th scope="col">فروشگاه</th>
+      <th scope="col">قیمت واحد</th>
+      <th scope="col">تعداد</th>
+      <th scope="col">جمع ردیف</th>
+      <th scope="col">وضعیت</th>
+      <th scope="col">حذف</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in items %}
+    <tr>
+      <td>{{ item.product.name|escape }}</td>
+      <td>{{ item.product.store.name|escape }}</td>
+      <td>{{ item.product.price|toman }} تومان</td>
+      <td>{{ item.quantity }}</td>
+      <td>{{ item.line_total|toman }} تومان</td>
+      <td>
+        {% if item.is_available %}
+          موجود
+        {% else %}
+          <strong>ناموجود یا موجودی ناکافی</strong>
+        {% endif %}
+      </td>
+      <td>
+        <form method="post" action="{% url 'cart_remove' %}">
+          {% csrf_token %}
+          <input type="hidden" name="product_id" value="{{ item.product.id }}">
+          <button type="submit">حذف</button>
+        </form>
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+{% if has_unavailable %}
+<p role="alert">یک یا چند قلم سبد خرید دیگر قابل خرید نیست. لطفاً آن‌ها را حذف یا به‌روزرسانی کنید.</p>
+{% endif %}
+
+<h2>خلاصه قیمت</h2>
+<ul>
+  <li>جمع اقلام: {{ subtotal_p|toman }} تومان</li>
+  {% if buyer_fee_b > 0 %}<li>کارمزد خدمات خریدار: {{ buyer_fee_b|toman }} تومان</li>{% endif %}
+  <li><strong>مبلغ قابل پرداخت: {{ amount_a|toman }} تومان</strong></li>
+</ul>
+<p><small>این سبد هنوز موجودی را رزرو نکرده است؛ رزرو در مرحله پرداخت انجام می‌شود.</small></p>
+{% endif %}
+{% endblock %}

@@ -435,12 +435,13 @@ push/PR **to `main`**, but no CI run has actually happened because the repo has 
 
 Baseline: `5e5436a 2026-11-20 docs: add audit, architecture, presentation and verification reports`.
 At the tip inherited from `feat/security-ops-a11y` (`169a33b`) there were **31 commits**
-after the baseline. This documentation pass adds **five documentation commits** on top
-(`38fbbbc`, `a00481d` and three more), for **36 commits** and **69 changed files**
+after the baseline. This documentation pass adds **six documentation commits** on top
+(`38fbbbc`, `a00481d` and four more), for **37 commits** and **70 changed files**
 (`git diff --name-only 5e5436a..HEAD`, taken from git, not from memory).
 
-**Documents and repo config (9):** `.env.example`, `.github/workflows/ci.yml`, `.gitignore`,
-`AUDIT.md`, `Checklist.md`, `DEMO_RUNBOOK.md`, `PRD.md`, `PROGRESS.md`, `TEAM.md`.
+**Documents and repo config (10):** `.env.example`, `.github/workflows/ci.yml`,
+`.gitignore`, `AUDIT.md`, `Checklist.md`, `DEMO_RUNBOOK.md`, `PRESENTATION_NOTES.md`,
+`PRD.md`, `PROGRESS.md`, `TEAM.md`.
 
 **Accounts (9):** `accounts/backends.py`, `accounts/mixins.py`, `accounts/otp.py`,
 `accounts/templates/accounts/request_otp.html`,

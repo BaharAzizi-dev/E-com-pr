@@ -23,9 +23,10 @@ Everything in this section was re-run on this machine on **2026-12-02** on branc
   changed by the fast-forward).
 - Audit baseline: `5e5436a 2026-11-20 docs: add audit, architecture, presentation
   and verification reports`.
-- `git log 5e5436a..HEAD` → **31 commits**.
-- `git diff --stat 5e5436a..HEAD` → **69 files changed, 3315 insertions(+),
-  164 deletions(-)**.
+- `git log 5e5436a..HEAD` → **31 commits** at the 2 Dec check (37 after this
+  documentation pass).
+- `git diff --stat 5e5436a..HEAD` → **69 files changed** at the 2 Dec check
+  (**70** after this pass committed `PRESENTATION_NOTES.md`).
 
 **Fresh command results (2026-12-02)**
 

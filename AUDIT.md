@@ -184,9 +184,17 @@ has 4 passing tests, including T-03 and an idempotency test. It deliberately ref
 cancel an order whose payment is already `initiated`/`verifying`, because Phase 4 owns
 that decision. **The scheduler job is not wired; that is Phase 5.**
 
-Still missing: the cart (`cart`, `cart_item` still have no models/views/services/URLs),
-T-02, and the paid-order commit caller. The checkout/order tables remain the only source
-of `order_item` rows; Phase 3 tests create those fixtures directly because checkout is
+**T-02 is now proven:** `inventory/tests_concurrency.py` ran 100 scripted two-thread
+races on PostgreSQL and printed **`T-02 result: 100/100 runs had exactly one winner
+(PostgreSQL).`** Each run creates a fresh one-unit "Last Item Demo", two buyers and two
+orders, starts both threads on a barrier, and asserts one success, one `ReservationError`,
+`stock_reserved == 1`, `reserved <= on_hand`, exactly one active reservation and exactly
+one `reserve` movement. The test fails if the database is not PostgreSQL. **Gate G2 is
+met** together with the passing T-03 expiry tests.
+
+Still missing: the cart (`cart`, `cart_item` still have no models/views/services/URLs)
+and the paid-order commit caller. The checkout/order tables remain the only source of
+`order_item` rows; Phase 3 tests create those fixtures directly because checkout is
 Phase 4. **Not BLOCKED — in progress.**
 
 ### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
@@ -269,7 +277,7 @@ G3). Re-checked 2026-12-02.
 | Gate | Required | Actual (re-verified 2026-12-02) |
 |---|---|---|
 | **G1 Login** (week 1) | All three roles sign in with OTP from Dev Inbox | **MET for all three roles.** On a fresh database: admin `09000000000`, seller `09000000011` and buyer `09000000001` all requested an OTP, read it from `/dev/inbox/`, verified (302 → `/`), and reached their role pages (admin 200 / seller 404; seller 200 / admin 404; buyer home 200 / admin 404) |
-| **G2 Stock** (week 4) | T-02 passes 100/100 | **Not met** — no reservation code, no T-02. **BLOCKED BY Phase 3** |
+| **G2 Stock** (week 4) | T-02 passes 100/100 | **MET 2026-12-03** — `inventory/tests_concurrency.py` printed `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).` T-03 expiry also passes |
 | **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Not met** — no payments or ledger code. **BLOCKED BY Phase 4/5** |
 | **G4 Demo** (week 10) | Demo script end to end | **Not met** — only login, catalog and seller approval can be shown. **BLOCKED BY Phase 9** |
 

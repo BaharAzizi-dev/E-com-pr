@@ -15,7 +15,7 @@ Tick an item only when it works end to end and its evidence exists: a database r
 | G3 Payment | Week 6 | T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass and every ledger transaction sums to zero |
 | G4 Demo | Week 10 | Demo script runs end to end with no manual database edits |
 
-**Gate status on 2026-12-02:** **G1 is met** for all three roles (verified through the real OTP flow on a fresh database). **G2, G3 and G4 are not met** — the cart, payment, ledger, order and demo-tooling features they test do not exist yet.
+**Gate status on 2026-12-03:** **G1 and G2 are met.** G1 was verified for all three roles through the real OTP flow. G2 is met because T-02 passed **100/100** runs on PostgreSQL and T-03 (expiry) passed (`inventory/tests_concurrency.py`, `inventory/tests_expiry.py`). **G3 and G4 are not met** — payment, ledger, order and demo-tooling features do not exist yet. The Phase 3 cart is still being built.
 
 No P1 work starts until G3 is passed and the week-9 items are done.
 
@@ -110,7 +110,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [x] Release is idempotent and happens exactly once (BR-05) — evidence 2026-12-03: `inventory/services.py::release_reservation`; `test_release_is_idempotent_and_happens_once` proves the second call changes nothing and writes no second movement.
 - [ ] Automatic stock return on rejection or cancellation before `ready_for_handover` — **BLOCKED BY Phase 6/7:** those order transitions do not exist. The expiry-specific return is built separately.
 - [ ] Out-of-stock products cannot be added or ordered — **BLOCKED BY cart step:** not built yet.
-- [ ] **Gate G2:** T-02 passes 100 of 100 runs; T-03 (expiry) passes — **T-03 PASSES, T-02 NOT YET.** Evidence 2026-12-03: `inventory/tests_expiry.py` 4 tests, including `test_t03_expiry_frees_stock_cancels_order_and_writes_movement` and `test_expiry_is_idempotent_and_cannot_release_twice`. T-02 is the next step.
+- [x] **Gate G2:** T-02 passes 100 of 100 runs; T-03 (expiry) passes — evidence 2026-12-03: `inventory/tests_concurrency.py::T02ConcurrentLastUnitTests::test_t02_100_runs_exactly_one_buyer_wins_the_last_item` printed **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** The test asserts `connection.vendor == 'postgresql'`, so it cannot silently pass on SQLite. `inventory/tests_expiry.py` has 4 passing T-03 tests.
 
 **Cart**
 
@@ -339,8 +339,8 @@ Every other test needs cart/payment/order/refund/payout/report code that does no
 so those rows are **BLOCKED BY Phase 3–9** and stay unticked.
 
 - [ ] T-01 Full purchase, from OTP login to admin marking the payout paid — **BLOCKED BY Phase 3–9**: no cart, payment, order or payout flow exists.
-- [ ] T-02 Concurrent last-unit purchase, 100 scripted runs — **BLOCKED BY Phase 3**: there is no cart/reservation code to race, so a stock-floor concurrency test would not be reliable yet.
-- [ ] T-03 Reservation expiry — **BLOCKED BY Phase 3/5**: no reservation or expiry job exists.
+- [x] T-02 Concurrent last-unit purchase, 100 scripted runs — evidence 2026-12-03: `inventory/tests_concurrency.py`; actual output **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** Uses two threads with a barrier racing one unit of "Last Item Demo"; each run asserts one success, one failure, `stock_reserved == 1`, `stock_reserved <= stock_on_hand`, one active reservation and one `reserve` movement. The test fails if the DB is not PostgreSQL.
+- [x] T-03 Reservation expiry — evidence 2026-12-03: `inventory/tests_expiry.py::test_t03_expiry_frees_stock_cancels_order_and_writes_movement` (status `expired`, stock freed, order `cancelled`, `StockMovement`), plus idempotency, still-inside-TTL and in-flight-payment tests. Scheduler wiring is still Phase 5.
 - [ ] T-04 Failed payment then retry — **BLOCKED BY Phase 4**: no payment flow exists.
 - [ ] T-05 Same callback sent 5 times — **BLOCKED BY Phase 4**: no callback endpoint exists.
 - [ ] T-06 Forged callback — **BLOCKED BY Phase 4**: no callback endpoint exists.

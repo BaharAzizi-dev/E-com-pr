@@ -3,7 +3,7 @@
 ## Verified facts on 2026-12-02
 
 Everything in this section was re-run on this machine on **2026-12-02** on branch
-`docs/truthful-update`. None of it is copied from the earlier notes above.
+`docs/truthful-update`. None of it is copied from the earlier notes below.
 
 **Git / GitHub**
 

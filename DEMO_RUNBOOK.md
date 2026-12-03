@@ -4,8 +4,10 @@ All commands are PowerShell and run from the repository root (`G:\E-com pr`).
 `PAYMENT_MODE` must be `mock` for the seed, the Dev Inbox and every mock-only
 feature. The seed command refuses to run in any other mode.
 
-> **verified on 2026-11-20** — the outputs below were produced on this machine
-> with Python 3.13.5, Django 6.1.3 and PostgreSQL 18.6.
+> **verified on 2026-11-20; re-checked on 2026-12-02** — the outputs below were produced on
+> this machine with Python 3.13.5, Django 6.1.3 and PostgreSQL 18.6. The 2 Dec re-check
+> re-ran the tests (92/92), the scheduler (0 jobs) and `seed_demo` on a **brand-new**
+> database (`users=8`; see the note in section 3).
 
 ---
 
@@ -90,6 +92,11 @@ Demo seed complete (PAYMENT_MODE=mock).
   already present:  category=4, product=8, seller_profile=3, store=2, user=8
 ```
 
+> **Fresh-database result (2 Dec 2026):** on a brand-new database the first run reports
+> `users=8 categories=4 seller_profiles=3 stores=2 products=8` and a second run reports
+> `created this run: none`. The `users=9` above is only because this long-lived database
+> already had three buyer rows from earlier manual testing.
+
 ## 4. Run the web server
 
 ```powershell
@@ -123,15 +130,14 @@ Use a second terminal because this command also blocks:
 ```
 
 ```text
-Scheduler started.
-INFO 2026-11-20 17:45:41,259 apscheduler.scheduler Adding job tentatively -- it will be properly scheduled when the scheduler starts
-INFO 2026-11-20 17:45:41,263 apscheduler.scheduler Added job "Command._heartbeat" to job store "default"
-INFO 2026-11-20 17:45:41,264 apscheduler.scheduler Scheduler started
+Scheduler started with 0 job(s):
+Scheduler started with 0 jobs. Real jobs are BLOCKED BY Phase 3; add each JobSpec when the phase is built.
 ```
 
-> Phase 3+ jobs (reservation expiry, reconciliation, SLA, auto-complete) do not
-> exist yet, so today the scheduler only runs the heartbeat. This is
-> **BLOCKED BY Phase 3** (jobs) and is not used by the current demo data.
+> The fake heartbeat was removed on purpose: `JOBS` in
+> `core/management/commands/run_scheduler.py` is empty, so the command honestly
+> reports 0 jobs. Reservation expiry, reconciliation, SLA and auto-complete are
+> **BLOCKED BY Phase 3/5** and are not part of the current demo.
 
 ## 6. Run the tests
 
@@ -139,83 +145,33 @@ INFO 2026-11-20 17:45:41,264 apscheduler.scheduler Scheduler started
 .venv\Scripts\python.exe -m pytest
 ```
 
+Current output (2026-12-02):
+
 ```text
-============================= test session starts =============================
-platform win32 -- Python 3.13.5, pytest-9.2.0, pluggy-1.7.0
-django: version: 6.1.3, settings: config.settings (from ini)
-rootdir: G:\E-com pr
-configfile: pytest.ini
-plugins: django-4.14.0
-collected 33 items
-
-accounts\tests_auth.py ....                                              [ 12%]
-accounts\tests_isolation.py ...                                          [ 21%]
-catalog\tests.py ...................                                     [ 78%]
-core\tests.py ....                                                       [ 90%]
-core\tests_seed.py ...                                                   [100%]
-
-============================== warnings summary ===============================
-catalog/tests.py::ImageTests::test_reject_bad_images
-  G:\E-com pr\.venv\Lib\site-packages\PIL\Image.py:3451: DecompressionBombWarning: Image size (36000000 pixels) exceeds limit of 25000000 pixels, could be decompression bomb DOS attack.
-    warnings.warn(
-
--- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================== 33 passed, 1 warning in 8.66s ========================
+92 passed, 1 warning, 3 subtests passed in 10.07s
 ```
+
+The warning is the expected Pillow `DecompressionBombWarning` from
+`catalog/tests.py::ImageTests::test_reject_bad_images` (the test deliberately
+uploads a 6000×6000 image).
 
 ```powershell
 .venv\Scripts\python.exe manage.py test
 ```
 
-```text
-Creating test database for alias 'default'...
-WARNING 2026-11-20 17:44:31,116 django.request Not Found: /dev/inbox/
-.............WARNING 2026-11-20 17:44:31,857 django.request Not Found: /images/4/
-WARNING 2026-11-20 17:44:31,872 django.request Not Found: /images/4/
-WARNING 2026-11-20 17:44:31,900 django.request Not Found: /images/4/
-.G:\E-com pr\.venv\Lib\site-packages\PIL\Image.py:3451: DecompressionBombWarning: Image size (36000000 pixels) exceeds limit of 25000000 pixels, could be decompression bomb DOS attack.
-  warnings.warn(
-.WARNING 2026-11-20 17:44:32,579 django.request Not Found: /sell/products/20/edit/
-WARNING 2026-11-20 17:44:32,590 django.request Not Found: /sell/products/20/edit/
-WARNING 2026-11-20 17:44:32,603 django.request Not Found: /sell/products/20/images/
-WARNING 2026-11-20 17:44:32,625 django.request Not Found: /sell/store/
-WARNING 2026-11-20 17:44:32,629 django.request Not Found: /sell/products/
-WARNING 2026-11-20 17:44:32,633 django.request Not Found: /sell/products/new/
-.WARNING 2026-11-20 17:44:32,749 django.security.csrf Forbidden (CSRF cookie not set.): /sell/apply/
-WARNING 2026-11-20 17:44:32,770 django.security.csrf Forbidden (CSRF cookie not set.): /manage/categories/new/
-..WARNING 2026-11-20 17:44:32,952 django.request Not Found: /sell/store/
-WARNING 2026-11-20 17:44:32,980 django.request Not Found: /sell/store/
-WARNING 2026-11-20 17:44:32,999 django.request Not Found: /sell/store/
-.....WARNING 2026-11-20 17:44:33,603 django.request Forbidden (Permission denied): /sell/store/
-Traceback (most recent call last):
-  File "G:\E-com pr\.venv\Lib\site-packages\django\core\handlers\exception.py", line 56, in inner
-    response = get_response(request)
-  File "G:\E-com pr\.venv\Lib\site-packages\django\core\handlers\base.py", line 199, in _get_response
-    response = wrapped_callback(request, *callback_args, **callback_kwargs)
-  File "G:\E-com pr\.venv\Lib\site-packages\django\contrib\auth\decorators.py", line 60, in _view_wrapper
-    return view_func(request, *args, **kwargs)
-  File "G:\E-com pr\accounts\permissions.py", line 14, in _wrapped
-    return view_func(request, *args, **kwargs)
-  File "G:\E-com pr\.venv\Lib\site-packages\django\utils\decorators.py", line 191, in _view_wrapper
-    result = _process_exception(request, e)
-  File "G:\E-com pr\.venv\Lib\site-packages\django\utils\decorators.py", line 189, in _view_wrapper
-    response = view_func(request, *args, **kwargs)
-  File "G:\E-com pr\catalog\views.py", line 278, in seller_store
-    raise PermissionDenied
-django.core.exceptions.PermissionDenied
-..........
-----------------------------------------------------------------------
-Ran 33 tests in 3.962s
+Current output:
 
+```text
+Found 92 test(s).
+System check identified no issues (0 silenced).
+Ran 92 tests in ...
 OK
 Destroying test database for alias 'default'...
-Found 33 test(s).
-System check identified no issues (0 silenced).
 ```
 
-The `Not Found` / `Forbidden` warnings are expected: those tests deliberately
-probe wrong-role and denied URLs. The Pillow warning is the intentional huge
-image in `test_reject_bad_images`.
+Both runners collect the **same 92 tests**. The `Not Found` / `Forbidden` log
+lines that appear during the run are expected: tests deliberately probe
+wrong-role and denied URLs.
 
 ## 7. Run ruff
 
@@ -301,6 +257,6 @@ One-line meaning of each guard:
 2. `manage.py migrate` says no migrations to apply.
 3. `manage.py seed_demo` completes; a second run says `created this run: none`.
 4. `manage.py runserver` is running on `127.0.0.1:8000`.
-5. `manage.py run_scheduler` runs in a second terminal (heartbeat only today).
+5. `manage.py run_scheduler` is **not** needed today: it starts with `0 jobs` because the real jobs are BLOCKED BY Phase 3/5. Start it only to prove the honest "0 jobs" message.
 6. `pytest` and `manage.py test` are green; `ruff check .` is green.
 7. `scripts\check_db_guards.sql` shows all guards.

@@ -119,11 +119,19 @@ not been merged, so it is the current tip). No Phase 4 checkout or payment code 
 | Step | What was built | Evidence | `pytest` |
 |---|---|---|---|
 | 1 | Inventory reservation service: atomic conditional `UPDATE`, all lines in one transaction in fixed product-ID order, release-once, commit, stock movements | `inventory/services.py`; `inventory/tests.py` 7 tests (`test_reserve_lines_uses_condition_and_writes_movement`, `test_reserve_more_than_available_fails_and_changes_nothing`, `test_reserve_all_lines_is_all_or_nothing`, `test_lines_are_processed_in_fixed_product_id_order`, `test_duplicate_order_item_is_rejected`, `test_release_is_idempotent_and_happens_once`, `test_commit_decreases_on_hand_and_reserved_once`) | **99 passed** |
+| 2 | Expiry service function: expire past-TTL active reservations, free stock once, cancel the still-unpaid order, write `StockMovement`; scheduler wiring deliberately left to Phase 5 | `inventory/services.py::expire_reservations`; `inventory/tests_expiry.py` 4 tests (`test_t03_expiry_frees_stock_cancels_order_and_writes_movement`, `test_expiry_is_idempotent_and_cannot_release_twice`, `test_expiry_leaves_reservations_inside_ttl_alone`, `test_expiry_does_not_cancel_an_order_with_payment_in_flight`) | **103 passed** |
 
 Step 1 full checks (2026-12-03): `pytest` 99 passed; `manage.py test` Ran 99 tests, OK;
 `ruff check .` All checks passed; `manage.py check` no issues; `makemigrations --check
 --dry-run` No changes detected. The new `inventory.0001` migration is state-only
 (`managed = False`), because the table already exists from `core.0001`.
+
+Step 2 full checks (2026-12-03): `pytest` 103 passed; `manage.py test` Ran 103 tests, OK;
+`ruff check .` All checks passed; `manage.py check` no issues; `makemigrations --check
+--dry-run` No changes detected. T-03 is covered by 4 tests. The expiry function cancels
+only orders still in `pending_payment` with `payment_status IN ('none','failed')`; it
+deliberately does not overwrite a payment that is `initiated` or `verifying`, because
+that decision belongs to Phase 4. The scheduler job itself is **not** wired (Phase 5).
 
 One false alarm: I first ran `pytest` and `manage.py test` **in parallel**, and
 `manage.py test` failed to create `test_dorm_marketplace` because both runners share that

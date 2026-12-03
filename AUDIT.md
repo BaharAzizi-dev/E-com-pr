@@ -177,10 +177,16 @@ order_item_id)` to avoid deadlocks. `release_reservation` is idempotent and writ
 one movement; `commit_reservation` is implemented but has **no payment caller yet** (that
 is Phase 4). `inventory/tests.py` has 7 passing tests for these behaviours.
 
+**Expiry service (step 2) is built and tested:** `inventory/services.py::expire_reservations`
+locks active reservations past `expires_at`, releases each exactly once, writes an
+`expire` `StockMovement`, and cancels the still-unpaid order. `inventory/tests_expiry.py`
+has 4 passing tests, including T-03 and an idempotency test. It deliberately refuses to
+cancel an order whose payment is already `initiated`/`verifying`, because Phase 4 owns
+that decision. **The scheduler job is not wired; that is Phase 5.**
+
 Still missing: the cart (`cart`, `cart_item` still have no models/views/services/URLs),
-the expiry job wiring (service function exists; test is the next step), T-02/T-03, and
-the paid-order commit path. The checkout/order tables remain the only source of
-`order_item` rows; Phase 3 tests create those fixtures directly because checkout is
+T-02, and the paid-order commit caller. The checkout/order tables remain the only source
+of `order_item` rows; Phase 3 tests create those fixtures directly because checkout is
 Phase 4. **Not BLOCKED — in progress.**
 
 ### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **NOT STARTED** (unchanged, re-verified 2026-12-02)

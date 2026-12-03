@@ -1,8 +1,9 @@
 # AUDIT.md — Dorm Marketplace code audit
 
-Auditor: OpenCode agent (MiMo). Date: 19 Nov 2026.
-Scope: investigate, run existing tests, document. **No features added, no refactors.**
-Any code change made to get the project running is listed explicitly in Step 3.
+Auditor: OpenCode agent (MiMo). Original date: 19 Nov 2026.
+**Re-verified and revised in place: 2–3 Dec 2026** (branch `docs/truthful-update`).
+Scope: investigate, run existing tests, document. **No application code was changed — only documents.**
+The original audit is kept below; every fact that changed since 19 Nov is corrected in place and marked with the 2 Dec 2026 re-check.
 
 ---
 
@@ -24,12 +25,14 @@ Supporting documents (all in project root):
 | `database.md` | Full PostgreSQL schema DDL, constraints, triggers, views, seed data |
 | `tech-stack.md` | Tech stack proposal v1.0 |
 | `BRANCHING.md` | 6-line branching rule (main + feature branches + PRs) |
-| `TEAM.md` | Team roles — **still "(assign)" placeholders, unfilled** |
+| `TEAM.md` | Team roles — **all three areas still say `unassigned`**; the file now lists names found in the repo but assigns no role |
 | `verification-report.md` | A previous verification pass (A–H table); sections D/F/G marked NOT TESTED |
+| `DEMO_RUNBOOK.md` | Demo steps and the commands that were verified on 20 Nov 2026 (added after the baseline) |
+| `PROGRESS.md` | Work log; its top section is the 2 Dec 2026 re-verification |
 
-Note: `Checklist.md` has a mixed state — Phase 0 items and the whole "Seller application,
-catalog, store and products" section are ticked `[x]`; **everything else is unticked `[ ]`**.
-Per instructions, checkboxes are NOT trusted; Step 2 verifies actual code.
+On 2 Dec 2026 `Checklist.md` was revised phase by phase against the code and a fresh
+test run. Checkboxes below refer to that revised file; the original "mixed state" note
+(only Phase 0 + catalog ticked) is obsolete.
 
 ### 1.2 Tech stack (verified from code, not just docs)
 
@@ -47,7 +50,7 @@ Per instructions, checkboxes are NOT trusted; Step 2 verifies actual code.
 | Encryption | **`cryptography` NOT in requirements.txt** (PRV-03 needs it) | tech-stack says use it ✗ |
 | HTTP client | **`httpx` NOT in requirements.txt** (gateway adapter needs it) | tech-stack says use it ✗ |
 | Packaging | **No Docker / docker-compose** | tech-stack proposes Docker Compose ✗ |
-| CI | `.github/workflows/ci.yml` — postgres:18 service, migrate, pytest, on push/PR to main | matches ✓ |
+| CI | `.github/workflows/ci.yml` — postgres:18 service, `ruff check`, `manage.py check`, migration drift check, migrate, `pytest`, on push/PR to `main` | workflow exists; **never executed** because there is no remote (re-verified 2026-12-02) |
 
 Config comes from environment variables via `python-dotenv` (`config/settings.py:7-14`).
 `.env` exists locally and is gitignored (`.gitignore:2`).
@@ -57,19 +60,22 @@ Config comes from environment variables via `python-dotenv` (`config/settings.py
 ```
 G:\E-com pr\
 ├── Checklist.md, PRD.md, database.md, architecture-*.md, tech-stack.md,
-│   BRANCHING.md, TEAM.md, verification-report.md   → project documents (the plan)
+│   BRANCHING.md, TEAM.md, AUDIT.md, PROGRESS.md, PRESENTATION_NOTES.md,
+│   DEMO_RUNBOOK.md, verification-report.md   → project documents (the plan + logs)
 ├── manage.py, pytest.ini, requirements.txt         → run/test entry points
 ├── config/        → Django project settings, URLs, WSGI/ASGI
 ├── core/          → cross-cutting app: custom User model, audit log, settings reader,
 │                    Persian/Jalali helpers, dev inbox, scheduler command, seed command,
+│                    startup guard, request context, template filters,
 │                    raw-SQL schema (core/sql/schema.sql) applied by migrations
 ├── accounts/      → phone+OTP login, roles/permissions, seller-application mixins
 ├── catalog/       → categories, stores, products, images, search, seller/admin pages
-├── templates/     → HTML templates (base + catalog + dev inbox + accounts)
-├── static/        → CSS/JS/fonts (Bootstrap RTL, Vazirmatn)
+├── templates/     → HTML templates (base + catalog + dev inbox + accounts + rules)
+├── static/        → CSS/JS/fonts (Bootstrap RTL, self-hosted Vazirmatn)
+├── scripts/       → Windows PowerShell backup/restore/test scripts + DB guard checks
 ├── private_uploads/   → product images (gitignored, outside static)
 ├── .github/workflows/ci.yml → CI
-├── .env           → local secrets (gitignored; contains a real-looking DB password)
+├── .env           → local secrets (gitignored)
 └── OpenCodeTest/, _test_private_uploads/, .pytest_cache/, .ruff_cache/ → test artifacts
 ```
 
@@ -81,6 +87,9 @@ yet built simply has no module. Tables for later phases exist in `core/sql/schem
 
 **Tables are `managed = False`** — Django does not own the schema; raw SQL in
 `core/sql/schema.sql` is applied by migrations (`core/migrations/0001_initial.py`).
+**Known drift (re-verified 2026-12-02):** `core/sql/schema.sql` also declares
+`mock_gateway.mock_transaction`, but no migration creates it and it is absent from the live
+database. Treat the migrations, not `schema.sql`, as the source of truth.
 
 ---
 
@@ -89,58 +98,60 @@ yet built simply has no module. Tables for later phases exist in `core/sql/schem
 Status key: **DONE** = works end to end with evidence · **PARTIAL** = some
 sub-items missing/half-finished · **NOT STARTED** = no code.
 
-> Important framing: `Checklist.md` covers 14 sections. **Only the first three have
-> any code.** The database *schema* for the whole project exists (29 tables created by
-> `core/migrations/0001_initial.py`), but the application code for orders, payments,
-> ledger, wallet, payouts, reports and jobs **does not exist yet** — no models, views,
-> services or URLs for them.
+> Important framing: `Checklist.md` covers 14 sections. **Only the first three plus
+> cross-cutting security/NFRs have any application code.** The database *schema* for the
+> whole project exists (29 tables created by `core/migrations/0001_initial.py`), but the
+> application code for orders, payments, ledger, wallet, payouts, reports and jobs
+> **does not exist yet** — no models, views, services or URLs for them.
+> **Re-verified 2026-12-02:** that framing is still true; the demo seed, auth hardening,
+> backup/restore, rules page and accessibility markers were added on top of it.
 
 ### Phase 0: setup (week 1) — **PARTIAL**
 
 | Checklist item | Status | Evidence |
 |---|---|---|
-| Team roles agreed | **NOT STARTED** | `TEAM.md` still says "(assign)" for all three roles |
-| Repository, branching, CI on every push | **DONE** | git repo, 4 commits; `.github/workflows/ci.yml` runs `migrate` + `pytest` against postgres:18 on push/PR to `main`; `BRANCHING.md` exists. *Caveat:* all 4 commits went straight to `main` — the branching rule was never actually used, no PRs, no feature branches |
-| PostgreSQL running locally, no SQLite | **DONE** | `config/settings.py:61` postgresql engine; `.env`; DB verified reachable |
-| First migration creates every table | **DONE** | `core/migrations/0001_initial.py` raw SQL creates all 29 tables (`app_user` … `reconciliation_mismatch`) — I verified each exists in the live DB |
-| DB constraints (stock CHECK, unique authority/ref_id/idempotency keys…) | **DONE** | Verified live: `stock_bounds`, `amount_invariant`, `split_invariant`, `axes_consistent`, `buyer_is_not_seller`, `cancel_needs_reason`, `paid_is_complete`, `one_paid_payment_per_order`, `one_open_payout_per_seller`, `payout_ref` unique, refund/order idempotency keys — **all present** |
-| Partial unique: one paid payment per order; one open payout per seller | **DONE** | `one_paid_payment_per_order`, `one_open_payout_per_seller` indexes exist in DB |
-| `SystemSetting` seeded (8 values) | **DONE** | migration inserts 8 rows; live DB has 8; `core/tests.py::SettingsTests::test_commission_setting` asserts 500 bps |
-| Settings read through one function (demo overrides) | **DONE** | `core/settings_reader.py::get_system_setting` + `DEMO_*` env overrides |
-| `PAYMENT_MODE` from environment only | **DONE** | `config/settings.py:106` `os.getenv`; `settings_reader.get_payment_mode()` |
-| Secrets from env; `.env` ignored by git | **DONE** | `.gitignore:2` = `.env`; checked full git history — `.env` was **never committed** |
-| One scheduler process (NFR-05) | **PARTIAL** | `core/management/commands/run_scheduler.py` runs APScheduler but registers only a **dummy 30 s heartbeat job** — none of the 5 real jobs exist |
-| Persian RTL shell, Jalali helper, toman formatter, digit input | **PARTIAL** | `templates/base.html` has `lang="fa" dir="rtl"`; `core/persian.py` has `to_jalali`, `format_toman`, `normalize_digits` — but `to_jalali`/`format_rials` are not wired into any template filter yet, and the "Vazirmatn" font is referenced with no font file (static/ is empty) |
-| Responsive base layout on phone width | **PARTIAL** | one `@media (max-width: 480px)` block in `base.html:14`; no test, not verified on real browsers |
-| Structured logger never prints OTPs/secrets | **PARTIAL** | `core/logging_filters.py` redacts 11-digit phones and 16-digit card numbers; but format is plain text (not structured/JSON, no request IDs as NFR-06 asks) |
-| Seed script skeleton (PRD 12.4) | **NOT STARTED** | `core/management/commands/seed_demo.py` prints *"Seed script skeleton: not yet implemented."* with a `TODO` comment. Live DB confirms: `category` = 0 rows, `product` = 0 rows |
+| Team roles agreed | **NOT STARTED** | `TEAM.md` still says `unassigned` for all three roles. It now lists the names found in the repo (Bahar; the auditing agent) but assigns no role. Re-checked 2026-12-02 |
+| Repository, branching, CI on every push | **PARTIAL — not true as written** | git repo and `.github/workflows/ci.yml` exist; the workflow now runs `ruff`, `manage.py check`, migration drift check, migrate and `pytest` against postgres:18. But it triggers only on push/PR **to `main`**, the repo has **no remote**, so CI has **never run**, and no PR has ever been opened. Feature branches now exist (good) but no PR has used them. Re-checked 2026-12-02 |
+| PostgreSQL running locally, no SQLite | **DONE** | `config/settings.py` uses the `postgresql` engine; `.env` points at `dorm_marketplace`; `psql` 18.6 answered on `localhost:5432`. Unchanged, re-verified 2026-12-02 |
+| First migration creates every table | **DONE** | `core/migrations/0001_initial.py` raw SQL creates 29 tables (`app_user` … `reconciliation_mismatch`); a brand-new database migrated cleanly (`core.0001`, `core.0002`, `catalog.0001`, `sessions.0001`). Unchanged, re-verified 2026-12-02 |
+| DB constraints (stock CHECK, unique authority/ref_id/idempotency keys…) | **DONE** | Re-ran `scripts/check_db_guards.sql` live on 2026-12-02: `stock_bounds` rejects a bad stock update, `one_paid_payment_per_order` exists, and all six immutability triggers are present |
+| Partial unique: one paid payment per order; one open payout per seller | **DONE** | `one_paid_payment_per_order` and `one_open_payout_per_seller` exist in the migration/live DB. Unchanged, re-verified 2026-12-02 |
+| `SystemSetting` seeded (8 values) | **DONE** | migration inserts 8 rows; live DB and the restore test both show 8 rows; `core/tests.py::SettingsTests::test_commission_setting` asserts 500 bps |
+| Settings read through one function (demo overrides) | **DONE** | `core/settings_reader.py::get_system_setting` + `DEMO_*` env overrides. Unchanged, re-verified 2026-12-02 |
+| `PAYMENT_MODE` from environment only | **DONE** | `config/settings.py:115` `os.getenv`; `settings_reader.get_payment_mode()`. Unchanged, re-verified 2026-12-02 |
+| Secrets from env; `.env` ignored by git | **DONE** | `.gitignore` contains `.env`; `.env.example` documents the variables; `git log --all -- .env` is empty. Unchanged, re-verified 2026-12-02 |
+| One scheduler process (NFR-05) | **PARTIAL** | `core/management/commands/run_scheduler.py` runs one `BlockingScheduler` and now registers jobs from a single `JOBS` tuple. **The fake heartbeat was removed; `JOBS` is empty and the command reports 0 jobs.** None of the 5 real jobs exist yet — that is Phase 5 work |
+| Persian RTL shell, Jalali helper, toman formatter, digit input | **DONE (was PARTIAL)** | `templates/base.html` has `lang="fa" dir="rtl"`; `core/templatetags/persian_tags.py` exposes `jalali` / `toman` / `rials`, used in home, search, product detail, seller products and admin applications; `normalize_digits` is used in the login/catalog paths; Vazirmatn is self-hosted in `static/fonts/`. Re-verified 2026-12-02 |
+| Responsive base layout on phone width | **PARTIAL** | media queries now exist (`@media (max-width: 600px)`) and `catalog/tests.py::test_phone_layout_markers` asserts the marker text, but no real browser was used and no Playwright/Selenium is installed. Re-checked 2026-12-02 |
+| Structured logger never prints OTPs/secrets | **DONE (was PARTIAL)** | `core/logging_filters.py` now writes JSON lines with a request ID and redacts phones, card numbers, OTP/code values and exception text; `core/tests_logging.py` (8 tests) forces a failure containing a phone/code and asserts neither is logged. Re-verified 2026-12-02 |
+| Seed script skeleton (PRD 12.4) | **DONE (was NOT STARTED)** | `core/management/commands/seed_demo.py` is fully implemented and mock-only. On a brand-new database it created `users=8 categories=4 seller_profiles=3 stores=2 products=8`; a second run created nothing (idempotent). `core/tests_seed.py` covers it. Re-verified 2026-12-02 |
 
-### Auth, roles and Audit Log (F-01, F-02) — **PARTIAL** (~12 of 16 items done)
+### Auth, roles and Audit Log (F-01, F-02) — **PARTIAL** (~14 of 16 items done; unchanged status, re-verified 2026-12-02)
 
-**DONE (verified):**
-- Single sign-in screen phone → OTP (`accounts/views.py`, `accounts/templates/accounts/*`) — I ran it live: request → Dev Inbox → verify → 302 to `/`.
+**DONE (verified; re-checked 2026-12-02):**
+- Single sign-in screen phone → OTP (`accounts/views.py`, `accounts/templates/accounts/*`) — live flow request → Dev Inbox → verify → 302 to `/`; now also covered by `accounts/test_login_e2e.py` and `accounts/tests_flows.py::test_end_to_end_otp_login_creates_a_buyer`.
 - Phone validation, one phone = one account (`accounts/validators.py`, `phone_format` CHECK, `app_user.phone UNIQUE`).
-- OTP hashed (HMAC-SHA256 with SECRET_KEY+phone, `accounts/otp.py:23`), 2 min expiry, 5 wrong attempts invalidate (`accounts/backends.py:44-61`), 60 s resend cooldown (`otp.py:74`).
-- Rate limits per phone (5/h) and per IP (10/h) via `otp_rate_counter` table (`otp.py:63-66`, `backends.py:26-29`).
-- Identical response registered vs unregistered (`accounts/views.py:36-41` always returns `sent: True`).
-- Mock SMS → Dev Inbox at `/dev/inbox`, 404 when not mock (`core/dev_views.py:7-8`, tested by `test_dev_inbox_only_in_mock`).
-- Sessions: 15-min cookie, HttpOnly, SameSite=Lax, Secure when not DEBUG (`settings.py:95-102`); logout works and is POST-only (`accounts/views.py:69-81`).
+- OTP hashed (HMAC-SHA256, `accounts/otp.py`), 2 min expiry, 5 wrong attempts invalidate, 60 s resend cooldown; `accounts/tests_flows.py` covers expiry, cooldown and five wrong attempts.
+- Rate limits per phone and per IP via `otp_rate_counter`; `test_per_ip_limit_blocks_the_eleventh_request` covers the IP limit.
+- Identical response registered vs unregistered (`accounts/views.py`); `test_registered_and_unregistered_numbers_get_the_same_response`.
+- Mock SMS → Dev Inbox at `/dev/inbox`, 404 when not mock (`core/dev_views.py`, `test_dev_inbox_only_in_mock`).
+- Sessions: 15-min cookie, HttpOnly, SameSite=Lax, Secure when not DEBUG (`config/settings.py`); logout works and is POST-only. **Session expiry, logout invalidation and blocked-user login are now tested** in `accounts/tests_flows.py`; `accounts/tests_sessions.py` covers self/admin revocation with an audit row.
 - CSRF on all state-changing requests (middleware + `@csrf_protect`; tested `test_csrf_required`).
 - Role model checked server-side (`accounts/permissions.py::role_required` → 404 for wrong role).
-- Ownership/IDOR helpers (`accounts/mixins.py`: `enforce_seller_ownership`, `check_ownership`) + catalog views all filter `seller_id=request.user.id`.
-- Audit Log table exists, **append-only enforced by DB triggers** (`audit_log_immutable` / `audit_log_no_truncate` — verified live); `core/audit.py::write_audit` used for login, logout, seller review, store/product create/update, image upload.
-- "Every financial or admin action requires a reason": **PARTIAL** — enforced by keyword matching in `core/audit.py:9-17` (action name must contain payout/refund/cancel/admin/…). Works today because only seller-approval actions exist, but it is brittle: an action named `seller_application.approved` only requires a reason because `seller_approval`… actually it does **not** contain that keyword — reason enforcement there comes from the *service* (`services.py:90-94`), not the audit layer.
+- Ownership/IDOR helpers (`accounts/mixins.py`) + catalog views filter by the logged-in seller; `accounts/tests_isolation.py` covers the helpers.
+- Audit Log table exists, **append-only enforced by DB triggers** (`audit_log_immutable` / `audit_log_no_truncate` — re-verified live on 2026-12-02 with `scripts/check_db_guards.sql`); `core/audit.py::write_audit` is used for login, logout, seller review, store/product create/update, image upload and session revocation.
+- **"Every financial or admin action requires a reason" — contract fixed on 2026-11-28.** The old keyword-matching rule was removed. `write_audit(..., requires_reason=True)` is now an explicit per-call contract: it raises `ValueError` when the reason is missing or blank, and callers cannot accidentally skip it by choosing an unusual action name. `core/tests_audit.py` proves both sides (a `payout.approved` action no longer auto-requires a reason; `requires_reason=True` rejects missing/blank reasons). **This corrects the contradictory sentence in the original audit.**
+- Server-side session revocation: `revoke_user_sessions()` is now called by the logout/admin endpoints (`accounts/views.py:101,129`), writes an audit row, and is tested in `accounts/tests_sessions.py`. **(Was listed as missing in the original audit.)**
 
 **PARTIAL / NOT STARTED:**
-- Server-side session revocation: `revoke_user_sessions()` exists (`mixins.py:57`) but **no endpoint ever calls it** — only logout works.
-- "Seller cannot buy from own store" (BR-10): helper `check_not_own_store` exists and is unit-tested, but there is no cart/checkout, so it is untested end to end.
-- Audit Log for role changes / settings / payouts / admin cancellations: **NOT STARTED** (those features don't exist).
-- Security-event audit: only `otp_lockout` and `blocked_user_login_attempt` exist; forged-callback events impossible (no payments).
-- Tests T-37, T-23, AC-01: **PARTIAL** — see Step 3; also 7 of the auth tests are invisible to `pytest` (see bugs).
+- "Seller cannot buy from own store" (BR-10): helper `check_not_own_store` exists and is unit-tested, but there is no cart/checkout, so it is untested end to end. **BLOCKED BY Phase 3.**
+- Audit Log for role changes / settings / payouts / refunds / admin cancellations: **NOT STARTED** (those features do not exist). **BLOCKED BY Phase 4–8.**
+- Security-event audit: `otp_lockout`, `blocked_user_login_attempt` and session revocation are written; forged-callback events are impossible yet. **BLOCKED BY Phase 4.**
+- Tests T-37, T-23, AC-01: **PARTIAL** (re-checked 2026-12-02). T-37 is now covered; the AC-01 role matrix is covered; **T-23 only covers the endpoints that exist today** and AC-01 still lacks a security-event row for a plain role mismatch (the 404-vs-403 divergence is recorded in `PRD.md`). The old "7 auth tests are invisible to `pytest`" bug is **fixed** — `pytest.ini` now collects `tests_*.py` and both runners see the same 92 tests.
 
-### Seller application, catalog, store and products (F-03 to F-05) — **DONE** (1 blocked item)
+### Seller application, catalog, store and products (F-03 to F-05) — **DONE** (1 blocked item; unchanged, re-verified 2026-12-02)
 
-Every ticked item in this section checks out:
+Every ticked item in this section checks out (`catalog/tests.py`, 20 tests, all pass on 2026-12-02).
 - Apply/reapply flow with dorm hidden from seller & public (`catalog/views.py:46-86`, `services.py:26-84`) — tests `test_ac02…`, `test_prv01_dorm_hidden`.
 - Admin approve/reject **with mandatory reason + audit row** (`services.py:87-127`) — test `test_reject_requires_reason_and_audit`.
 - Categories admin CRUD (`catalog/views.py:122-155`); homepage, category page, search, product detail (`views.py:180-261`) with Persian/Arabic digit normalization and LIKE-escaping (`catalog/search.py`) — tests `test_search_rules`, `test_inactive_and_empty_categories_hidden`, `test_category_lists_only_stores_with_active_instock`.
@@ -156,88 +167,97 @@ Every ticked item in this section checks out:
 - Add-to-cart button is hard-coded `disabled` with text "سبد خرید در بخش بعدی" (`templates/catalog/product_detail.html:14-15`) — intentional placeholder, covered by `test_product_detail_cart_disabled`.
 - `catalog/admin.py`, `core/admin.py`, `accounts/admin.py` are empty ("Register your models here") — Django admin is unused; custom admin pages under `/manage/*` exist only for seller applications and categories.
 
-### Inventory reservation and cart (F-06, F-07) — **NOT STARTED**
+### Inventory reservation and cart (F-06, F-07) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
 No `cart` module, no reservation code anywhere. Tables `cart`, `cart_item`,
 `stock_reservation` exist in the DB (created by migration) but have **zero rows and no
 model classes, no views, no URLs**. Nothing in `catalog/` reserves stock; the only stock
 writes are the seller's own edits. No atomic `UPDATE … WHERE on_hand - reserved >= q`
-statement exists in application code yet.
+statement exists in application code yet. **BLOCKED BY Phase 3.**
 
-### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **NOT STARTED**
+### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
 No `payments` app, no `PaymentGateway` interface, no adapter, no mock gateway, no
-`mock_transaction` table (confirmed: not in migration, not in live DB), no checkout URL,
-no payment result page. `PAYMENT_MODE` is read from env but currently only gates the
-Dev Inbox. `httpx` (the planned HTTP client) is **not installed**.
+`mock_transaction` table (confirmed again: declared in `core/sql/schema.sql`, **not** in any
+migration and **not** in the live DB), no checkout URL, no payment result page.
+`PAYMENT_MODE` is read from env but currently only gates the Dev Inbox. `httpx` (the
+planned HTTP client) is **not installed**. **BLOCKED BY Phase 4.**
 
-### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED**
+### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED** (unchanged status, scheduler entry point changed; re-verified 2026-12-02)
 
-- Jobs: `run_scheduler.py` runs APScheduler with a **heartbeat only** — none of
-  `expire_reservations`, `reconcile_payments`, `poll_refunds`, `enforce_seller_sla`,
-  `auto_complete_orders` exist.
+- Jobs: `run_scheduler.py` now registers jobs from a single `JOBS` tuple, but **`JOBS` is empty**. The fake heartbeat has been removed, so the command honestly reports **0 jobs**. None of `expire_reservations`, `reconcile_payments`, `poll_refunds`, `enforce_seller_sla`, `auto_complete_orders` exist. **BLOCKED BY Phase 5.**
 - Ledger: `ledger_transaction` / `ledger_entry` tables exist with all the right
   constraints and triggers (`ledger_entry_balanced`, `ledger_transaction_has_entries`,
   immutable triggers — verified live), **but there are no models and no posting
   functions** — zero rows, zero code. The DB is ready; the feature is not built.
 
-### Fulfilment, delivery info, order timeline (F-11, F-12) — **NOT STARTED**
+### Fulfilment, delivery info, order timeline (F-11, F-12) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
 No order models/views/services/URLs. `shop_order` table exists (with
 `axes_consistent`, `cancel_needs_reason` CHECKs verified) but 0 rows, no state machine,
-no `OrderStatusHistory` writing code, no seller dashboard.
+no `OrderStatusHistory` writing code, no seller dashboard. **BLOCKED BY Phase 6.**
 
-### Cancellation and full refunds (F-13) — **NOT STARTED**
+### Cancellation and full refunds (F-13) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
 No refund code. `refund` table exists with `idempotency_key` UNIQUE + `success_has_ref`
-CHECK (verified) but no service writes to it.
+CHECK (verified) but no service writes to it. **BLOCKED BY Phase 7.**
 
-### Seller wallet and payouts (F-15) — **NOT STARTED**
+### Seller wallet and payouts (F-15) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
 No wallet views, no payout request flow, no IBAN validation, no encryption code.
-(`cryptography` is not even in `requirements.txt`.) `payout_request` table exists with
+(`cryptography` is not in `requirements.txt`.) `payout_request` table exists with
 `one_open_payout_per_seller` and `paid_is_recorded` CHECKs (verified), and
 `seller_profile` has the encrypted `national_id_enc` / `iban_enc` columns — schema only.
+**BLOCKED BY Phase 8.**
 
-### Reports and demo tooling (F-16, F-17) — **NOT STARTED** (Dev Inbox is the one piece)
+### Reports and demo tooling (F-16, F-17) — **PARTLY DONE** (was NOT STARTED; seed data now exists, re-verified 2026-12-02)
 
 - Reports: no seller/admin report pages, no financial dashboard, no audit-log search UI.
-- Demo tooling: **no Demo Controls page**, no "run jobs now", no reset, no seed data
-  (seed command is a stub). The only F-17 artifact is the Dev Inbox, which works.
+  **BLOCKED BY Phase 9** (and by Phases 4–8 for the data).
+- Demo tooling: **no Demo Controls page**, no "run jobs now", no reset, no mock-refund
+  switch. **BLOCKED BY Phase 9 / Phases 4 and 7.**
+- **Seed data: DONE (new).** `manage.py seed_demo` on a fresh database created
+  `users=8 categories=4 seller_profiles=3 stores=2 products=8`, refused to run in live
+  mode, and a second run created nothing (idempotent). `core/tests_seed.py` covers it.
+  The Dev Inbox still works; it remains the only demo UI.
 
-### Cross-cutting: security, privacy, NFRs — **PARTIAL**
+### Cross-cutting: security, privacy, NFRs — **PARTIAL** (several items fixed; re-verified 2026-12-02)
 
 | Area | Status | Evidence |
 |---|---|---|
-| Input validation / XSS / parameterized queries / CSRF | **DONE (existing surface)** | Django forms validate; templates auto-escape (tested `test_xss_escaped`); all raw SQL uses `%s` params; CSRF tested |
-| HTTPS / HSTS | **NOT STARTED** | no deployment config at all |
-| Callback rate limiting / disclosure | **N/A yet** | no callback endpoint exists |
-| Mock endpoints only in mock mode | **PARTIAL** | Dev Inbox 404s in live (tested); nothing else mock yet; **no startup guard** for live mode as architecture §11.3 requires |
-| Idempotency via unique keys | **DONE in DB, untested in app** | all unique constraints verified live |
-| Audit Log cannot be edited/deleted | **DONE** | DB triggers verified live |
-| Alerts for suspicious patterns (SEC-11) | **NOT STARTED** | only an `otp_lockout` audit row |
-| Two admin accounts planned | **NOT STARTED** | no admin bootstrap at all (no admin user exists — DB has 4 `app_user` rows, from my tests) |
-| PRV-01 dorm hidden | **DONE** | tested |
-| PRV-02 delivery info, PRV-04 buyer display name, PRV-06 rules page | **NOT STARTED / N/A** | no orders; no rules page exists |
-| NFR-01 Persian RTL on every screen | **PARTIAL** | base layout yes; Jalali/toman helpers exist but are not template filters yet |
-| NFR-02 phone width | **PARTIAL** | one media query, untested |
-| NFR-07 backup/restore | **NOT STARTED** | no script, no evidence |
-| NFR-08 accessibility | **NOT VERIFIED** | no labels audit, no keyboard test |
-| NFR-06 logs without OTPs | **PARTIAL** | redaction filter exists; not verified across all log statements |
+| Input validation / XSS / parameterized queries / CSRF | **DONE (existing surface)** | Django forms validate; templates auto-escape (tested `test_xss_escaped`); all raw SQL uses `%s` params; CSRF tested. Unchanged, re-verified 2026-12-02 |
+| HTTPS / HSTS | **DONE (was NOT STARTED)** | `config/settings.py:22-25` sets `SECURE_SSL_REDIRECT`, one-year HSTS (subdomains/preload) and secure cookies when `DEBUG` is off; `core/tests_security.py` checks it. Re-verified 2026-12-02 |
+| Callback rate limiting / disclosure | **N/A yet** | no callback endpoint exists. **BLOCKED BY Phase 4** |
+| Mock endpoints only in mock mode | **PARTIAL** | Dev Inbox 404s in live (tested). A new startup guard (`core/startup.py`) **refuses to start live with mock switches or demo overrides**; payment mock endpoints are still missing. **BLOCKED BY Phase 4** |
+| Idempotency via unique keys | **DONE in DB, untested in app** | all unique constraints verified live; no financial operation exists to use them. **BLOCKED BY Phase 4–8** |
+| Audit Log cannot be edited/deleted | **DONE** | DB triggers verified live again with `scripts/check_db_guards.sql` (UPDATE/DELETE rejected) |
+| Alerts for suspicious patterns (SEC-11) | **NOT STARTED** | only the existing security audit rows; no payment/IBAN/refund events exist. **BLOCKED BY Phase 4–8** |
+| Two admin accounts planned | **PARTIAL / not done as written** | `seed_demo` creates two **mock-mode demo** admins (`09000000000`, `09000000009`); there is no live-mode admin bootstrap and no two-admin separation of duties |
+| PRV-01 dorm hidden | **DONE** | tested by `test_prv01_dorm_hidden`; a 2026-12-02 template scan found no dorm/room/identity fields on public pages |
+| PRV-02 delivery info, PRV-04 buyer display name | **NOT STARTED / N/A** | no orders/reports yet. **BLOCKED BY Phase 6 / Phase 9** |
+| PRV-06 rules page | **DONE (was NOT STARTED)** | `/rules/` renders `templates/rules.html` and is linked from the footer; `core/tests_rules.py` passes |
+| NFR-01 Persian RTL on every screen | **DONE (was PARTIAL)** | base layout `lang="fa" dir="rtl"`; Jalali/toman/rial template filters wired into catalog/admin templates; `TIME_ZONE='Asia/Tehran'`; no raw datetimes found in templates |
+| NFR-02 phone width | **PARTIAL** | media-query markers exist; never tested in a real browser. No Playwright/Selenium installed |
+| NFR-07 backup/restore | **DONE (was NOT STARTED)** | `scripts/backup_db.ps1`, `restore_db.ps1` and `test_restore.ps1`; the test restored **39 tables / 8 settings rows** into a scratch DB on 2026-12-02 |
+| NFR-08 accessibility | **PARTIAL** | skip link, focus styles, labels, `aria-live`, `role="alert"` and `scope="col"` are in place (`core/tests_accessibility.py`, 5 tests); no keyboard/screen-reader/contrast-tool pass; checkout/result pages **BLOCKED BY Phase 3/4** |
+| NFR-06 logs without OTPs | **DONE (was PARTIAL)** | JSON logs with request IDs; phone/card/OTP redaction in messages and exception text; `core/tests_logging.py` (8 tests) proves it |
 
-### P0 test gate / demo rehearsal / P1 — **NOT STARTED**
+### P0 test gate / demo rehearsal / P1 — **PARTIAL (tests) / NOT STARTED (demo, P1)**
 
-Of the 24 P0 gate tests (T-01…T-37) only fragments exist (see Step 3). No demo
-rehearsal evidence. P1 backlog correctly untouched (it is gated on G3).
+Of the **23** P0 tests in `PRD.md` (T-01…T-37), **T-37 is now fully covered**, **T-23 and T-36 are
+partial**, and the AC-01 role matrix is covered. Every other gate test needs
+cart/payment/order/refund/payout/report code that does not exist. No demo rehearsal
+evidence beyond the backup/restore test. P1 backlog correctly untouched (it is gated on
+G3). Re-checked 2026-12-02.
 
 ### Gate status
 
-| Gate | Required | Actual |
+| Gate | Required | Actual (re-verified 2026-12-02) |
 |---|---|---|
-| **G1 Login** (week 1) | All three roles sign in with OTP from Dev Inbox | **Met for buyer only** — I verified buyer OTP login live. There is no way to create an admin or seller account (seed is a stub), so "all three roles" is not yet demonstrable |
-| **G2 Stock** (week 4) | T-02 passes 100/100 | **Not met** — no reservation code, no T-02 |
-| **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Not met** — no payments or ledger code |
-| **G4 Demo** (week 10) | Demo script end to end | **Not met** |
+| **G1 Login** (week 1) | All three roles sign in with OTP from Dev Inbox | **MET for all three roles.** On a fresh database: admin `09000000000`, seller `09000000011` and buyer `09000000001` all requested an OTP, read it from `/dev/inbox/`, verified (302 → `/`), and reached their role pages (admin 200 / seller 404; seller 200 / admin 404; buyer home 200 / admin 404) |
+| **G2 Stock** (week 4) | T-02 passes 100/100 | **Not met** — no reservation code, no T-02. **BLOCKED BY Phase 3** |
+| **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Not met** — no payments or ledger code. **BLOCKED BY Phase 4/5** |
+| **G4 Demo** (week 10) | Demo script end to end | **Not met** — only login, catalog and seller approval can be shown. **BLOCKED BY Phase 9** |
 
 ---
 
@@ -259,164 +279,249 @@ python -m venv .venv
 # run the app
 .venv\Scripts\python.exe manage.py runserver
 
-# background jobs (separate terminal) — currently only a heartbeat
+# background jobs (separate terminal) — currently registers 0 jobs (JOBS is empty)
 .venv\Scripts\python.exe manage.py run_scheduler
 ```
 
-**I tried it:** `manage.py check` → no issues; `makemigrations --check` → *No changes
-detected*; `runserver 127.0.0.1:8765` → `/`, `/accounts/otp/request/`, `/dev/inbox/`
-all returned **200**; full OTP login flow (request → read code from Dev Inbox → verify)
-returned **302 to `/`** with a session cookie. **The app runs. No code changes were
-needed to run it or to run the tests.** (I created a temporary `_audit_db_check.py` to
-inspect constraints and deleted it afterwards; no project file was modified.)
+**I tried it (original audit):** `manage.py check` → no issues; `makemigrations --check` →
+*No changes detected*; `runserver 127.0.0.1:8765` → `/`, `/accounts/otp/request/`,
+`/dev/inbox/` all returned **200**; full OTP login flow returned **302 to `/`** with a
+session cookie. **Re-checked 2026-12-02:** `manage.py check` still reports no issues,
+`makemigrations --check` still reports no changes, and the full suite passes; the app is
+startable and the OTP flow is also covered by an automated test.
 
 ### 3.2 Test commands (exact)
 
 ```powershell
 # primary (what CI runs)
-.venv\Scripts\python.exe -m pytest            # 23 passed
+.venv\Scripts\python.exe -m pytest            # 92 passed
 # alternative (what Checklist evidence cites)
-.venv\Scripts\python.exe manage.py test       # 30 tests OK
-# lint (currently FAILS — 15 errors, none blocking tests)
-.venv\Scripts\python.exe -m ruff check .
+.venv\Scripts\python.exe manage.py test       # Ran 92 tests, OK
+# lint (now green)
+.venv\Scripts\python.exe -m ruff check .      # All checks passed!
+# other checks
+.venv\Scripts\python.exe manage.py check
+.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 ```
 
-### 3.3 Results
+### 3.3 Results (fresh run, 2026-12-02)
 
-**`pytest` → 23 passed, 0 failed, 1 warning (8.25 s).**
-Warning: `PIL DecompressionBombWarning: Image size (36000000 pixels) exceeds limit…`
-from `catalog/tests.py::ImageTests::test_reject_bad_images` (expected — the test
-deliberately uploads a 6000×6000 image).
+**`pytest` → 92 passed, 0 failed, 1 warning.** The warning is the expected
+`PIL DecompressionBombWarning` from `catalog/tests.py::ImageTests::test_reject_bad_images`
+(the test deliberately uploads a 6000×6000 image). Exit code 0.
 
-**`manage.py test` → Ran 30 tests … OK** (exit code 0).
+**`manage.py test` → Found 92 test(s), Ran 92 tests, OK.** Exit code 0. **Both runners now
+collect the same 92 tests** — the old mismatch (pytest 23 / Django 30) is fixed by
+`pytest.ini` collecting `tests_*.py`.
 
-The extra 7 tests are `accounts/tests_auth.py` (4) and `accounts/tests_isolation.py`
-(3). **`pytest` silently does not collect them** because `pytest.ini` sets
-`python_files = tests.py test_*.py`, which does not match `tests_auth.py`. Running them
-explicitly: `pytest accounts/tests_auth.py accounts/tests_isolation.py` → **7 passed**.
+Full test inventory (pytest collection on 2026-12-02):
 
-Full test inventory:
-- `catalog/tests.py` (19): seller application (4), browsing (5), store/product (4),
-  isolation/T-23 fragment (1), images (3), security XSS+CSRF (2)
-- `core/tests.py` (4): Persian formatting, settings reader, payment mode
-- `accounts/tests_auth.py` (4): phone validation, identical responses, OTP 5-attempt
-  lockout, Dev Inbox mock/live — **not run by `pytest`**
-- `accounts/tests_isolation.py` (3): ownership helpers — **not run by `pytest`**
-- `accounts/tests.py`: empty stub ("Create your tests here")
+| File | Tests |
+|---|---|
+| `accounts/test_login_e2e.py` | 1 |
+| `accounts/tests_auth.py` | 4 |
+| `accounts/tests_flows.py` | 14 |
+| `accounts/tests_isolation.py` | 3 |
+| `accounts/tests_sessions.py` | 6 |
+| `catalog/tests.py` | 20 |
+| `core/tests.py` | 7 |
+| `core/tests_accessibility.py` | 5 |
+| `core/tests_audit.py` | 4 |
+| `core/tests_logging.py` | 8 |
+| `core/tests_rules.py` | 2 |
+| `core/tests_scheduler.py` | 3 |
+| `core/tests_security.py` | 2 |
+| `core/tests_seed.py` | 3 |
+| `core/tests_startup.py` | 10 |
+| **Total** | **92** |
 
-**`ruff check .` → 15 errors** (exit 1): 6× `RUF012` (mutable class attrs in models and
-migration), 2× `BLE001` blind `except Exception` in `catalog/services.py:200,244`,
-1× `TRY203` (`services.py:264` pointless try/except), 2× `F841` unused variables in
-tests, 2× `SIM117`, 2× `B017` (assert blind `Exception` in tests), 1 more `RUF012`.
-None cause test failures; CI does **not** run ruff, so CI is green.
+**`ruff check .` → All checks passed! (0 errors).** Exit code 0. CI now runs ruff on every
+push/PR **to `main`**, but no CI run has actually happened because the repo has no remote.
+
+**Extra evidence run on 2026-12-02:**
+- `manage.py check` → `System check identified no issues (0 silenced)`.
+- `manage.py makemigrations --check --dry-run` → `No changes detected`.
+- Fresh database: `migrate` applied all migrations; `seed_demo` created
+  `users=8 categories=4 seller_profiles=3 stores=2 products=8`; a second run created nothing.
+- OTP login on that fresh DB: admin, seller and buyer all reached their role pages (G1 met).
+- `scripts/check_db_guards.sql` confirmed `stock_bounds`, `one_paid_payment_per_order`,
+  six immutability triggers and live rejection checks.
+- `scripts/test_restore.ps1` → `PASS: backup -> restore -> verify (39 tables, 8 system_setting rows)`.
 
 ### 3.4 Missing tests (for completed phases — listed, NOT written, per instructions)
 
-- **Auth F-01/F-02:** end-to-end login test through the real OTP flow (the existing
-  tests only hit the views directly); session expiry; logout invalidates the session;
-  `revoke_user_sessions` behavior; blocked-user login; per-IP rate limit; T-37 complete
-  (expired OTP > 2 min, resend spam ≤ once/60 s — partially covered); AC-01 role-matrix
-  (buyer hitting seller/admin endpoints → 403/404 with security audit row).
-- **Audit:** reason-enforcement at the audit layer for every financial/admin action;
-  append-only enforcement test at the app level.
-- **Catalog F-03–F-05:** store image field doesn't exist (documented as out of scope);
-  concurrency on stock floor; `escape_like` unit tests exist only inside `test_search_rules`.
-- **Phase 0:** a test asserting `.env`-style config is read from environment (only
-  `get_payment_mode` is covered); scheduler-start smoke test.
-- **All later phases:** every P0 gate test T-01…T-34 is missing because the features
-  are missing (T-01, T-02, T-03, T-04, T-05, T-06, T-07, T-13…T-18, T-20…T-22, T-27,
-  T-28, T-32, T-34). T-36 is only partially covered (Dev Inbox 404; no mock URLs yet).
+**Added since the original audit (now present and passing):**
+- End-to-end OTP login (`accounts/test_login_e2e.py`, `accounts/tests_flows.py`).
+- Session expiry, logout invalidation, blocked-user login, per-IP limit, resend
+  cooldown, expired OTP and five-wrong-attempts (`accounts/tests_flows.py`).
+- Self/admin session revocation with audit reason (`accounts/tests_sessions.py`).
+- T-37, the AC-01 role matrix and the existing T-23 endpoints (`accounts/tests_flows.py`,
+  `catalog/tests.py`).
+- Audit reason contract, append-only app behaviour (`core/tests_audit.py`).
+- HTTPS/HSTS values, startup guard, JSON logging, rules page, accessibility markers,
+  scheduler registry, seed idempotency/live refusal (`core/tests_*.py`).
+
+**Still missing / partial:**
+- **AC-01:** no security-event audit row for a plain role mismatch (the 404-vs-403
+  divergence is recorded in `PRD.md`).
+- **T-23:** covers only the seller endpoints that exist today; future order/wallet/payout
+  endpoints are **BLOCKED BY Phase 3–8**.
+- **Catalog F-03–F-05:** store image field does not exist (documented as out of scope);
+  no concurrency test on the stock floor; `escape_like` is only tested through
+  `test_search_rules`.
+- **Phase 0:** no standalone test asserting environment-based DB config; scheduler has a
+  registry test but no job can be exercised because `JOBS` is empty.
+- **All later phases:** every P0 gate test that needs money/orders is missing because the
+  features are missing (T-01…T-07, T-13…T-18, T-20…T-22, T-27, T-28, T-32, T-34).
+  T-36 is still partial (Dev Inbox 404 + startup guard exist; no mock payment URLs yet).
 
 ### 3.5 Bugs found (ranked)
 
-**HIGH**
+#### Fixed on 2026-12-02 (previously reported, verified fixed)
 
-1. **7 auth tests never run in CI.** `pytest.ini:3` `python_files = tests.py test_*.py`
-   doesn't match `tests_auth.py` / `tests_isolation.py`. CI runs `pytest`, so the OTP
-   rules and isolation tests are excluded from every CI run — a regression there would
-   go unnoticed. (Files: `pytest.ini:3`, `accounts/tests_auth.py`, `accounts/tests_isolation.py`.)
-2. **`seed_demo` is a stub, so the demo cannot be prepared.** `core/management/commands/seed_demo.py:8-12`
-   prints "not yet implemented". Consequence: no admin account exists → no one can log
-   in as admin → gate G1 ("all three roles") and every admin page are unreachable
-   without manual SQL inserts (which the PRD explicitly forbids for the demo).
-3. **No real background jobs.** `core/management/commands/run_scheduler.py:16-21` only
-   logs a heartbeat. Any state that depends on jobs (reservation expiry, SLA,
-   auto-complete, reconciliation) will silently never happen once built unless jobs are
-   added — and G2/G3 depend on them.
+1. **7 auth tests never run in CI — FIXED.** `pytest.ini` now sets
+   `python_files = tests.py test_*.py tests_*.py`; both runners collect the same 92 tests.
+2. **`seed_demo` was a stub — FIXED.** `core/management/commands/seed_demo.py` now seeds
+   the demo data and is mock-only; verified on a fresh database (8 users, 4 categories,
+   2 stores, 8 products) and idempotent on a second run.
+3. **Keyword-based audit-reason rule — FIXED.** `core/audit.py` now uses an explicit
+   `requires_reason=True` contract and raises `ValueError` on a missing/blank reason.
+   `core/tests_audit.py` proves the old keyword behaviour no longer applies.
+4. **15 ruff errors / CI didn't lint — FIXED.** `ruff check .` reports **0 errors** and
+   `.github/workflows/ci.yml` now runs it.
+5. **Uncommitted work in the tree — FIXED.** The tree was clean at the start of this pass;
+   the earlier work is committed on feature branches.
+6. **Dead `CSRFMiddlewareFix` and root `templates/home.html` — FIXED.** Both were removed
+   in commit `824e50c`.
+7. **Missing self-hosted Vazirmatn font — FIXED.** Font files and `static/css/fonts.css`
+   now exist.
+8. **Missing `.env.example`, backup/restore scripts, HTTPS/HSTS, rules page — FIXED.**
+   Each was added and verified on 2026-12-02 (see the checklist evidence).
+9. **`revoke_user_sessions` was never called — FIXED.** Logout and the admin revocation
+   endpoint call it; `accounts/tests_sessions.py` covers it.
+10. **Secret rotation (original audit finding) — recorded as resolved on 2026-11-20.**
+    The audit recorded that the DB password was rotated and `DJANGO_SECRET_KEY`
+    regenerated. I did **not** re-read `.env` values during this pass, so I cannot
+    independently re-confirm the current values — only that `.env` is still gitignored and
+    was never committed.
 
-**MEDIUM**
+#### Still open (real remaining issues)
 
-4. **Secret in a real-looking password inside `.env`** (`DB_PASSWORD` in
-   `G:\E-com pr\.env`; value redacted here). Not committed to git (verified across all
-   history), but on inspection the value is identical to the git author email string
-   visible in `git log` metadata — so the password appears to double as a personal
-   credential. Recommend rotating it. Also `DJANGO_SECRET_KEY` is the placeholder
-   default; safe only because DEBUG=True.
-   **Verified 2026-11-20:** an equality check (which printed only true/false) returned
-   true. The PostgreSQL password was then rotated and `DJANGO_SECRET_KEY` regenerated;
-   both new values live only in the gitignored `.env`. The old string still appears as
-   the git author email in existing commit metadata; history was not rewritten.
-5. **Role checks return 404 instead of 403** (`accounts/permissions.py:13` raises
-   `Http404`). Deliberate (hides existence) but it conflicts with the PRD's AC-01 which
-   asks for **403** on role mismatch — tests accept `(403, 404)`. Documented divergence
-   from PRD, should be written back into the PRD per "Done means" item.
-6. **`write_audit` reason enforcement is keyword-based and leaky** (`core/audit.py:9-17`):
-   action names like `seller_application.approved` don't contain any keyword, so the
-   audit layer won't require a reason — only the service does. A future action named
-   e.g. `payout.approve` would require one. Fragile contract, easy to bypass by typo.
-7. **15 ruff errors** (see 3.3). CI doesn't lint, so quality gates are unenforced.
-8. **Uncommitted work in the working tree** — 12 modified files (55+/53−) never
-   committed, plus untracked `verification-report.md` and
-   `architecture-dorm-marketplace-v1.md`. If the disk dies, this work is lost. The
-   changes are lint cleanups (`noqa` comments, `with`-statement merging, and one
-   functional addition: `revoke_user_sessions` now writes an audit row).
+1. **MEDIUM — role mismatch returns 404, while PRD AC-01 asks for 403**
+   (`accounts/permissions.py:13` raises `Http404`). This is deliberate (hides endpoint
+   existence) and the tests accept `(403, 404)`, but it is still a documented divergence
+   from the PRD and should be written back into AC-01 or changed in code.
+2. **MEDIUM — schema drift for the mock gateway.** `core/sql/schema.sql:539-542` declares
+   `mock_gateway` / `mock_gateway.mock_transaction`, but no migration creates either, and
+   it is absent from the live DB. A developer reading `schema.sql` would think the table
+   exists. The migration is the source of truth; this should be reconciled in Phase 4.
+3. **LOW — no real background jobs yet.** `core/management/commands/run_scheduler.py:30`
+   has `JOBS: tuple[JobSpec, ...] = ()`, so the scheduler starts with 0 jobs. This is now
+   honest (the fake heartbeat was removed), but every job-dependent feature remains
+   **BLOCKED BY Phase 3–5**.
+4. **LOW — `accounts` app has no migrations** while being in `INSTALLED_APPS` (only
+   `accounts/migrations/__init__.py`). It works because `AUTH_USER_MODEL` lives in `core`.
+   Confusing, not broken.
+5. **LOW — Dev Inbox shows plain-text OTPs by design** in mock mode. The live-mode 404
+   guard is tested; this is a demo-only risk, not a production bug.
+6. **LOW — phone-width and accessibility are only marker-tested.** Media-query text and
+   labels/skip-link/focus styles are asserted in tests, but no real browser, keyboard,
+   screen reader or contrast tool was used. Not a code bug, but the claims must stay
+   qualified.
 
-**LOW**
+---
 
-9. **`core/middleware.py::CSRFMiddlewareFix` is an empty no-op class** and is not even
-   listed in `MIDDLEWARE` — dead code.
-10. **`templates/home.html` (root) vs `templates/catalog/home.html`** — two home
-    templates; the URL resolves to `catalog.home`. The root one is effectively dead.
-11. **`accounts` app has no migrations** while being listed in `INSTALLED_APPS`; works
-    only because `AUTH_USER_MODEL` lives in `core`. Confusing, not broken.
-12. **`base.html` declares `font-family: 'Vazirmatn'` but no font file exists**
-    (`static/` is empty) — the tech-stack doc says self-host Vazirmatn; browsers fall
-    back to Tahoma. Cosmetic.
-13. **Dev Inbox shows plain-text OTPs** — by design for mock mode only; flagged so
-    nobody demos it in live mode (the 404 guard exists and is tested).
+## Follow-up changes since the audit baseline
+
+Baseline: `5e5436a 2026-11-20 docs: add audit, architecture, presentation and verification reports`.
+At the tip inherited from `feat/security-ops-a11y` (`169a33b`) there were **31 commits**
+after the baseline. This documentation pass adds **five documentation commits** on top
+(`38fbbbc`, `a00481d` and three more), for **36 commits** and **69 changed files**
+(`git diff --name-only 5e5436a..HEAD`, taken from git, not from memory).
+
+**Documents and repo config (9):** `.env.example`, `.github/workflows/ci.yml`, `.gitignore`,
+`AUDIT.md`, `Checklist.md`, `DEMO_RUNBOOK.md`, `PRD.md`, `PROGRESS.md`, `TEAM.md`.
+
+**Accounts (9):** `accounts/backends.py`, `accounts/mixins.py`, `accounts/otp.py`,
+`accounts/templates/accounts/request_otp.html`,
+`accounts/templates/accounts/verify_otp.html`, `accounts/test_login_e2e.py`,
+`accounts/tests_flows.py`, `accounts/tests_sessions.py`, `accounts/views.py`.
+
+**Catalog (4):** `catalog/migrations/0001_initial.py`, `catalog/models.py`,
+`catalog/services.py`, `catalog/tests.py`.
+
+**Config (2):** `config/settings.py`, `config/urls.py`.
+
+**Core (20):** `core/apps.py`, `core/audit.py`, `core/logging_filters.py`,
+`core/management/commands/run_scheduler.py`, `core/management/commands/seed_demo.py`,
+`core/middleware.py`, `core/request_context.py`, `core/startup.py`,
+`core/templatetags/__init__.py`, `core/templatetags/persian_tags.py`, `core/tests.py`,
+`core/tests_accessibility.py`, `core/tests_audit.py`, `core/tests_logging.py`,
+`core/tests_rules.py`, `core/tests_scheduler.py`, `core/tests_security.py`,
+`core/tests_seed.py`, `core/tests_startup.py`, `core/views.py` (deleted).
+
+**Tooling and static assets (11):** `pytest.ini`, `scripts/_db_common.ps1`,
+`scripts/backup_db.ps1`, `scripts/check_db_guards.sql`, `scripts/restore_db.ps1`,
+`scripts/test_restore.ps1`, `static/css/fonts.css`, `static/fonts/LICENSE.txt`,
+`static/fonts/Vazirmatn-Bold.woff2`, `static/fonts/Vazirmatn-Medium.woff2`,
+`static/fonts/Vazirmatn-Regular.woff2`.
+
+**Templates (14):** `templates/base.html`, `templates/catalog/admin_categories.html`,
+`templates/catalog/admin_seller_applications.html`, `templates/catalog/admin_sessions.html`,
+`templates/catalog/category_detail.html`, `templates/catalog/home.html`,
+`templates/catalog/product_detail.html`, `templates/catalog/search.html`,
+`templates/catalog/seller_application_status.html`,
+`templates/catalog/seller_product_form.html`, `templates/catalog/seller_products.html`,
+`templates/dev/inbox.html`, `templates/home.html` (deleted), `templates/rules.html`.
+
+**Grouped by what they did:** auth hardening and tests; explicit audit-reason contract;
+HTTPS/HSTS and startup guard; JSON logging + redaction; backup/restore scripts;
+self-hosted Vazirmatn + Jalali/toman filters; phone-width CSS; accessibility markers;
+rules/privacy page; idempotent demo seed; scheduler registry without a fake heartbeat;
+lint cleanup; CI additions; documentation/progress logs.
 
 ---
 
 ## STEP 4: Engineering practices check
 
 ### Version control
-- **Git repo: yes.** 4 commits, 1 branch (`main`), **no remote** (`git remote -v` is empty).
-  Consequence: the CI workflow exists but has probably **never run** — GitHub Actions
-  needs a GitHub remote. **I could not verify CI actually passes on GitHub.**
+- **Git repo: yes.** **42 commits and 6 local branches at the 2026-12-02 check**, plus the
+  documentation commits from this pass, and **no remote** (`git remote -v` is empty).
+  Branches: `main`, `docs/truthful-update`,
+  `feat/demo-seed-runbook`, `feat/phase0-1-hardening`, `feat/repo-hygiene-ci-secrets`,
+  `feat/security-ops-a11y`. The feature branches are ancestors of
+  `docs/truthful-update`, so nothing is "open" on a hosting service; there is no hosting.
+- **CI status:** `.github/workflows/ci.yml` exists and now runs ruff, Django checks,
+  migration drift, migrate and pytest. It triggers only on push/PR **to `main`**, and
+  because there is **no remote it has never run**. **I could not verify CI on GitHub.
+  No PR exists and none could be opened without a remote.**
 - **Branching rule:** `BRANCHING.md` says feature branches + PRs + no direct pushes to
-  main. **Reality: 4 direct commits to `main`, no branches, no PRs.** The rule exists on
-  paper only.
-- **Commit history quality:** 4 commits over 3 days, each a sensible phase-sized chunk
-  ("Phase 0…", "Auth…", "Catalog…"). Two commits have the *identical* message
-  (`2624ec3`, `8d830a2`) — likely a redo; messages are short but acceptable for a
-  student project. No sign-off/review trail.
-- **`.gitignore`:** yes (`.venv/`, `.env`, `__pycache__/`, `*.pyc`, `db.sqlite3`,
-  `private_uploads/`). Reasonable but incomplete — it does **not** ignore `.vscode/`,
-  `.pytest_cache/`, `.ruff_cache/`, `OpenCodeTest/`, `_test_private_uploads/` (some of
-  these are untracked but present).
-- **Secrets committed: none.** I checked `git log --all --name-only` for `.env` — it was
-  never tracked. No API keys anywhere in tracked files. ✅
-  ⚠️ But `.env` on disk contains a real-looking DB password whose value matches the
-  git author email string visible in `git log` metadata — rotate it.
-- **Uncommitted work:** 12 modified files + 3 untracked docs are sitting in the working
-  tree (lint cleanups + `verification-report.md` + `architecture-*.md`). Not committed.
+  main. **Reality improved:** feature branches now exist and this work is on its own
+  branch, but there is still **no remote and no PR**, and the branch has not been merged.
+  At the start of this pass `main` was **31 commits behind** the inherited tip (33
+  behind this branch before its documentation commits) and did not contain `AUDIT.md`,
+  `PROGRESS.md` or `PRESENTATION_NOTES.md`. The rule is still not fully followed.
+- **Commit history quality:** 33 commits existed after the audit baseline at the start of
+  this pass; the documentation commits add to that. Each is a focused phase-sized change
+  (`feat(auth)`, `fix(logging)`, `test(auth)`, `ci:`, `docs:`). No sign-off/review trail
+  (no PRs), but messages are clear.
+- **`.gitignore`:** now covers `.venv/`, `.env`, `__pycache__/`, `*.pyc`, `db.sqlite3`,
+  `private_uploads/`, `.pytest_cache/`, `.ruff_cache/`, `OpenCodeTest/`,
+  `_test_private_uploads/`, `.vscode/`, `backups/`. Re-verified 2026-12-02; the earlier
+  "incomplete" finding is fixed.
+- **Secrets committed: none.** `git log --all -- .env` is empty — `.env` was never
+  tracked. `.env.example` now documents the variables. ✅ (The original audit's note
+  about rotating the local DB password is recorded as done on 2026-11-20; I did not
+  re-read `.env` values during this pass.)
+- **Uncommitted work:** the tree was clean at the start of this pass; only documentation
+  edits were made here. No application code was changed.
 
 ### How to run tests (exact commands)
 ```powershell
-.venv\Scripts\python.exe -m pytest                 # what CI runs: 23 passed
+.venv\Scripts\python.exe -m pytest                 # what CI runs: 92 passed (2026-12-02)
 .venv\Scripts\python.exe -m pytest -v              # verbose
-.venv\Scripts\python.exe manage.py test            # Django runner: 30 tests OK
-.venv\Scripts\python.exe -m ruff check .           # lint: currently 15 errors (not in CI)
+.venv\Scripts\python.exe manage.py test            # Django runner: Ran 92 tests, OK
+.venv\Scripts\python.exe -m ruff check .           # lint: All checks passed! (0 errors)
 ```
 
 ### How to run the project locally (exact commands)
@@ -424,12 +529,14 @@ None cause test failures; CI does **not** run ruff, so CI is green.
 # 1. Python 3.13 + PostgreSQL running, database "dorm_marketplace" created
 .venv\Scripts\pip install -r requirements.txt
 .venv\Scripts\python.exe manage.py migrate         # applies raw-SQL schema (verified: no pending changes)
+.venv\Scripts\python.exe manage.py seed_demo       # mock mode only; demo accounts/products
 .venv\Scripts\python.exe manage.py runserver       # http://127.0.0.1:8000
-# optional, separate terminal (currently only a heartbeat job):
+# optional, separate terminal (currently registers 0 jobs; real jobs are Phase 5):
 .venv\Scripts\python.exe manage.py run_scheduler
 ```
-Verified working end to end, including OTP login via `/dev/inbox/`.
-There is **no Makefile / docker compose / `npm`-style single command** — three manual steps.
+Verified working end to end on 2026-12-02, including OTP login via `/dev/inbox/` and the
+seed on a fresh database. There is **no Makefile / docker compose / `npm`-style single
+command** — the steps are manual.
 
 ### Environment variables and configuration
 - Read via `python-dotenv` in `config/settings.py:7-10` from `.env` in the project root.
@@ -438,26 +545,29 @@ There is **no Makefile / docker compose / `npm`-style single command** — three
   `PAYMENT_MODE`, `TRUSTED_PROXY_COUNT`, `PRIVATE_UPLOADS_ROOT`, plus optional
   `DEMO_RESERVATION_TTL_MIN`, `DEMO_SELLER_SLA_MIN`, `DEMO_AUTO_COMPLETE_MIN`
   (demo timer overrides, read in `core/settings_reader.py`).
-- Good: `PAYMENT_MODE` never touches the DB; refuses to start with the default
-  SECRET_KEY when DEBUG is off (`settings.py:16-17`).
-- **Missing:** `.env.example` (tech-stack.md says it should be committed) — a new
-  developer cannot tell which variables to set. Also `SECRET_KEY` falls back to a
-  hard-coded dev value when unset.
+- Good: `PAYMENT_MODE` never touches the DB; the app refuses to start with the default
+  SECRET_KEY or mock/demo switches when DEBUG is off (`config/settings.py`,
+  `core/startup.py`).
+- **`.env.example` now exists** and lists the variables (was missing in the original
+  audit). `SECRET_KEY` still falls back to a hard-coded dev value when unset, but that
+  value is refused outside DEBUG.
 
 ### Database setup, migrations, seed data
 - **Setup:** create a PostgreSQL database `dorm_marketplace`, set `.env`, run
   `manage.py migrate`. That's it — no separate SQL to run (the full schema is inside
   `core/migrations/0001_initial.py` as raw SQL; `core/sql/schema.sql` is the readable
   copy).
-- **Migrations:** 3 project migrations (`core.0001`, `core.0002` demo inbox,
-  `catalog.0001`). `makemigrations --check` → *No changes detected*. Models are
-  `managed = False`, so Django never generates schema changes — constraints live in the
-  raw SQL. Verified all 50+ constraints/indexes/triggers exist in the live DB.
+- **Migrations:** four migrations are applied on a fresh DB: `core.0001`, `core.0002`
+  (demo inbox), `catalog.0001` and `sessions.0001`. `makemigrations --check` → *No
+  changes detected* on 2026-12-02. Models are `managed = False`, so Django never
+  generates schema changes — constraints live in the raw SQL. Verified the key
+  constraints/triggers again with `scripts/check_db_guards.sql`.
 - **Seed data:** `system_setting` (8 rows) + `demo.dev_inbox` come from migrations.
-  **Demo seed is a stub** (`seed_demo.py` prints "not yet implemented") → categories,
-  products, demo accounts: 0 rows. `core/tests.py` depends on `commission_bps=500`
-  existing, so migrations do seed the settings.
-- **Missing:** no backup/restore script (NFR-07), no reset command, no `.env.example`.
+  **The demo seed is now implemented** (was a stub): `manage.py seed_demo` on a fresh
+  database created `users=8 categories=4 seller_profiles=3 stores=2 products=8`, and a
+  second run created nothing. It refuses to run unless `PAYMENT_MODE=mock`.
+- **Still missing:** no one-click reset command (Demo Controls is **BLOCKED BY Phase 9**).
+  Backup/restore and `.env.example` are no longer missing — both were added.
 
 ### Security basics
 | Area | Status | Where |
@@ -470,17 +580,19 @@ There is **no Makefile / docker compose / `npm`-style single command** — three
 | XSS | **Auto-escaped** templates; explicit `|escape` on product fields; test `test_xss_escaped` | `templates/*`, `catalog/tests.py:437` |
 | CSRF | **On** — middleware + `@csrf_protect` + test | `settings.py:34` |
 | File upload safety | **Strong** — 5 MB/25 MP limits, real content check via Pillow, re-encode (strips metadata), random hex filename, stored outside `static/`, served through a view with owner/admin checks for inactive items | `catalog/images.py`, `views.py:420-438` |
-| Secrets in logs | **Redaction filter** for phone numbers/card numbers; OTPs never logged (only last-4 in one message) | `core/logging_filters.py` |
-| HTTPS/HSTS | **Not configured** (local only) | — |
-| Encryption of national ID/IBAN | **Not implemented** (`cryptography` not installed) — but no such data can be entered yet | — |
-| Rate limiting | **Implemented** for OTP request/verify per phone+IP (DB-backed, survives restart) | `accounts/otp.py:44-56` |
+| Secrets in logs | **Strong** — JSON logs with request IDs; redaction filter covers phone numbers, card numbers, OTP/code values and exception text; tested in `core/tests_logging.py` (8 tests) | `core/logging_filters.py`, `core/request_context.py` |
+| HTTPS/HSTS | **Configured (was NOT STARTED)** — `SECURE_SSL_REDIRECT`, one-year HSTS (subdomains/preload) and secure session/CSRF cookies when `DEBUG` is off; tested | `config/settings.py:22-25`, `core/tests_security.py` |
+| Encryption of national ID/IBAN | **Not implemented** (`cryptography` not installed) — but no such data can be entered yet. **BLOCKED BY Phase 8** | — |
+| Rate limiting | **Implemented** for OTP request/verify per phone+IP (DB-backed, survives restart) | `accounts/otp.py` |
 
 ### Deployment
-- **Nothing exists:** no Docker, no docker-compose, no Procfile, no hosting config
-  (Render/Fly/Railway), no Nginx/Caddy, no `.env.example`. Verified all missing.
+- **Nothing exists for hosting:** no Docker, no docker-compose, no Procfile, no
+  hosting config (Render/Fly/Railway), no Nginx/Caddy. `.env.example` **now exists**;
+  the earlier "no .env.example" finding is fixed.
 - **What does exist:** GitHub Actions CI (`.github/workflows/ci.yml`) — spins up
-  postgres:18, installs requirements, migrates, runs pytest. Correctly written, but
-  with no git remote it has likely never executed; **I couldn't verify it passes.**
+  postgres:18, installs requirements, runs ruff + Django checks + migration drift,
+  migrates, runs pytest. Correctly written, but with no git remote it has **never
+  executed**; **I couldn't verify it passes on GitHub.**
 - **Recommendation (simplest realistic option for a student demo):**
   1. *Zero-cost, demo-day:* keep running on one laptop — `runserver` + `run_scheduler`
      + local PostgreSQL, exactly as verified above. This is what the PRD's "demo mode"
@@ -494,18 +606,19 @@ There is **no Makefile / docker compose / `npm`-style single command** — three
 
 ---
 
-## STEP 5: PRESENTATION_NOTES.md — WRITTEN
+## STEP 5: PRESENTATION_NOTES.md — REVISED
 
-Created **`PRESENTATION_NOTES.md`** in the project root. Contents:
-1-minute elevator pitch · tech stack table with a one-line "why" per piece ·
-architecture in plain words · answers to the likely questions (version control,
-testing, running tests, deployment, security, scalability, database design,
-done vs planned, risks, revenue) · **15 hard investor questions with short honest
-answers** based on the real state (no claims of anything that isn't built) ·
-a 30-second closing line.
+**`PRESENTATION_NOTES.md`** was created by the original audit and **revised on
+2026-12-03** to match the repository. It now covers:
+the current 1-minute pitch and status · tech stack + the Django 6.1.3-vs-5.2-LTS note ·
+architecture in plain words · answers on version control (6 branches, no remote, CI never
+run), tests (92/92), deployment, security, scaling, database design, done-vs-planned and
+risks · **15 hard investor questions with honest answers** (no first-person "I can
+explain every line" claim) · a **Business and market questions** section with
+`[YOU MUST FILL IN]` blanks · a **Live demo script** with exact commands and clicks that
+work today (and an explicit list of what cannot be shown yet) · an updated closing line.
 
-Nothing in that file is exaggerated; every "done" claim maps to an item in Step 2,
-and every gap is stated as a gap.
+Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 
 ---
 
@@ -513,68 +626,75 @@ and every gap is stated as a gap.
 
 ### Phase status table
 
-| # | Checklist phase | Status |
+| # | Checklist phase | Status (2 Dec 2026) |
 |---|---|---|
-| 0 | Setup (week 1) | **PARTIAL** — DB/CI/config/settings/env done; team roles empty, seed stub, scheduler is a heartbeat only |
-| 1 | Auth, roles, audit log (F-01, F-02) | **PARTIAL** — OTP login, rate limits, roles, CSRF, audit log + append-only triggers all real; session-revocation endpoint, role-change audit, full T-37/AC-01 tests missing; 7 auth tests not collected by pytest |
+| 0 | Setup (week 1) | **PARTIAL** — DB, config, settings reader, seed, structured logging and Jalali/toman filters work; team roles, remote/CI, real jobs and phone-width browser test remain |
+| 1 | Auth, roles, audit log (F-01, F-02) | **PARTIAL** — OTP login, rate limits, roles, CSRF, session revocation, audit log + append-only triggers and T-37/AC-01 role matrix are real; financial/role-change audit and AC-01 security-event row remain |
 | 2 | Seller application, catalog, store, products (F-03–F-05) | **DONE** — with one correctly-unticked blocked item (price-change/order snapshots) |
-| 3 | Inventory reservation + cart (F-06, F-07) | **NOT STARTED** |
+| 3 | Inventory reservation + cart (F-06, F-07) | **NOT STARTED** — tables only |
 | 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **NOT STARTED** |
-| 5 | Background jobs + double-entry ledger (F-10, F-14) | **NOT STARTED** (tables + triggers exist, zero code) |
+| 5 | Background jobs + double-entry ledger (F-10, F-14) | **NOT STARTED** — tables + triggers exist, zero job/posting code (`JOBS` empty) |
 | 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **NOT STARTED** |
 | 7 | Cancellation and refunds (F-13) | **NOT STARTED** |
-| 8 | Seller wallet and payouts (F-15) | **NOT STARTED** (schema only) |
-| 9 | Reports and demo tooling (F-16, F-17) | **NOT STARTED** — Dev Inbox is the only piece |
-| 10 | Cross-cutting security/privacy/NFR | **PARTIAL** — strong on the built surface; HTTPS, backups, rules page, accessibility not started |
-| 11 | P0 test gate (T-01…T-37) | **NOT STARTED** (fragments of T-23, T-37, AC-01/02/03 exist) |
-| 12 | Demo rehearsal / definition of done | **NOT STARTED** |
+| 8 | Seller wallet and payouts (F-15) | **NOT STARTED** — schema/view only |
+| 9 | Reports and demo tooling (F-16, F-17) | **PARTLY DONE (changed)** — demo seed data exists; reports, Demo Controls and reset still NOT STARTED |
+| 10 | Cross-cutting security/privacy/NFR | **PARTIAL** — HTTPS/HSTS, backups, rules page, logging, Jalali filters and accessibility markers added; real-browser/keyboard pass and IBAN encryption remain |
+| 11 | P0 test gate (T-01…T-37) | **PARTIAL (changed)** — T-37 fully covered, T-23/T-36 partial, AC-01 role matrix covered; all money-flow tests missing |
+| 12 | Demo rehearsal / definition of done | **NOT STARTED** — backup/restore only |
 | 13 | P1 backlog | **NOT STARTED** (correctly gated on G3) |
 
-**Gates:** G1 Login — met for *buyer* only (admin/seller accounts can't be created
-without the seed script). G2, G3, G4 — not met.
+**Gates:** **G1 Login — MET for all three roles** on a fresh database (admin, seller and
+buyer each completed the real OTP flow and reached their role pages). **G2, G3 and G4 —
+not met** because cart, payments, ledger, jobs and demo tooling do not exist.
 
 ### Top 5 problems
 
-1. **The demo's core half doesn't exist** — cart, checkout, payments, ledger, jobs,
-   fulfilment, refunds, wallet/payouts, reports: all NOT STARTED. ~11 of 14 checklist
-   sections have no code. This is schedule risk #1.
-2. **`seed_demo` is a stub** (`core/management/commands/seed_demo.py:8`) — no demo
-   accounts, no categories, no products. Without it there is no admin login, so no
-   admin page can even be shown; the PRD forbids manual DB edits for the demo.
-3. **7 auth tests silently never run in CI** — `pytest.ini:3` `python_files =
-   tests.py test_*.py` misses `tests_auth.py` / `tests_isolation.py`. CI uses pytest,
-   so OTP-rule and isolation regressions would pass unnoticed.
-4. **No git remote + no branching discipline** — 4 direct commits to `main`, the
-   CI workflow has likely never executed, 12 modified files and 3 docs are
-   **uncommitted** (work at risk), and `.env` holds a real-looking DB password
-   (value redacted here) that should be rotated.
-5. **Scheduler runs only a heartbeat** (`core/management/commands/run_scheduler.py:16`)
-   — none of the 5 required jobs exist, yet gates G2/G3 and the whole payment-recovery
-   story depend on them. Plus: `ruff check` fails with 15 errors and CI doesn't lint.
+1. **The money flow still does not exist** — cart, checkout, payments, ledger postings,
+   jobs, fulfilment, refunds, wallet/payouts and reports are Phases 3–9 and have no
+   application code. This is schedule risk #1 and the reason G2–G4 are not met.
+2. **No git remote, so CI has never run and no PR can be opened or merged** — at the start
+   of this pass `main` was 31 commits behind the inherited tip and lacked `AUDIT.md`,
+   `PROGRESS.md` and `PRESENTATION_NOTES.md`. The branching rule is only partly followed:
+   feature branches exist, but there is no hosting/PR/CI step.
+3. **The demo cannot run end to end** — only login, catalog browsing, seller approval,
+   admin session pages and the seed data are demonstrable. Steps 2–11 of the demo script
+   are **BLOCKED BY Phase 3–9**.
+4. **No background jobs and no ledger posting** — `run_scheduler.py` honours `JOBS`, but
+   `JOBS` is empty, so the scheduler starts with 0 jobs. Reservation expiry, SLA,
+   auto-complete and reconciliation — and the whole payment-recovery story — are absent.
+5. **Remaining correctness/documentation gaps** — role mismatch returns 404 while AC-01
+   asks for 403 (`accounts/permissions.py:13`); `core/sql/schema.sql` declares a
+   `mock_gateway` table that no migration creates; T-23 only covers today's endpoints;
+   phone-width, keyboard and screen-reader behaviour have not been tested in a real
+   browser.
 
 ### Recommended fix order (do NOT start now — this is the plan)
 
-1. **Safety first (hours):** commit the pending work; push to GitHub so CI actually
-   runs; rotate the `.env` password; add `.env.example`.
-2. **Trust the tests (hours):** fix `pytest.ini` `python_files` (add `tests_*.py`) so
-   all 30 tests run in CI; add `ruff check` to CI; clean the 15 lint errors.
-3. **Make the demo presentable (1–2 days):** implement `seed_demo` (admin + buyers +
-   sellers + categories + ~8 products) — unblocks admin login, G1 for all three roles,
-   and every later demo step.
-4. **Then the money flow, in PRD dependency order:** cart (F-07) → atomic reservation
-   (F-06, gate G2 with T-02 100-run test) → checkout + mock gateway + verify (F-08/F-09)
-   → ledger postings (F-14) → the 5 background jobs (F-10) → fulfilment (F-11/F-12) →
-   refunds (F-13) → wallet/payouts (F-15) → reports + Demo Controls (F-16/F-17) →
-   gate G3, then demo rehearsal (G4).
-5. **Deployment when needed:** one `docker-compose.yml` (web/scheduler/db) as sketched
-   in `tech-stack.md` §7.1 — nothing in the code blocks it.
+1. **Unblock delivery (hours):** add a git remote, push `docs/truthful-update`, open one
+   PR, let CI run for real, then merge. This is the only way to satisfy the original
+   "one PR, merge after green CI" rule. *(Blocked in this environment: no remote, no gh.)*
+2. **Close the small correctness gaps (hours):** decide whether AC-01 accepts 404 or must
+   return 403 and write the decision into the PRD; reconcile `mock_gateway` in
+   `core/sql/schema.sql` with the migrations when Phase 4 starts.
+3. **Build the stock/cart gate (Phase 3):** server-side cart + atomic reservation, then
+   T-02 (100 runs) and T-03 to pass G2.
+4. **Then the money flow in PRD dependency order:** checkout + mock gateway + verify
+   (Phase 4) → ledger postings + the 5 jobs (Phase 5) → fulfilment (Phase 6) → refunds
+   (Phase 7) → wallet/payouts (Phase 8) → reports + Demo Controls (Phase 9), then G3 and
+   the demo rehearsal (G4).
+5. **Before presenting:** real-browser phone-width check, keyboard/screen-reader pass,
+   live-mode lockout drill, backup/restore drill, and a full rehearsal of
+   `DEMO_RUNBOOK.md` on a fresh seeded database.
 
 ### What I changed (per your rules)
 
-- **No project code was modified.** The app and tests ran as-is; nothing needed fixing
-  to run them.
-- **Files created:** `AUDIT.md` (this file) and `PRESENTATION_NOTES.md`.
-- **Temporary file:** `_audit_db_check.py` (a read-only DB inspection script) was
-  created and **deleted** afterwards.
-- **Processes:** a temporary dev server on port 8765 was started for smoke testing and
-  stopped.
+- **No application code was modified.** Only `PROGRESS.md`, `Checklist.md`, `AUDIT.md`,
+  `PRESENTATION_NOTES.md` and `DEMO_RUNBOOK.md` were edited; the app and tests ran as-is.
+- **Files created by the original audit:** `AUDIT.md` and `PRESENTATION_NOTES.md`.
+- **Temporary file from the original audit:** `_audit_db_check.py` (read-only DB
+  inspection) was created and **deleted** afterwards.
+- **Processes:** a temporary dev server on port 8765 was started for the original smoke
+  test and stopped.
+- **2026-12-02/03 documentation pass:** added the current verified facts to
+  `PROGRESS.md`, re-checked every checklist phase, and revised this audit in place. No
+  secrets were printed and no code was changed.

@@ -16,15 +16,16 @@ Everything in this section was re-run on this machine on **2026-12-02** on branc
   `feat/phase0-1-hardening`, `feat/security-ops-a11y`, plus this branch
   `docs/truthful-update`. The feature branches are all ancestors of this branch,
   so nothing is "left open" — there is no hosting to open it against.
-- **`main` is 31 commits behind** and does **not** contain `AUDIT.md`,
-  `PROGRESS.md` or `PRESENTATION_NOTES.md` at all. All earlier work lives on
+- **`main` is 36 commits behind the inherited tip** (38 behind this branch at the
+  2 Dec check) and does **not** contain `AUDIT.md`, `PROGRESS.md` or
+  `PRESENTATION_NOTES.md` at all. All earlier work lives on
   `feat/security-ops-a11y`. `docs/truthful-update` was created from `main` and
   then fast-forwarded to that tip so the documents would exist (no content was
   changed by the fast-forward).
 - Audit baseline: `5e5436a 2026-11-20 docs: add audit, architecture, presentation
   and verification reports`.
-- `git log 5e5436a..HEAD` → **31 commits** at the 2 Dec check (37 after this
-  documentation pass).
+- `git log 5e5436a..HEAD` → **31 commits** at the inherited tip and **33** at the
+  2 Dec check, plus this pass's documentation commits.
 - `git diff --stat 5e5436a..HEAD` → **69 files changed** at the 2 Dec check
   (**70** after this pass committed `PRESENTATION_NOTES.md`).
 

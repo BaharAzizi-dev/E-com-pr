@@ -108,9 +108,10 @@ documentation commits from this pass (`main`, `docs/truthful-update`,
 `feat/security-ops-a11y`). The `.gitignore` keeps `.env`, uploads and caches out;
 `git log --all -- .env` is empty, so no `.env` was ever committed.
 *Honest gaps:* there is **no remote**, so no pull request has ever been opened and
-**CI has never actually run**. At the start of this pass `main` was **31 commits behind**
-the feature-branch tip and did not contain this audit. The written rule (`BRANCHING.md`)
-says feature branches + PRs; feature branches now exist, but the PR/merge step is missing.
+**CI has never actually run**. At the start of this pass `main` was **38 commits behind**
+this branch (36 behind the inherited feature-branch tip) and did not contain this audit.
+The written rule (`BRANCHING.md`) says feature branches + PRs; feature branches now exist,
+but the PR/merge step is missing.
 
 **Q: What is your testing strategy?**
 Unit tests (Persian formatting, settings), integration tests through the real HTTP views
@@ -230,7 +231,7 @@ questions below must be answered by the owner.
 10. **"What is your git history like?"** — 42 commits and 6 local branches at the 2 Dec
     check, plus the documentation commits from this pass; focused messages, no secrets
     ever committed, clean tree at the start of this pass. Weaknesses: no remote, no PRs,
-    and at that check `main` was 31 commits behind the feature-branch tip.
+    and at that check `main` was 38 commits behind this branch.
 11. **"What happens if the payment provider is down mid-transaction?"** — In design: the
     reservation is released, the order cancelled with a clear message, and a
     reconciliation job recovers lost callbacks. In code: not implemented yet.

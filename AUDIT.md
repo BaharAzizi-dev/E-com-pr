@@ -435,9 +435,9 @@ push/PR **to `main`**, but no CI run has actually happened because the repo has 
 
 Baseline: `5e5436a 2026-11-20 docs: add audit, architecture, presentation and verification reports`.
 At the tip inherited from `feat/security-ops-a11y` (`169a33b`) there were **31 commits**
-after the baseline. This documentation pass adds **six documentation commits** on top
-(`38fbbbc`, `a00481d` and four more), for **37 commits** and **70 changed files**
-(`git diff --name-only 5e5436a..HEAD`, taken from git, not from memory).
+after the baseline. This documentation pass adds its own documentation commits on top.
+`git diff --name-only 5e5436a..HEAD` now lists **70 changed files** (taken from git, not
+from memory).
 
 **Documents and repo config (10):** `.env.example`, `.github/workflows/ci.yml`,
 `.gitignore`, `AUDIT.md`, `Checklist.md`, `DEMO_RUNBOOK.md`, `PRESENTATION_NOTES.md`,
@@ -499,9 +499,9 @@ lint cleanup; CI additions; documentation/progress logs.
 - **Branching rule:** `BRANCHING.md` says feature branches + PRs + no direct pushes to
   main. **Reality improved:** feature branches now exist and this work is on its own
   branch, but there is still **no remote and no PR**, and the branch has not been merged.
-  At the start of this pass `main` was **31 commits behind** the inherited tip (33
-  behind this branch before its documentation commits) and did not contain `AUDIT.md`,
-  `PROGRESS.md` or `PRESENTATION_NOTES.md`. The rule is still not fully followed.
+  At the start of this pass `main` was **38 commits behind** this branch (36 behind
+  the inherited tip at `169a33b`) and did not contain `AUDIT.md`, `PROGRESS.md` or
+  `PRESENTATION_NOTES.md`. The rule is still not fully followed.
 - **Commit history quality:** 33 commits existed after the audit baseline at the start of
   this pass; the documentation commits add to that. Each is a focused phase-sized change
   (`feat(auth)`, `fix(logging)`, `test(auth)`, `ci:`, `docs:`). No sign-off/review trail
@@ -654,9 +654,9 @@ not met** because cart, payments, ledger, jobs and demo tooling do not exist.
    jobs, fulfilment, refunds, wallet/payouts and reports are Phases 3–9 and have no
    application code. This is schedule risk #1 and the reason G2–G4 are not met.
 2. **No git remote, so CI has never run and no PR can be opened or merged** — at the start
-   of this pass `main` was 31 commits behind the inherited tip and lacked `AUDIT.md`,
-   `PROGRESS.md` and `PRESENTATION_NOTES.md`. The branching rule is only partly followed:
-   feature branches exist, but there is no hosting/PR/CI step.
+   of this pass `main` was 38 commits behind this branch (36 behind the inherited tip) and
+   lacked `AUDIT.md`, `PROGRESS.md` and `PRESENTATION_NOTES.md`. The branching rule is only
+   partly followed: feature branches exist, but there is no hosting/PR/CI step.
 3. **The demo cannot run end to end** — only login, catalog browsing, seller approval,
    admin session pages and the seed data are demonstrable. Steps 2–11 of the demo script
    are **BLOCKED BY Phase 3–9**.

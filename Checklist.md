@@ -95,23 +95,22 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Inventory reservation and cart (F-06, F-07)
 
-> **Status 2026-12-02: NOT STARTED — this is Phase 3 itself and no code exists for it.**
-> The `cart`, `cart_item` and `stock_reservation` tables exist (created by
-> `core/migrations/0001_initial.py`) but have **no models, views, services or URLs**, and
-> nothing in `catalog/` reserves stock. Every item below stays unticked; items elsewhere in
-> this checklist that need a cart say **BLOCKED BY Phase 3**.
+> **Status 2026-12-03: IN PROGRESS — Phase 3 work started on `feat/phase3-inventory-cart`.**
+> `inventory/` now has an unmanaged `StockReservation` model and the reservation service.
+> Checkout/orders (Phase 4/6) still do not exist, so the service receives pre-created
+> `order_item` ids; Phase 3 tests create those rows directly. The cart is not built yet.
 
 **Reservation**
 
-- [ ] Single atomic statement: `UPDATE product SET stock_reserved = stock_reserved + :q WHERE id = :id AND stock_on_hand - stock_reserved >= :q`; zero rows means failure
-- [ ] No read-then-write stock check anywhere in application code
-- [ ] All order lines reserved in one transaction, in fixed product-ID order; one failure rolls back everything
-- [ ] `StockReservation` rows with status `active`, `committed`, `released`, `expired` and `expires_at`
-- [ ] Commit on payment `paid`: on hand and reserved both decrease
-- [ ] Release is idempotent and happens exactly once (BR-05)
-- [ ] Automatic stock return on rejection or cancellation before `ready_for_handover`
-- [ ] Out-of-stock products cannot be added or ordered
-- [ ] **Gate G2:** T-02 passes 100 of 100 runs; T-03 (expiry) passes
+- [x] Single atomic statement: `UPDATE product SET stock_reserved = stock_reserved + :q WHERE id = :id AND stock_on_hand - stock_reserved >= :q`; zero rows means failure — evidence 2026-12-03: `inventory/services.py::reserve_order_lines`; `inventory/tests.py::test_reserve_more_than_available_fails_and_changes_nothing` and `test_reserve_lines_uses_condition_and_writes_movement`.
+- [x] No read-then-write stock check anywhere in application code — evidence 2026-12-03: the only stock check in `reserve_order_lines` is the conditional `UPDATE … WHERE stock_on_hand - stock_reserved >= %s`; it reads `cur.rowcount`.
+- [x] All order lines reserved in one transaction, in fixed product-ID order; one failure rolls back everything — evidence 2026-12-03: one `transaction.atomic()`; `_normalise_lines` sorts by `(product_id, order_item_id)`; `test_reserve_all_lines_is_all_or_nothing` and `test_lines_are_processed_in_fixed_product_id_order` pass.
+- [ ] `StockReservation` rows with status `active`, `committed`, `released`, `expired` and `expires_at` — **PARTIAL 2026-12-03:** `active`, `committed`, `released` are written and tested; `expired` is written by the expiry service but its test lands in the next step.
+- [ ] Commit on payment `paid`: on hand and reserved both decrease — **SERVICE READY, NOT WIRED:** `inventory/services.py::commit_reservation` is tested directly (`test_commit_decreases_on_hand_and_reserved_once`), but no payment code can call it until Phase 4.
+- [x] Release is idempotent and happens exactly once (BR-05) — evidence 2026-12-03: `inventory/services.py::release_reservation`; `test_release_is_idempotent_and_happens_once` proves the second call changes nothing and writes no second movement.
+- [ ] Automatic stock return on rejection or cancellation before `ready_for_handover` — **BLOCKED BY Phase 6/7:** those order transitions do not exist. The expiry-specific return is built separately.
+- [ ] Out-of-stock products cannot be added or ordered — **BLOCKED BY cart step:** not built yet.
+- [ ] **Gate G2:** T-02 passes 100 of 100 runs; T-03 (expiry) passes — **NOT YET.**
 
 **Cart**
 

@@ -111,6 +111,27 @@ Tests per file (pytest collection): `accounts/test_login_e2e.py` 1,
 
 ---
 
+# Phase 3 — inventory reservation and cart (started 2026-12-03)
+
+Branch: `feat/phase3-inventory-cart`, created from `docs/truthful-update` (that branch has
+not been merged, so it is the current tip). No Phase 4 checkout or payment code was written.
+
+| Step | What was built | Evidence | `pytest` |
+|---|---|---|---|
+| 1 | Inventory reservation service: atomic conditional `UPDATE`, all lines in one transaction in fixed product-ID order, release-once, commit, stock movements | `inventory/services.py`; `inventory/tests.py` 7 tests (`test_reserve_lines_uses_condition_and_writes_movement`, `test_reserve_more_than_available_fails_and_changes_nothing`, `test_reserve_all_lines_is_all_or_nothing`, `test_lines_are_processed_in_fixed_product_id_order`, `test_duplicate_order_item_is_rejected`, `test_release_is_idempotent_and_happens_once`, `test_commit_decreases_on_hand_and_reserved_once`) | **99 passed** |
+
+Step 1 full checks (2026-12-03): `pytest` 99 passed; `manage.py test` Ran 99 tests, OK;
+`ruff check .` All checks passed; `manage.py check` no issues; `makemigrations --check
+--dry-run` No changes detected. The new `inventory.0001` migration is state-only
+(`managed = False`), because the table already exists from `core.0001`.
+
+One false alarm: I first ran `pytest` and `manage.py test` **in parallel**, and
+`manage.py test` failed to create `test_dorm_marketplace` because both runners share that
+database. Rerunning them one after the other passed. This matches the earlier note in this
+file; it was a test-runner collision, not a code failure.
+
+---
+
 Date: 2026-11-20
 Branch: `feat/repo-hygiene-ci-secrets` (no branch name was supplied in the prompt, so this name was chosen per `BRANCHING.md`)
 Base: `main` at `a8c0993`

@@ -167,13 +167,21 @@ Every ticked item in this section checks out (`catalog/tests.py`, 20 tests, all 
 - Add-to-cart button is hard-coded `disabled` with text "سبد خرید در بخش بعدی" (`templates/catalog/product_detail.html:14-15`) — intentional placeholder, covered by `test_product_detail_cart_disabled`.
 - `catalog/admin.py`, `core/admin.py`, `accounts/admin.py` are empty ("Register your models here") — Django admin is unused; custom admin pages under `/manage/*` exist only for seller applications and categories.
 
-### Inventory reservation and cart (F-06, F-07) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
+### Inventory reservation and cart (F-06, F-07) — **PARTIAL, IN PROGRESS** (started 2026-12-03)
 
-No `cart` module, no reservation code anywhere. Tables `cart`, `cart_item`,
-`stock_reservation` exist in the DB (created by migration) but have **zero rows and no
-model classes, no views, no URLs**. Nothing in `catalog/` reserves stock; the only stock
-writes are the seller's own edits. No atomic `UPDATE … WHERE on_hand - reserved >= q`
-statement exists in application code yet. **BLOCKED BY Phase 3.**
+Phase 3 started on `feat/phase3-inventory-cart`. **Reservation service (step 1) is built
+and tested:** `inventory/services.py` reserves every line with one atomic conditional
+`UPDATE product … WHERE stock_on_hand - stock_reserved >= :q` and rolls the whole
+transaction back if any line affects zero rows. Lines are sorted by `(product_id,
+order_item_id)` to avoid deadlocks. `release_reservation` is idempotent and writes exactly
+one movement; `commit_reservation` is implemented but has **no payment caller yet** (that
+is Phase 4). `inventory/tests.py` has 7 passing tests for these behaviours.
+
+Still missing: the cart (`cart`, `cart_item` still have no models/views/services/URLs),
+the expiry job wiring (service function exists; test is the next step), T-02/T-03, and
+the paid-order commit path. The checkout/order tables remain the only source of
+`order_item` rows; Phase 3 tests create those fixtures directly because checkout is
+Phase 4. **Not BLOCKED — in progress.**
 
 ### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 

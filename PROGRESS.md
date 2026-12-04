@@ -81,7 +81,10 @@ Tests per file (pytest collection): `accounts/test_login_e2e.py` 1,
   matrix, session-expiry/logout/blocked-user/IP-limit tests; end-to-end OTP
   login test.
 - **Seller application, catalog, store, products — unchanged, re-verified 2026-12-02.**
-- **Inventory and cart — unchanged (NOT STARTED), re-verified 2026-12-02.**
+- **Inventory and cart — CHANGED (Phase 3 done 2026-12-03):** atomic
+  reservation/release/commit services, expiry with unpaid-order cancellation,
+  T-02 100/100 and AC-03 20/20 on PostgreSQL, and the server-side single-store
+  cart with breakdown. Checkout and the paid-order commit caller remain Phase 4.
 - **Checkout / gateway / payment verify — unchanged (NOT STARTED), re-verified 2026-12-02.**
 - **Background jobs and ledger — unchanged status (NOT STARTED); only the
   scheduler registry was refactored and `JOBS` is empty.**
@@ -106,8 +109,9 @@ Tests per file (pytest collection): `accounts/test_login_e2e.py` 1,
 **Gates**
 
 - **G1 Login — now MET for all three roles** (was "buyer only" in the audit).
-- **G2 Stock, G3 Payment, G4 Demo — still not met** (no cart, payment or ledger
-  code exists).
+- **G2 Stock — MET 2026-12-03** (T-02 100/100 and T-03 expiry pass on
+  PostgreSQL; AC-03 exact scenario also passes 20/20). **G3 Payment and G4 Demo
+  — still not met** (no checkout, payment or ledger code exists).
 
 ---
 
@@ -122,6 +126,7 @@ not been merged, so it is the current tip). No Phase 4 checkout or payment code 
 | 2 | Expiry service function: expire past-TTL active reservations, free stock once, cancel the still-unpaid order, write `StockMovement`; scheduler wiring deliberately left to Phase 5 | `inventory/services.py::expire_reservations`; `inventory/tests_expiry.py` 4 tests (`test_t03_expiry_frees_stock_cancels_order_and_writes_movement`, `test_expiry_is_idempotent_and_cannot_release_twice`, `test_expiry_leaves_reservations_inside_ttl_alone`, `test_expiry_does_not_cancel_an_order_with_payment_in_flight`) | **103 passed** |
 | 3 | T-02 concurrency test: 100 scripted runs, two buyers race for one "Last Item Demo" unit on PostgreSQL | `inventory/tests_concurrency.py`; actual output **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** Test asserts PostgreSQL and checks one winner, `reserved <= on_hand`, one active reservation and one movement per run | **104 passed** |
 | 4 | Server-side single-store cart: add/remove, explicit cross-store replacement warning, current price/stock recheck, no stock hold, subtotal/service-fee/total breakdown, cart page and product-detail add form | `cart/` app (`models.py`, `services.py`, `views.py`, `urls.py`), `templates/cart/cart.html`, product detail form; `cart/tests.py` 13 tests | **116 passed** |
+| 5 | AC-03 exact race (`on_hand=3`, two buyers each want 2) plus the AC-04/T-03 evidence pass, and a test-isolation fix for committed rows in unmanaged tables | `inventory/tests_concurrency.py::test_ac03_two_buyers_each_want_two_of_three_units`; actual output **`AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.`** `tearDown` deletes committed domain rows in FK order because Django's flush ignores unmanaged tables | **117 passed** |
 
 Step 1 full checks (2026-12-03): `pytest` 99 passed; `manage.py test` Ran 99 tests, OK;
 `ruff check .` All checks passed; `manage.py check` no issues; `makemigrations --check
@@ -148,6 +153,27 @@ new `cart.0001` migration is state-only (`managed = False`) for the existing `ca
 `test_product_detail_cart_disabled` asserted the temporary disabled placeholder that
 Phase 3/F-07 is meant to replace; it is now `test_product_detail_cart_enabled`, with the
 reason written in the test comment. No assertion was weakened elsewhere.
+
+Step 5 full checks (2026-12-03): `pytest` **117 passed**; `manage.py test` **Ran
+117 tests, OK** and printed both `T-02 result: 100/100 runs had exactly one
+winner (PostgreSQL).` and `AC-03 result: 20/20 runs had exactly one order for 2
+of 3 units.`; `ruff check .` All checks passed; `manage.py check` no issues;
+`makemigrations --check --dry-run` No changes detected.
+
+Step 5 found and fixed a real test-isolation bug, not a product bug. This
+project uses `managed = False` models over pre-created tables, so Django's
+`TransactionTestCase` flush truncates only the contrib tables and leaves the
+project's committed rows behind. `test_ac03` therefore left `Race Cat` in
+`category` and the next test failed on the unique name. `tearDown` now deletes
+the committed domain rows in foreign-key order; `TRUNCATE ... CASCADE` is not an
+option because `audit_log` and the ledger tables are append-only. No test was
+weakened, skipped or deleted, and no product constraint was loosened.
+
+AC-04 is split by phase exactly as the PRD requires: the cart-side cross-store
+warning/replacement is proven in `cart/tests.py`, while minimum-order rejection,
+the idempotency key, displayed = stored = adapter amount, and the price-change
+warning need checkout and remain Phase 4. T-03 expiry is already proven by 4
+tests; its scheduler wiring remains Phase 5.
 
 One false alarm: I first ran `pytest` and `manage.py test` **in parallel**, and
 `manage.py test` failed to create `test_dorm_marketplace` because both runners share that

@@ -15,7 +15,7 @@ Tick an item only when it works end to end and its evidence exists: a database r
 | G3 Payment | Week 6 | T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass and every ledger transaction sums to zero |
 | G4 Demo | Week 10 | Demo script runs end to end with no manual database edits |
 
-**Gate status on 2026-12-03:** **G1 and G2 are met.** G1 was verified for all three roles through the real OTP flow. G2 is met because T-02 passed **100/100** runs on PostgreSQL and T-03 (expiry) passed (`inventory/tests_concurrency.py`, `inventory/tests_expiry.py`). **G3 and G4 are not met** — payment, ledger, order and demo-tooling features do not exist yet. The Phase 3 cart is still being built.
+**Gate status on 2026-12-03:** **G1 and G2 are met.** G1 was verified for all three roles through the real OTP flow. G2 is met because T-02 passed **100/100** runs on PostgreSQL, T-03 (expiry) passed (`inventory/tests_expiry.py`), and AC-03's exact 3-unit/two-buyer race passed **20/20** (`inventory/tests_concurrency.py`). Phase 3's inventory and cart work is complete on `feat/phase3-inventory-cart`. **G3 and G4 are not met** - checkout, payment, ledger, order and demo-tooling features do not exist yet; those are Phase 4+.
 
 No P1 work starts until G3 is passed and the week-9 items are done.
 
@@ -54,7 +54,7 @@ No P1 work starts until G3 is passed and the week-9 items are done.
 - [x] Role model: buyer, seller, admin; every endpoint checks role on the server
 - [ ] Ownership checks on orders, products, wallet, ledger and payouts (no IDOR, SEC-01) — products/seller pages are covered by T-23; orders/wallet/ledger/payouts are **BLOCKED BY Phase 3-8**
 - [ ] Data-access layer enforces `seller_id = current user` for every seller query (SEC-12) — covered for existing catalog queries; later modules **BLOCKED BY Phase 3-8**
-- [ ] Seller cannot buy from their own store (BR-10) — **BLOCKED BY Phase 3** end to end: no cart/checkout exists. The `check_not_own_store` helper exists and is unit-tested only.
+- [ ] Seller cannot buy from their own store (BR-10) - **PARTIAL 2026-12-03:** the `check_not_own_store` helper exists and is unit-tested, but the cart does not block a seller adding their own product and checkout (Phase 4) does not exist. End-to-end enforcement is **BLOCKED BY Phase 4**.
 - [x] Audit Log table, append-only, with actor, action, target, before/after, reason, IP, time
 - [ ] Audit Log written for: role changes, seller approval, settings changes, payout actions, admin cancellations, security events — **PARTIAL**: seller approval, session revocation, OTP lockout and blocked login are written. Audit for **settings, payouts, refunds and forged callbacks is BLOCKED BY Phase 4-8** (those features do not exist); no fake rows are written.
 - [ ] Every financial or admin action requires a reason — explicit `requires_reason=True` contract now exists in `core/audit.py` for the implemented admin/security actions; later financial actions are **BLOCKED BY Phase 4-8**
@@ -81,7 +81,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [x] Category page lists stores with at least one active in-stock product (evidence: `test_category_store_filtering`)
 - [x] Inactive or empty categories hidden (evidence: `test_hidden_empty_categories`)
 - [x] Search by product and store name; active items only; "no results" message (evidence: `test_search_rules` incl. normalized Arabic/Persian+digits, wildcards literal, active/in-stock only, `نتیجه‌ای یافت نشد`)
-- [x] Product detail: up to 3 images, price, stock label (in stock, limited under 5, out of stock), quantity (evidence: `test_stock_labels`, `test_max_3_images`); add-to-cart control rendered disabled with "سبد خرید در بخش بعدی" (evidence: `test_product_detail_cart_disabled`) — **cart action intentionally left for F-06/F-07**
+- [x] Product detail: up to 3 images, price, stock label (in stock, limited under 5, out of stock), quantity (evidence: `test_stock_labels`, `test_max_3_images`); real add-to-cart form posts to `/cart/add/` (evidence: `test_product_detail_cart_enabled`, re-verified 2026-12-03). The temporary disabled placeholder and its `test_product_detail_cart_disabled` test were replaced by F-07; the test comment explains the change.
 
 **Store and products**
 
@@ -95,10 +95,12 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Inventory reservation and cart (F-06, F-07)
 
-> **Status 2026-12-03: IN PROGRESS — Phase 3 work started on `feat/phase3-inventory-cart`.**
-> `inventory/` now has an unmanaged `StockReservation` model and the reservation service.
-> Checkout/orders (Phase 4/6) still do not exist, so the service receives pre-created
-> `order_item` ids; Phase 3 tests create those rows directly. The cart is not built yet.
+> **Status 2026-12-03: COMPLETE on `feat/phase3-inventory-cart` through the end of step 5.**
+> `inventory/` has an unmanaged `StockReservation` model plus the reservation, release,
+> commit and expiry services. `cart/` now has the server-side single-store cart. Checkout
+> and payments are still Phase 4, so reservation receives pre-created `order_item` ids and
+> the Phase 3 tests create those rows directly. Checkout-side AC-04 items and the
+> paid-order commit caller remain Phase 4; scheduler wiring remains Phase 5.
 
 **Reservation**
 
@@ -111,6 +113,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [ ] Automatic stock return on rejection or cancellation before `ready_for_handover` — **BLOCKED BY Phase 6/7:** those order transitions do not exist. The expiry-specific return is built separately.
 - [ ] Out-of-stock products cannot be added or ordered — **HALF PROVEN 2026-12-03:** `cart/tests.py::CartServiceTests::test_out_of_stock_and_inactive_products_cannot_be_added` proves out-of-stock/inactive products cannot be **added**; the "or ordered" half is Phase 4 checkout and is not built.
 - [x] **Gate G2:** T-02 passes 100 of 100 runs; T-03 (expiry) passes — evidence 2026-12-03: `inventory/tests_concurrency.py::T02ConcurrentLastUnitTests::test_t02_100_runs_exactly_one_buyer_wins_the_last_item` printed **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** The test asserts `connection.vendor == 'postgresql'`, so it cannot silently pass on SQLite. `inventory/tests_expiry.py` has 4 passing T-03 tests.
+- [x] AC-03 exact concurrency scenario: `on_hand = 3`, two buyers each buy 2, exactly one order, `reserved <= on_hand` always — evidence 2026-12-03: `inventory/tests_concurrency.py::T02ConcurrentLastUnitTests::test_ac03_two_buyers_each_want_two_of_three_units` ran 20 scripted two-thread races and printed **`AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.`** Each run asserts one `reserved` + one `sold_out`, `stock_on_hand == 3`, `stock_reserved == 2`, `reserved <= on_hand`, and one active reservation of quantity 2. The class also deletes its committed rows in `tearDown` because Django's `flush` ignores this project's unmanaged tables (root cause of a test-isolation failure found in step 5).
 
 **Cart**
 

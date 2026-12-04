@@ -167,9 +167,9 @@ Every ticked item in this section checks out (`catalog/tests.py`, 20 tests, all 
 - Add-to-cart button is hard-coded `disabled` with text "سبد خرید در بخش بعدی" (`templates/catalog/product_detail.html:14-15`) — intentional placeholder, covered by `test_product_detail_cart_disabled`.
 - `catalog/admin.py`, `core/admin.py`, `accounts/admin.py` are empty ("Register your models here") — Django admin is unused; custom admin pages under `/manage/*` exist only for seller applications and categories.
 
-### Inventory reservation and cart (F-06, F-07) — **PARTIAL, IN PROGRESS** (started 2026-12-03)
+### Inventory reservation and cart (F-06, F-07) — **PHASE 3 DONE; checkout-side items remain Phase 4**
 
-Phase 3 started on `feat/phase3-inventory-cart`. **Reservation service (step 1) is built
+Phase 3 was built on `feat/phase3-inventory-cart`. **Reservation service (step 1) is built
 and tested:** `inventory/services.py` reserves every line with one atomic conditional
 `UPDATE product … WHERE stock_on_hand - stock_reserved >= :q` and rolls the whole
 transaction back if any line affects zero rows. Lines are sorted by `(product_id,
@@ -199,6 +199,22 @@ Persian cart page. It is server-side and single-store; a second store raises
 reserves stock (BR-02), recomputes current prices/availability on every display, and shows
 subtotal / optional buyer fee / total with integer-rial rounding. `cart/tests.py` has 13
 passing tests. The product-detail add-to-cart placeholder is now a real form.
+
+**AC-03's exact concurrency case is now proven (step 5):** with `on_hand = 3` and two
+buyers each checking out 2 units, `inventory/tests_concurrency.py::test_ac03_two_buyers_each_want_two_of_three_units`
+ran 20 scripted two-thread races and printed **`AC-03 result: 20/20 runs had exactly one
+order for 2 of 3 units.`** Every run asserts one reservation and one `sold_out`, `on_hand`
+stays 3, `reserved` is 2, `reserved <= on_hand`, and exactly one active reservation exists.
+While adding this test I found a real test-isolation bug: Django's `TransactionTestCase`
+flush ignores this project's unmanaged project tables, so the previous test's committed
+`Category` collided with the next test. `tearDown` now deletes the committed domain rows in
+foreign-key order (it cannot `TRUNCATE ... CASCADE` because `audit_log` and the ledger
+tables are append-only). Both concurrency tests now pass in the same run.
+
+Final Phase 3 checks (2026-12-03): `pytest` **117 passed**; `manage.py test` **Ran 117
+tests, OK** and printed both `T-02 result: 100/100 …` and `AC-03 result: 20/20 …`;
+`ruff check .` All checks passed; `manage.py check` no issues; `makemigrations --check
+--dry-run` No changes detected.
 
 Still missing: the price-change **warning** before checkout (needs the Phase 4 order
 snapshot), the paid-order commit caller, and the checkout half of AC-04 (minimum order,
@@ -663,7 +679,7 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 | 0 | Setup (week 1) | **PARTIAL** — DB, config, settings reader, seed, structured logging and Jalali/toman filters work; team roles, remote/CI, real jobs and phone-width browser test remain |
 | 1 | Auth, roles, audit log (F-01, F-02) | **PARTIAL** — OTP login, rate limits, roles, CSRF, session revocation, audit log + append-only triggers and T-37/AC-01 role matrix are real; financial/role-change audit and AC-01 security-event row remain |
 | 2 | Seller application, catalog, store, products (F-03–F-05) | **DONE** — with one correctly-unticked blocked item (price-change/order snapshots) |
-| 3 | Inventory reservation + cart (F-06, F-07) | **PARTIAL, IN PROGRESS (2026-12-03)** — reservation, expiry, T-02 (100/100) and the single-store cart are built and tested; checkout-side AC-04 items and paid-order commit remain Phase 4 |
+| 3 | Inventory reservation + cart (F-06, F-07) | **DONE (2026-12-03)** — reservation/release/commit services, expiry, T-02 (100/100), AC-03 (20/20) and the single-store cart are built and tested; checkout-side AC-04 items and the paid-order commit caller are correctly deferred to Phase 4, scheduler wiring to Phase 5 |
 | 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **NOT STARTED** |
 | 5 | Background jobs + double-entry ledger (F-10, F-14) | **NOT STARTED** — tables + triggers exist, zero job/posting code (`JOBS` empty) |
 | 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **NOT STARTED** |

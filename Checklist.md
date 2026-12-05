@@ -127,7 +127,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Checkout, gateway adapter, mock gateway and payment verify (F-08, F-09)
 
-> **Status 2026-12-05: IN PROGRESS — step 1 of 7 done on `feat/phase4-checkout-payment`.**
+> **Status 2026-12-05: IN PROGRESS — step 2 of 7 done on `feat/phase4-checkout-payment`.**
 > Step 1 added the `orders` app: unmanaged `Order`, `OrderItem` and `Payment`
 > models over the existing `shop_order`, `order_item` and `payment` tables plus
 > `orders/services.py::transition_order`, which allows only
@@ -135,10 +135,14 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 > (every other transition raises `OrderTransitionError`; the full state machine
 > is Phase 6). The raw-SQL order fixtures in the Phase 3 tests now go through
 > these models — the tests themselves and their assertions are unchanged.
-> Steps 2-7 (money math, gateway interface, mock gateway, checkout, callback
-> and verify, the named tests) are not built yet, so every item below stays
-> unticked. `mock_gateway.mock_transaction` is still not created by any
-> migration until step 4.
+> Step 2 added `core/money.py`, the single implementation of the PRD 3.2 math
+> (integer rials, bps, round half up `(x*y+5000)//10000`, `S = P - C`,
+> invariant `A = S + C + B`, snapshot `P b B A r C S`); `cart/services.py` now
+> delegates to it, so the cart and checkout cannot disagree.
+> Steps 3-7 (gateway interface, mock gateway, checkout, callback and verify,
+> the named tests) are not built yet, so every item below stays unticked.
+> `mock_gateway.mock_transaction` is still not created by any migration until
+> step 4.
 
 **Checkout**
 

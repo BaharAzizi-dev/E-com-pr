@@ -10,6 +10,7 @@ from django.utils import timezone
 
 from cart.models import Cart, CartItem
 from core.models import Product
+from core.money import amount_a, buyer_fee_b
 from core.settings_reader import get_system_setting
 
 
@@ -104,9 +105,10 @@ def remove_from_cart(user_id, product_id):
 
 
 def _money_breakdown(subtotal_p):
+    """Buyer-facing breakdown ``P, B, A`` through the shared PRD 3.2 math."""
     bps = int(get_system_setting('buyer_fee_bps', 0) or 0)
-    buyer_fee_b = (subtotal_p * bps + 5000) // 10000
-    return bps, buyer_fee_b, subtotal_p + buyer_fee_b
+    fee_b = buyer_fee_b(subtotal_p, bps)
+    return bps, fee_b, amount_a(subtotal_p, fee_b)
 
 
 def cart_summary(user_id):

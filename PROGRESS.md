@@ -194,6 +194,7 @@ detected. No Phase 4 code existed yet at that point.
 | Step | What was built | Evidence | `pytest` |
 |---|---|---|---|
 | 1 | `orders` app: unmanaged `Order` / `OrderItem` / `Payment` models over the existing `shop_order` / `order_item` / `payment` tables; `orders/services.py::transition_order` allowing only `pending_payment -> awaiting_seller` and `pending_payment -> cancelled` (everything else raises `OrderTransitionError`; full state machine = Phase 6); raw-SQL order fixtures in the Phase 3 tests replaced by the new models without touching any assertion | `orders/models.py`, `orders/services.py`, `orders/tests.py` (7 tests), `orders/migrations/0001_initial.py` (state-only, `managed = False`); `inventory/tests.py` + `inventory/tests_concurrency.py` now import `Order`/`OrderItem` | **124 passed** |
+| 2 | Shared money math: `core/money.py` with `round_half_up_bps` = `(x*y+5000)//10000`, `buyer_fee_b`, `commission_c` (clamped `C <= P`, `C_min` floor), `seller_net_s` = `P - C`, `amount_a` = `P + B`, `invariant_holds` (`A = S + C + B`) and `breakdown()` returning the full snapshot `P b B A r C S`; `cart/services.py::_money_breakdown` now delegates to it (single implementation) | `core/money.py`, `core/tests_money.py` (11 tests: round-half-up half cases, PRD worked example `P=1,200,000` ⇒ `C=60,000`/`B=12,000`/`A=1,212,000`/`S=1,140,000`, invariant sweep over 6 prices × 6 rates × 6 rates, `C <= P` clamp, `C_min` floor, cart delegation) | **135 passed** |
 
 Step 1 full checks (2026-12-05): `pytest` **124 passed** (117 + 7 new, T-02 still
 **100/100**, AC-03 still **20/20**); `manage.py test` **Ran 124 tests, OK** (exit 0) with
@@ -202,6 +203,15 @@ the same T-02/AC-03 prints; `ruff check .` All checks passed (after adding the
 migrations); `manage.py check` no issues; `makemigrations --check --dry-run` No changes
 detected. No test was deleted, skipped, xfailed or weakened. One ruff fix loop (migration
 annotations); zero test-fix loops.
+
+Step 2 full checks (2026-12-05): `pytest` **135 passed** (11 new money tests,
+229 subtests); `manage.py test` **Ran 135 tests, OK** with T-02 **100/100** and
+AC-03 **20/20**; `ruff check .` All checks passed; `manage.py check` no issues;
+`makemigrations --check --dry-run` No changes detected. Two fix loops: (a) my own
+test asserted the invariant with the fee *rate* instead of the fee *B* — fixed the
+test, not the math; (b) import order for ruff `I001`. `core/money.py` is now the
+only place `(x*y + 5000) // 10000` exists; `cart/services.py` delegates to it, so
+the cart display and the order snapshot use identical arithmetic.
 
 Money math (step 2), the `PaymentGateway` interface (step 3), the mock gateway and its
 `mock_gateway.mock_transaction` migration (step 4), the checkout page/service (step 5),

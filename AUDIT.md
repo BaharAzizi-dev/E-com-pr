@@ -222,13 +222,24 @@ idempotency key, displayed = stored = adapter amount). The checkout/order tables
 the only source of `order_item` rows; Phase 3 tests create those fixtures directly
 because checkout is Phase 4. **Cart done; checkout remains Phase 4.**
 
-### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
+### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **IN PROGRESS** (step 1 of 7 done, 2026-12-05)
 
-No `payments` app, no `PaymentGateway` interface, no adapter, no mock gateway, no
-`mock_transaction` table (confirmed again: declared in `core/sql/schema.sql`, **not** in any
-migration and **not** in the live DB), no checkout URL, no payment result page.
-`PAYMENT_MODE` is read from env but currently only gates the Dev Inbox. `httpx` (the
-planned HTTP client) is **not installed**. **BLOCKED BY Phase 4.**
+Step 1 (2026-12-05, branch `feat/phase4-checkout-payment`): the `orders` app now exists with
+unmanaged `Order`, `OrderItem` and `Payment` models over the pre-created `shop_order`,
+`order_item` and `payment` tables, plus `orders/services.py::transition_order` which allows
+**only** `pending_payment -> awaiting_seller` and `pending_payment -> cancelled`; every other
+transition raises `OrderTransitionError` (the full PRD 5.2 machine is Phase 6). Accepted
+transitions write one `order_status_history` row. The raw-SQL `make_order` /
+`make_order_item` fixtures in the Phase 3 tests (`inventory/tests.py`,
+`inventory/tests_concurrency.py`) now go through these models; the tests and their
+assertions are unchanged and still pass (T-02 100/100, AC-03 20/20).
+
+Still **not** built as of step 1: money helpers (step 2), the `PaymentGateway` interface and
+adapter (step 3), the mock gateway, its `mock_gateway.mock_transaction` table/migration and
+pay page (step 4), the checkout page/service (step 5), callback + verify (step 6) and the
+named tests T-04/T-05/T-06/T-34/T-36 (step 7). `PAYMENT_MODE` still only gates the Dev
+Inbox; `httpx` is **not installed** (and is not planned to be needed — the mock gateway runs
+in-process). **BLOCKED BY Phase 4 (remaining steps 2-7).**
 
 ### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED** (unchanged status, scheduler entry point changed; re-verified 2026-12-02)
 
@@ -680,7 +691,7 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 | 1 | Auth, roles, audit log (F-01, F-02) | **PARTIAL** — OTP login, rate limits, roles, CSRF, session revocation, audit log + append-only triggers and T-37/AC-01 role matrix are real; financial/role-change audit and AC-01 security-event row remain |
 | 2 | Seller application, catalog, store, products (F-03–F-05) | **DONE** — with one correctly-unticked blocked item (price-change/order snapshots) |
 | 3 | Inventory reservation + cart (F-06, F-07) | **DONE (2026-12-03)** — reservation/release/commit services, expiry, T-02 (100/100), AC-03 (20/20) and the single-store cart are built and tested; checkout-side AC-04 items and the paid-order commit caller are correctly deferred to Phase 4, scheduler wiring to Phase 5 |
-| 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **NOT STARTED** |
+| 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **IN PROGRESS (2026-12-05, step 1/7)** — `orders` app with `Order`/`OrderItem`/`Payment` unmanaged models and the two-transition `transition_order` allowlist are built and tested; money math, gateway interface, mock gateway, checkout, callback/verify and T-04/T-05/T-06/T-34/T-36 remain |
 | 5 | Background jobs + double-entry ledger (F-10, F-14) | **NOT STARTED** — tables + triggers exist, zero job/posting code (`JOBS` empty) |
 | 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **NOT STARTED** |
 | 7 | Cancellation and refunds (F-13) | **NOT STARTED** |

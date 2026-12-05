@@ -98,9 +98,11 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 > **Status 2026-12-03: COMPLETE on `feat/phase3-inventory-cart` through the end of step 5.**
 > `inventory/` has an unmanaged `StockReservation` model plus the reservation, release,
 > commit and expiry services. `cart/` now has the server-side single-store cart. Checkout
-> and payments are still Phase 4, so reservation receives pre-created `order_item` ids and
-> the Phase 3 tests create those rows directly. Checkout-side AC-04 items and the
-> paid-order commit caller remain Phase 4; scheduler wiring remains Phase 5.
+> and payments are Phase 4: as of Phase 4 step 1 (2026-12-05) the tests create their
+> `shop_order` / `order_item` rows through the new `orders.Order` and `orders.OrderItem`
+> models instead of raw SQL, and the reservation service still receives pre-created
+> `order_item` ids. Checkout-side AC-04 items and the paid-order commit caller remain
+> Phase 4; scheduler wiring remains Phase 5.
 
 **Reservation**
 
@@ -125,12 +127,18 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Checkout, gateway adapter, mock gateway and payment verify (F-08, F-09)
 
-> **Status 2026-12-02: NOT STARTED — this is Phase 4 and no code exists for it.**
-> There is no `payments` app, no `PaymentGateway` interface, no adapter, no mock gateway
-> and no checkout URL. `mock_gateway.mock_transaction` is declared in
-> `core/sql/schema.sql` but is **not** created by any migration, so it is not in the
-> database. `httpx` (the planned HTTP client) is not in `requirements.txt`.
-> Every item below stays unticked.
+> **Status 2026-12-05: IN PROGRESS — step 1 of 7 done on `feat/phase4-checkout-payment`.**
+> Step 1 added the `orders` app: unmanaged `Order`, `OrderItem` and `Payment`
+> models over the existing `shop_order`, `order_item` and `payment` tables plus
+> `orders/services.py::transition_order`, which allows only
+> `pending_payment -> awaiting_seller` and `pending_payment -> cancelled`
+> (every other transition raises `OrderTransitionError`; the full state machine
+> is Phase 6). The raw-SQL order fixtures in the Phase 3 tests now go through
+> these models — the tests themselves and their assertions are unchanged.
+> Steps 2-7 (money math, gateway interface, mock gateway, checkout, callback
+> and verify, the named tests) are not built yet, so every item below stays
+> unticked. `mock_gateway.mock_transaction` is still not created by any
+> migration until step 4.
 
 **Checkout**
 

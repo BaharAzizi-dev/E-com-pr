@@ -10,6 +10,7 @@ from catalog.models import Category, SellerProfile, StockMovement
 from core.models import Product, Store, User
 from inventory.models import StockReservation
 from inventory.services import ReservationError, reserve_order_lines
+from orders.models import Order, OrderItem
 
 # The project uses unmanaged models over pre-created tables, so Django's
 # TransactionTestCase flush ignores them. These tests are the only ones that
@@ -62,27 +63,37 @@ def make_user(phone, roles=()):
 
 def make_order(buyer_id, store_id, seller_id):
     token = uuid.uuid4().hex
-    now = timezone.now()
-    with connection.cursor() as cur:
-        cur.execute(
-            "INSERT INTO shop_order(order_number,buyer_id,store_id,seller_id,order_status,payment_status,"
-            "settlement_status,subtotal_p,buyer_fee_bps,buyer_fee_b,amount_a,commission_bps,commission_c,"
-            "seller_net_s,idempotency_key,expires_at,created_at) "
-            "VALUES(%s,%s,%s,%s,'pending_payment','none','not_applicable',1000,0,0,1000,0,0,1000,%s,%s,now()) "
-            "RETURNING id",
-            [f'RACE-{token}', buyer_id, store_id, seller_id, f'race-{token}', now],
-        )
-        return cur.fetchone()[0]
+    order = Order.objects.create(
+        order_number=f'RACE-{token}',
+        buyer_id=buyer_id,
+        store_id=store_id,
+        seller_id=seller_id,
+        order_status='pending_payment',
+        payment_status='none',
+        settlement_status='not_applicable',
+        subtotal_p=1000,
+        buyer_fee_bps=0,
+        buyer_fee_b=0,
+        amount_a=1000,
+        commission_bps=0,
+        commission_c=0,
+        seller_net_s=1000,
+        idempotency_key=f'race-{token}',
+        expires_at=timezone.now(),
+    )
+    return order.id
 
 
 def make_order_item(order_id, product, quantity=1):
-    with connection.cursor() as cur:
-        cur.execute(
-            "INSERT INTO order_item(order_id,product_id,product_name,unit_price,quantity,line_total) "
-            "VALUES(%s,%s,%s,%s,%s,%s) RETURNING id",
-            [order_id, product.id, product.name, product.price, quantity, product.price * quantity],
-        )
-        return cur.fetchone()[0]
+    item = OrderItem.objects.create(
+        order_id=order_id,
+        product_id=product.id,
+        product_name=product.name,
+        unit_price=product.price,
+        quantity=quantity,
+        line_total=product.price * quantity,
+    )
+    return item.id
 
 
 class T02ConcurrentLastUnitTests(TransactionTestCase):

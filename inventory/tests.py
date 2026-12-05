@@ -13,6 +13,7 @@ from inventory.services import (
     release_reservation,
     reserve_order_lines,
 )
+from orders.models import Order, OrderItem
 
 
 def make_user(phone, roles=()):
@@ -32,36 +33,40 @@ def make_user(phone, roles=()):
 
 
 def make_order(buyer, store, seller, *, status='pending_payment', payment_status='none'):
-    now = timezone.now()
+    """One test order through the Phase 4 Order model (was raw SQL in Phase 3)."""
     token = uuid.uuid4().hex
-    with connection.cursor() as cur:
-        cur.execute(
-            "INSERT INTO shop_order(order_number,buyer_id,store_id,seller_id,order_status,payment_status,"
-            "settlement_status,subtotal_p,buyer_fee_bps,buyer_fee_b,amount_a,commission_bps,commission_c,"
-            "seller_net_s,idempotency_key,expires_at,created_at) "
-            "VALUES(%s,%s,%s,%s,%s,%s,'not_applicable',1000,0,0,1000,0,0,1000,%s,%s,now()) RETURNING id",
-            [
-                f'TEST-{token}',
-                buyer.id,
-                store.id,
-                seller.id,
-                status,
-                payment_status,
-                f'idem-{token}',
-                now,
-            ],
-        )
-        return cur.fetchone()[0]
+    order = Order.objects.create(
+        order_number=f'TEST-{token}',
+        buyer_id=buyer.id,
+        store_id=store.id,
+        seller_id=seller.id,
+        order_status=status,
+        payment_status=payment_status,
+        settlement_status='not_applicable',
+        subtotal_p=1000,
+        buyer_fee_bps=0,
+        buyer_fee_b=0,
+        amount_a=1000,
+        commission_bps=0,
+        commission_c=0,
+        seller_net_s=1000,
+        idempotency_key=f'idem-{token}',
+        expires_at=timezone.now(),
+    )
+    return order.id
 
 
 def make_order_item(order_id, product, quantity=1):
-    with connection.cursor() as cur:
-        cur.execute(
-            "INSERT INTO order_item(order_id,product_id,product_name,unit_price,quantity,line_total) "
-            "VALUES(%s,%s,%s,%s,%s,%s) RETURNING id",
-            [order_id, product.id, product.name, product.price, quantity, product.price * quantity],
-        )
-        return cur.fetchone()[0]
+    """One test order line through the Phase 4 OrderItem model (was raw SQL)."""
+    item = OrderItem.objects.create(
+        order_id=order_id,
+        product_id=product.id,
+        product_name=product.name,
+        unit_price=product.price,
+        quantity=quantity,
+        line_total=product.price * quantity,
+    )
+    return item.id
 
 
 class InventoryTestBase(TestCase):

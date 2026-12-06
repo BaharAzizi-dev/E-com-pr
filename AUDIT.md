@@ -244,13 +244,25 @@ example (`P = 1,200,000`, `r = 500` ⇒ `C = 60,000`, `b = 100` ⇒ `B = 12,000`
 `A = 1,212,000`, `S = 1,140,000`) and sweeps the invariant over 216
 price/rate combinations. 135 tests pass in both runners.
 
-Still **not** built as of step 2: the `PaymentGateway` interface and adapter
-(step 3), the mock gateway, its `mock_gateway.mock_transaction` table/migration
-and pay page (step 4), the checkout page/service (step 5), callback + verify
-(step 6) and the named tests T-04/T-05/T-06/T-34/T-36 (step 7). `PAYMENT_MODE`
-still only gates the Dev Inbox; `httpx` is **not installed** (and is not planned
-to be needed — the mock gateway runs in-process). **BLOCKED BY Phase 4
-(remaining steps 3-7).**
+Step 3 (2026-12-05): the `payments` app now holds the `PaymentGateway`
+interface — four abstract methods (`create_payment`, `verify`, `inquire`,
+`refund`, keyword-only inputs matching PRD 12.2) plus frozen result dataclasses
+limited to `authority`, `pay_url`, `ref_id`, `fee`, `status`, `refund_ref`.
+`get_gateway()` picks the adapter from `PAYMENT_MODE`; an unknown mode raises
+`GatewayUnavailable` instead of silently falling back. A source-scanning test
+proves no module in `orders`/`cart`/`inventory`/`catalog`/`accounts`/`core`/
+`config` names a concrete adapter (BR-24). **Honest state:** in this step both
+`mock` and `live` return the refusing `UnavailableGateway` — the mock adapter is
+step 4, and no live adapter exists in this repository (Appendix A
+prerequisites unmet), so neither pretends to take a payment. 144 tests pass in
+both runners.
+
+Still **not** built as of step 3: the mock gateway, its
+`mock_gateway.mock_transaction` table/migration and pay page (step 4), the
+checkout page/service (step 5), callback + verify (step 6) and the named tests
+T-04/T-05/T-06/T-34/T-36 (step 7). `PAYMENT_MODE` still only gates the Dev
+Inbox; `httpx` is **not installed** (and is not planned to be needed — the mock
+gateway runs in-process). **BLOCKED BY Phase 4 (remaining steps 4-7).**
 
 ### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED** (unchanged status, scheduler entry point changed; re-verified 2026-12-02)
 
@@ -702,7 +714,7 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 | 1 | Auth, roles, audit log (F-01, F-02) | **PARTIAL** — OTP login, rate limits, roles, CSRF, session revocation, audit log + append-only triggers and T-37/AC-01 role matrix are real; financial/role-change audit and AC-01 security-event row remain |
 | 2 | Seller application, catalog, store, products (F-03–F-05) | **DONE** — with one correctly-unticked blocked item (price-change/order snapshots) |
 | 3 | Inventory reservation + cart (F-06, F-07) | **DONE (2026-12-03)** — reservation/release/commit services, expiry, T-02 (100/100), AC-03 (20/20) and the single-store cart are built and tested; checkout-side AC-04 items and the paid-order commit caller are correctly deferred to Phase 4, scheduler wiring to Phase 5 |
-| 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **IN PROGRESS (2026-12-05, step 2/7)** — `orders` app with `Order`/`OrderItem`/`Payment` unmanaged models, the two-transition `transition_order` allowlist, and the shared PRD 3.2 money math (`core/money.py`, cart delegates to it) are built and tested; gateway interface, mock gateway, checkout, callback/verify and T-04/T-05/T-06/T-34/T-36 remain |
+| 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **IN PROGRESS (2026-12-05, step 3/7)** — `orders` app with `Order`/`OrderItem`/`Payment` unmanaged models, the two-transition `transition_order` allowlist, the shared PRD 3.2 money math (`core/money.py`), and the `PaymentGateway` interface + `get_gateway()` mode selection are built and tested; the mock adapter, checkout, callback/verify and T-04/T-05/T-06/T-34/T-36 remain |
 | 5 | Background jobs + double-entry ledger (F-10, F-14) | **NOT STARTED** — tables + triggers exist, zero job/posting code (`JOBS` empty) |
 | 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **NOT STARTED** |
 | 7 | Cancellation and refunds (F-13) | **NOT STARTED** |

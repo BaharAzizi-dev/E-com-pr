@@ -127,7 +127,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Checkout, gateway adapter, mock gateway and payment verify (F-08, F-09)
 
-> **Status 2026-12-05: IN PROGRESS — step 2 of 7 done on `feat/phase4-checkout-payment`.**
+> **Status 2026-12-05: IN PROGRESS — step 3 of 7 done on `feat/phase4-checkout-payment`.**
 > Step 1 added the `orders` app: unmanaged `Order`, `OrderItem` and `Payment`
 > models over the existing `shop_order`, `order_item` and `payment` tables plus
 > `orders/services.py::transition_order`, which allows only
@@ -139,8 +139,17 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 > (integer rials, bps, round half up `(x*y+5000)//10000`, `S = P - C`,
 > invariant `A = S + C + B`, snapshot `P b B A r C S`); `cart/services.py` now
 > delegates to it, so the cart and checkout cannot disagree.
-> Steps 3-7 (gateway interface, mock gateway, checkout, callback and verify,
-> the named tests) are not built yet, so every item below stays unticked.
+> Step 3 added the `payments` app with the `PaymentGateway` interface
+> (`create_payment`, `verify`, `inquire`, `refund` — the PRD's `createPayment`
+> etc.), frozen result dataclasses carrying only `authority`/`pay_url`,
+> `ref_id`, `fee`, `status`, and `get_gateway()` selecting the adapter from
+> `PAYMENT_MODE`; a test scans the other apps to prove none of them names a
+> concrete adapter. In this step both `mock` and `live` return the refusing
+> `UnavailableGateway` — the real mock adapter is step 4, and no live adapter
+> exists in this repository (Appendix A unmet), which is stated honestly rather
+> than faked.
+> Steps 4-7 (mock gateway, checkout, callback and verify, the named tests) are
+> not built yet, so every item below stays unticked except the interface one.
 > `mock_gateway.mock_transaction` is still not created by any migration until
 > step 4.
 
@@ -156,7 +165,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 **Adapter**
 
-- [ ] `PaymentGateway` interface with `createPayment`, `verify`, `inquire`, `refund`; app code talks only to this interface (BR-24)
+- [x] `PaymentGateway` interface with `createPayment`, `verify`, `inquire`, `refund`; app code talks only to this interface (BR-24) — evidence 2026-12-05 (step 3): `payments/gateway.py::PaymentGateway` declares the four abstract methods with the PRD 12.2 inputs (`create_payment(amount, callback_url, order_id, description)`, `verify(authority, expected_amount)`, `inquire(authority)`, `refund(ref_id, amount, reason)`, all keyword-only) and frozen result dataclasses `CreatePaymentResult/VerifyResult/InquireResult/RefundResult`; `payments/tests_gateway.py` proves the contract, that a partial adapter cannot be instantiated, and scans `orders/cart/inventory/catalog/accounts/core/config` so no app module names a concrete adapter
 - [ ] App stores only `authority`, `ref_id`, amount, fee, status, timestamps
 - [ ] Adapter chosen by `PAYMENT_MODE`
 

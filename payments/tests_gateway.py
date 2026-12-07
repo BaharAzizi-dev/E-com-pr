@@ -110,7 +110,9 @@ class AdapterSelectionTests(SimpleTestCase):
 class AppTalksOnlyToTheInterfaceTests(SimpleTestCase):
     """BR-24: application code imports the interface, never an adapter."""
 
-    FORBIDDEN = ('payments.mock_gateway', 'payments.mock', 'MockGateway')
+    # Registering mock URLs (payments.mock_urls) is legitimate; reaching for
+    # the adapter class or the gateway's own store from app code is not.
+    FORBIDDEN = ('payments.mock_gateway', 'payments.mock_service', 'MockGateway')
 
     def test_no_app_module_imports_a_concrete_adapter(self):
         project_root = Path(__file__).resolve().parent.parent

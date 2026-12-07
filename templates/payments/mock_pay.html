@@ -1,0 +1,44 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block content %}
+<h2>درگاه پرداخت آزمایشی (Mock)</h2>
+<p>این صفحه فقط در حالت mock وجود دارد. هیچ اطلاعات بانکی دریافت نمی‌شود.</p>
+
+<div class="table-wrap">
+<table>
+<tr><th scope="col">مرجع تراکنش</th><td>{{ tx.authority }}</td></tr>
+<tr><th scope="col">سفارش</th><td>{{ tx.order_ref }}</td></tr>
+<tr><th scope="col">مبلغ</th><td>{{ tx.amount|toman }} تومان</td></tr>
+<tr><th scope="col">وضعیت</th><td>{{ tx.status }}</td></tr>
+{% if tx.ref_id %}
+<tr><th scope="col">کد پیگیری</th><td>{{ tx.ref_id }}</td></tr>
+{% endif %}
+{% if tx.fee %}
+<tr><th scope="col">کارمزد</th><td>{{ tx.fee|toman }} تومان</td></tr>
+{% endif %}
+</table>
+</div>
+
+{% if error %}
+<p role="alert">{{ error }}</p>
+{% endif %}
+{% if notice %}
+<p role="status">{{ notice }}</p>
+{% endif %}
+{% if forged_sent %}
+<p role="status">کالبک جعلی ارسال شد؛ انتظار می‌رود فروشگاه آن را رد کند.</p>
+{% endif %}
+
+{% if tx.status == 'created' %}
+<form method="post">
+{% csrf_token %}
+{% for code, label in scenarios %}
+<p><button type="submit" name="scenario" value="{{ code }}">{{ label }} ({{ code }})</button></p>
+{% endfor %}
+</form>
+{% else %}
+<p role="status">این تراکنش قبلاً پردازش شده است؛ هر بار فقط یک بار قابل پرداخت است.</p>
+{% endif %}
+
+<p>حالت بازپرداخت mock (S12): {{ refund_mode }}</p>
+{% endblock %}

@@ -196,6 +196,7 @@ detected. No Phase 4 code existed yet at that point.
 | 1 | `orders` app: unmanaged `Order` / `OrderItem` / `Payment` models over the existing `shop_order` / `order_item` / `payment` tables; `orders/services.py::transition_order` allowing only `pending_payment -> awaiting_seller` and `pending_payment -> cancelled` (everything else raises `OrderTransitionError`; full state machine = Phase 6); raw-SQL order fixtures in the Phase 3 tests replaced by the new models without touching any assertion | `orders/models.py`, `orders/services.py`, `orders/tests.py` (7 tests), `orders/migrations/0001_initial.py` (state-only, `managed = False`); `inventory/tests.py` + `inventory/tests_concurrency.py` now import `Order`/`OrderItem` | **124 passed** |
 | 2 | Shared money math: `core/money.py` with `round_half_up_bps` = `(x*y+5000)//10000`, `buyer_fee_b`, `commission_c` (clamped `C <= P`, `C_min` floor), `seller_net_s` = `P - C`, `amount_a` = `P + B`, `invariant_holds` (`A = S + C + B`) and `breakdown()` returning the full snapshot `P b B A r C S`; `cart/services.py::_money_breakdown` now delegates to it (single implementation) | `core/money.py`, `core/tests_money.py` (11 tests: round-half-up half cases, PRD worked example `P=1,200,000` ⇒ `C=60,000`/`B=12,000`/`A=1,212,000`/`S=1,140,000`, invariant sweep over 6 prices × 6 rates × 6 rates, `C <= P` clamp, `C_min` floor, cart delegation) | **135 passed** |
 | 3 | `payments` app with the `PaymentGateway` interface: four abstract methods (`create_payment`, `verify`, `inquire`, `refund` — the PRD's `createPayment` etc.) with keyword-only inputs matching PRD 12.2, frozen result dataclasses (`CreatePaymentResult`, `VerifyResult`, `InquireResult`, `RefundResult`) limited to `authority`/`pay_url`/`ref_id`/`fee`/`status`/`refund_ref`, `UnavailableGateway` (raises `GatewayUnavailable`, touches nothing) and `get_gateway()` selecting by `PAYMENT_MODE` (`mock`/`live` → refusing adapter for now; unknown mode refused, never silently mocked) | `payments/gateway.py`, `payments/tests_gateway.py` (9 tests: contract, partial-adapter `TypeError`, signature shapes, immutability, live/mock/unknown selection, source scan proving no app module names a concrete adapter) | **144 passed** |
+| 4 | Mock gateway: real migration `payments.0001` creating `mock_gateway.mock_transaction` (mock mode only, DDL identical to `core/sql/schema.sql`, applied to the dev DB too); `mock_service.py` (raw SQL, gateway-side store: authority-once, verify rules, `min(round(amount×1%), 60000)` fee, `MOCK_REFUND_MODE` refunds); `MockGateway` adapter; five PRD endpoints with per-view live-mode 404; pay page with scenario buttons and no card fields; scenarios S1-S6/S10/S12; callback delivery simulated in-process (no `httpx`) | `payments/migrations/0001_create_mock_gateway.py`, `mock_service.py`, `mock_gateway.py`, `mock_views.py`, `mock_urls.py`, `templates/payments/mock_pay.html`, `config/urls.py` conditional include; `payments/tests_mock_gateway.py` (34 tests incl. every scenario and the live-mode 404 sweep) | **178 passed** |
 
 Step 1 full checks (2026-12-05): `pytest` **124 passed** (117 + 7 new, T-02 still
 **100/100**, AC-03 still **20/20**); `manage.py test` **Ran 124 tests, OK** (exit 0) with
@@ -225,10 +226,28 @@ step 4 and no live adapter exists in this repository, so both say so instead of
 importing something that is not there. An unknown `PAYMENT_MODE` raises
 `GatewayUnavailable` rather than falling back to a working mode.
 
-Money math (step 2), the `PaymentGateway` interface (step 3), the mock gateway and its
-`mock_gateway.mock_transaction` migration (step 4), the checkout page/service (step 5),
-callback + verify (step 6) and T-04/T-05/T-06/T-34/T-36/T-AC-04/T-AC-05 leftovers
-(step 7) are **not built yet**. Gate G3 stays unmet until Phase 5 (T-07, T-18, T-32).
+Step 4 full checks (2026-12-06): `pytest` **178 passed** (34 new mock-gateway
+tests, 264 subtests); `manage.py test` **Ran 178 tests, OK** with T-02
+**100/100** and AC-03 **20/20**; `ruff check .` All checks passed;
+`manage.py check` no issues; `makemigrations --check --dry-run` No changes
+detected. `manage.py migrate` also applied `payments.0001_create_mock_gateway`
+on the real dev database (table exists, 0 rows). Four fix loops: (a) a syntax
+typo in the new test file; (b) a real product bug — `get_transaction` read
+`cur.description` after the cursor context had closed; (c) the pay URL had a
+trailing slash the PRD does not use, plus six tests unpacked `VerifyResult`
+like a tuple; (d) four ruff findings (two unused `noqa`, nested `with`,
+loop variable shadowing `path`). `get_gateway()` now returns the real
+`MockGateway` for mock mode; live mode still refuses with a clear Persian
+message because no live adapter exists here. No `httpx` was added: the mock
+verifies in-process against its own table and simulates gateway→shop callback
+delivery through the WSGI stack (PRD 12.6 lists gateway network behaviour as
+the simulated part).
+
+Money math (step 2), the `PaymentGateway` interface (step 3) and the mock
+gateway with its `mock_gateway.mock_transaction` migration (step 4) are built;
+the checkout page/service (step 5), callback + verify (step 6) and
+T-04/T-05/T-06/T-34/T-36/T-AC-04/T-AC-05 leftovers (step 7) are **not built
+yet**. Gate G3 stays unmet until Phase 5 (T-07, T-18, T-32).
 
 ---
 

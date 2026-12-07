@@ -127,31 +127,29 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 ## Checkout, gateway adapter, mock gateway and payment verify (F-08, F-09)
 
-> **Status 2026-12-05: IN PROGRESS — step 3 of 7 done on `feat/phase4-checkout-payment`.**
-> Step 1 added the `orders` app: unmanaged `Order`, `OrderItem` and `Payment`
-> models over the existing `shop_order`, `order_item` and `payment` tables plus
-> `orders/services.py::transition_order`, which allows only
-> `pending_payment -> awaiting_seller` and `pending_payment -> cancelled`
-> (every other transition raises `OrderTransitionError`; the full state machine
-> is Phase 6). The raw-SQL order fixtures in the Phase 3 tests now go through
-> these models — the tests themselves and their assertions are unchanged.
-> Step 2 added `core/money.py`, the single implementation of the PRD 3.2 math
-> (integer rials, bps, round half up `(x*y+5000)//10000`, `S = P - C`,
-> invariant `A = S + C + B`, snapshot `P b B A r C S`); `cart/services.py` now
-> delegates to it, so the cart and checkout cannot disagree.
-> Step 3 added the `payments` app with the `PaymentGateway` interface
-> (`create_payment`, `verify`, `inquire`, `refund` — the PRD's `createPayment`
-> etc.), frozen result dataclasses carrying only `authority`/`pay_url`,
-> `ref_id`, `fee`, `status`, and `get_gateway()` selecting the adapter from
-> `PAYMENT_MODE`; a test scans the other apps to prove none of them names a
-> concrete adapter. In this step both `mock` and `live` return the refusing
-> `UnavailableGateway` — the real mock adapter is step 4, and no live adapter
-> exists in this repository (Appendix A unmet), which is stated honestly rather
-> than faked.
-> Steps 4-7 (mock gateway, checkout, callback and verify, the named tests) are
-> not built yet, so every item below stays unticked except the interface one.
-> `mock_gateway.mock_transaction` is still not created by any migration until
-> step 4.
+> **Status 2026-12-06: IN PROGRESS — step 4 of 7 done on `feat/phase4-checkout-payment`.**
+> Steps 1-3 built the `orders` app (unmanaged `Order`/`OrderItem`/`Payment` +
+> the two-transition allowlist), the shared PRD 3.2 money math
+> (`core/money.py`, cart delegates to it) and the `payments` app's
+> `PaymentGateway` interface with `get_gateway()` mode selection.
+> Step 4 added the mock gateway: a **real migration**
+> (`payments/migrations/0001_create_mock_gateway.py`, mock mode only,
+> `CREATE TABLE IF NOT EXISTS` mirroring `core/sql/schema.sql`) now creates
+> `mock_gateway.mock_transaction`, which no migration ever created before;
+> `payments/mock_service.py` is the only module touching that gateway-side
+> table (raw SQL, because Django cannot model a schema-qualified `db_table`);
+> `payments/mock_gateway.py::MockGateway` implements the interface in-process
+> (no `httpx`, PRD 12.6: gateway network behaviour is the simulated part);
+> `payments/mock_views.py` exposes the five PRD 12.3 endpoints
+> (`/mock-gateway/request`, `pay/{authority}` GET+POST, `verify`, `inquire`,
+> `refund`), registered in `config/urls.py` only when `PAYMENT_MODE=mock`
+> **and** re-checked per view so tests can force live mode; the pay page
+> (`templates/payments/mock_pay.html`) has scenario buttons and **no card
+> fields**; scenarios S1-S6, S10 and S12 (refund modes via
+> `MOCK_REFUND_MODE`) are implemented and tested; mock fee is
+> `min(round(amount * 1%), 60000)` reusing `core.money`.
+> Steps 5-7 (checkout, callback and verify, the named tests) are not built
+> yet, so the checkout and verify items below stay unticked.
 
 **Checkout**
 
@@ -166,17 +164,17 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 **Adapter**
 
 - [x] `PaymentGateway` interface with `createPayment`, `verify`, `inquire`, `refund`; app code talks only to this interface (BR-24) — evidence 2026-12-05 (step 3): `payments/gateway.py::PaymentGateway` declares the four abstract methods with the PRD 12.2 inputs (`create_payment(amount, callback_url, order_id, description)`, `verify(authority, expected_amount)`, `inquire(authority)`, `refund(ref_id, amount, reason)`, all keyword-only) and frozen result dataclasses `CreatePaymentResult/VerifyResult/InquireResult/RefundResult`; `payments/tests_gateway.py` proves the contract, that a partial adapter cannot be instantiated, and scans `orders/cart/inventory/catalog/accounts/core/config` so no app module names a concrete adapter
-- [ ] App stores only `authority`, `ref_id`, amount, fee, status, timestamps
-- [ ] Adapter chosen by `PAYMENT_MODE`
+- [ ] App stores only `authority`, `ref_id`, amount, fee, status, timestamps — checkout has not created any `Payment` row yet (step 5); ticked then with the exact columns written
+- [x] Adapter chosen by `PAYMENT_MODE` — evidence 2026-12-06 (step 4): `payments/gateway.py::get_gateway()` returns `MockGateway` for `mock`, the refusing `UnavailableGateway` for `live`, and raises `GatewayUnavailable` for any other value instead of silently mocking; tests cover all three branches
 
 **Mock gateway (mock mode only, 404 otherwise)**
 
-- [ ] Own table of mock transactions, separate from the app's tables
-- [ ] Endpoints: request, pay page, verify, inquire, refund
-- [ ] `verify` succeeds only if the mock transaction is paid and the amount matches; before payment returns `not_paid`; second call returns `already_verified`; an authority can be paid once
-- [ ] Mock fee `min(round(amount * 1%), 60,000)`
-- [ ] Pay page has buttons and a scenario selector, no card fields
-- [ ] Scenarios built: S1 success, S2 decline, S3 cancel, S4 abandoned, S5 lost callback, S6 duplicate callback, S10 forged callback, S12 refund modes
+- [x] Own table of mock transactions, separate from the app's tables — evidence 2026-12-06 (step 4): `payments/migrations/0001_create_mock_gateway.py` (mock mode only, `CREATE TABLE IF NOT EXISTS mock_gateway.mock_transaction` exactly as `core/sql/schema.sql` declares; no migration ever created it before — verified: `manage.py migrate` applied it on the dev DB and `SELECT count(*)` returns 0); only `payments/mock_service.py` reads/writes it, via raw SQL because Django cannot model a schema-qualified `db_table`
+- [x] Endpoints: request, pay page, verify, inquire, refund — evidence 2026-12-06 (step 4): `payments/mock_views.py` + `payments/mock_urls.py` register `POST /mock-gateway/request`, `GET|POST /mock-gateway/pay/{authority}`, `POST /mock-gateway/verify`, `POST /mock-gateway/inquire`, `POST /mock-gateway/refund`; `config/urls.py` includes them only when `PAYMENT_MODE == 'mock'` and every view re-checks so `override_settings(PAYMENT_MODE='live')` gets 404
+- [x] `verify` succeeds only if the mock transaction is paid and the amount matches; before payment returns `not_paid`; second call returns `already_verified`; an authority can be paid once — evidence 2026-12-06 (step 4): `payments/mock_service.py::verify`/`pay`; tests `test_verify_before_payment_is_not_paid`, `test_verify_after_payment_then_already_verified`, `test_verify_with_a_wrong_amount_never_returns_paid`, `test_an_authority_can_be_paid_only_once`
+- [x] Mock fee `min(round(amount * 1%), 60,000)` — evidence 2026-12-06 (step 4): `payments/mock_service.py::mock_fee` reuses `core.money.round_half_up_bps`; tests assert 1,050 → 11 (half up), 1,212,000 → 12,120 (PRD 3.2) and the 60,000 cap
+- [x] Pay page has buttons and a scenario selector, no card fields — evidence 2026-12-06 (step 4): `templates/payments/mock_pay.html`; `test_pay_page_shows_scenario_buttons_and_no_card_fields` asserts every `<input>` on the page is `type="hidden"` (csrf only) and no `cvv`/`card_number`/password/tel field exists
+- [x] Scenarios built: S1 success, S2 decline, S3 cancel, S4 abandoned, S5 lost callback, S6 duplicate callback, S10 forged callback, S12 refund modes — evidence 2026-12-06 (step 4): pay-page buttons + `mock_service.pay`/`mock_views.pay`; S1/S2/S3 return the browser to the callback with `Authority` + `Status`, S4/S5 never notify the app, S6 fires one simulated gateway callback **plus** the browser return (two deliveries), S10 delivers `Status=OK` for a non-existent `FORGED-*` authority and changes nothing, S12 honours `MOCK_REFUND_MODE=success|delayed|fail` (one test each); 34 tests in `payments/tests_mock_gateway.py`
 
 **Verify and idempotency**
 

@@ -110,17 +110,15 @@ class UnavailableGateway(PaymentGateway):
 def get_gateway():
     """Return the adapter selected by ``PAYMENT_MODE`` (PRD 12.1).
 
-    Both branches currently refuse: the mock adapter is Phase 4 step 4 (this
-    step ships only the interface), and the live adapter does not exist in this
-    repository at all (Appendix A prerequisites unmet). Any other mode value is
-    refused outright — an unknown mode must never silently fall back to a
-    working one. Step 4 swaps the ``mock`` branch for the real mock gateway.
+    ``mock`` gets the in-process mock gateway; ``live`` gets an adapter that
+    refuses every call, because no real provider exists in this repository
+    (Appendix A prerequisites unmet); any other value is refused outright — an
+    unknown mode must never silently fall back to a working one.
     """
     mode = getattr(settings, 'PAYMENT_MODE', 'mock')
     if mode == 'mock':
-        return UnavailableGateway(
-            'سرویس درگاه mock هنوز ساخته نشده است (Phase 4 step 4).'
-        )
+        from payments.mock_gateway import MockGateway
+        return MockGateway()
     if mode == 'live':
         return UnavailableGateway(
             'درگاه پرداخت زنده در این مخزن پیاده‌سازی نشده است؛ پرداخت ممکن نیست.'

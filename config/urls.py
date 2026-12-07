@@ -23,3 +23,9 @@ urlpatterns = [
 if settings.DEV_INBOX_ENABLED:
     urlpatterns += [path('dev/inbox/', dev_inbox, name='dev_inbox')]
 
+# Phase 4: the mock gateway's own endpoints are Demo Mode only (AC-12, T-36).
+# Every view also re-checks PAYMENT_MODE, because an imported URLconf cannot be
+# un-registered by override_settings inside tests.
+if settings.PAYMENT_MODE == 'mock':
+    urlpatterns += [path('mock-gateway/', include('payments.mock_urls'))]
+

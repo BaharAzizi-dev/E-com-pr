@@ -90,6 +90,9 @@ yet built simply has no module. Tables for later phases exist in `core/sql/schem
 **Known drift (re-verified 2026-12-02):** `core/sql/schema.sql` also declares
 `mock_gateway.mock_transaction`, but no migration creates it and it is absent from the live
 database. Treat the migrations, not `schema.sql`, as the source of truth.
+**Partly reconciled 2026-12-06 (Phase 4 step 4):** `payments/0001_create_mock_gateway`
+now creates the `mock_gateway` schema and `mock_gateway.mock_transaction` (mock mode
+only) and it exists on the dev DB; the migration is the source of truth.
 
 ---
 
@@ -222,7 +225,7 @@ idempotency key, displayed = stored = adapter amount). The checkout/order tables
 the only source of `order_item` rows; Phase 3 tests create those fixtures directly
 because checkout is Phase 4. **Cart done; checkout remains Phase 4.**
 
-### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **IN PROGRESS** (step 1 of 7 done, 2026-12-05)
+### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **IN PROGRESS** (step 4 of 7 done, 2026-12-06)
 
 Step 1 (2026-12-05, branch `feat/phase4-checkout-payment`): the `orders` app now exists with
 unmanaged `Order`, `OrderItem` and `Payment` models over the pre-created `shop_order`,
@@ -257,12 +260,35 @@ step 4, and no live adapter exists in this repository (Appendix A
 prerequisites unmet), so neither pretends to take a payment. 144 tests pass in
 both runners.
 
-Still **not** built as of step 3: the mock gateway, its
-`mock_gateway.mock_transaction` table/migration and pay page (step 4), the
-checkout page/service (step 5), callback + verify (step 6) and the named tests
-T-04/T-05/T-06/T-34/T-36 (step 7). `PAYMENT_MODE` still only gates the Dev
-Inbox; `httpx` is **not installed** (and is not planned to be needed — the mock
-gateway runs in-process). **BLOCKED BY Phase 4 (remaining steps 4-7).**
+Step 4 (2026-12-06): the mock gateway now exists.
+`payments/migrations/0001_create_mock_gateway.py` creates
+`mock_gateway.mock_transaction` (mock mode only, `CREATE TABLE IF NOT EXISTS`
+with the exact `core/sql/schema.sql` DDL) — this closes AUDIT finding #2
+(schema drift: no migration ever created that table; `manage.py migrate`
+applied it on the dev DB and a `SELECT count(*)` returns 0). Only
+`payments/mock_service.py` touches that gateway-side table (raw SQL, because
+Django cannot model a schema-qualified `db_table`). `MockGateway` implements
+the `PaymentGateway` interface in-process (no `httpx`; PRD 12.6 lists gateway
+network behaviour as the simulated part) with the PRD 12.3 rules: an authority
+can be paid once, `verify` returns `not_paid` / `paid` / `already_verified` /
+`error` (wrong amount never returns paid), fee `min(round(amount × 1%), 60000)`
+reusing `core.money`, refunds honour `MOCK_REFUND_MODE=success|delayed|fail`
+(one refund_ref, idempotent). The five endpoints (`POST /mock-gateway/request`,
+`GET|POST /mock-gateway/pay/{authority}`, `POST .../verify`, `.../inquire`,
+`.../refund`) are registered in `config/urls.py` only when `PAYMENT_MODE=mock`
+**and** re-checked per view, so every one of them 404s under
+`override_settings(PAYMENT_MODE='live')` (tested). The pay page
+(`templates/payments/mock_pay.html`) has scenario buttons S1-S6/S10 (S12 via
+refund mode) and **no card fields** — every `<input>` is a hidden csrf token.
+Browser returns append `Authority` + `Status` like a real gateway; S10 instead
+delivers `Status=OK` for a non-existent `FORGED-*` authority and changes
+nothing. 178 tests pass in both runners (T-02 100/100, AC-03 20/20).
+
+Still **not** built as of step 4: the checkout page/service (step 5),
+callback + verify (step 6) and the named tests T-04/T-05/T-06/T-34/T-36
+(step 7). `PAYMENT_MODE` now also gates the mock payment URLs;
+`httpx` is **not installed** (and is not needed — the mock gateway runs
+in-process). **BLOCKED BY Phase 4 (remaining steps 5-7).**
 
 ### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED** (unchanged status, scheduler entry point changed; re-verified 2026-12-02)
 
@@ -309,7 +335,7 @@ No wallet views, no payout request flow, no IBAN validation, no encryption code.
 | Input validation / XSS / parameterized queries / CSRF | **DONE (existing surface)** | Django forms validate; templates auto-escape (tested `test_xss_escaped`); all raw SQL uses `%s` params; CSRF tested. Unchanged, re-verified 2026-12-02 |
 | HTTPS / HSTS | **DONE (was NOT STARTED)** | `config/settings.py:22-25` sets `SECURE_SSL_REDIRECT`, one-year HSTS (subdomains/preload) and secure cookies when `DEBUG` is off; `core/tests_security.py` checks it. Re-verified 2026-12-02 |
 | Callback rate limiting / disclosure | **N/A yet** | no callback endpoint exists. **BLOCKED BY Phase 4** |
-| Mock endpoints only in mock mode | **PARTIAL** | Dev Inbox 404s in live (tested). A new startup guard (`core/startup.py`) **refuses to start live with mock switches or demo overrides**; payment mock endpoints are still missing. **BLOCKED BY Phase 4** |
+| Mock endpoints only in mock mode | **DONE (2026-12-06)** | Dev Inbox 404s in live (tested); the startup guard (`core/startup.py`) refuses to start live with mock switches; and since Phase 4 step 4 the five `/mock-gateway/*` endpoints are included only when `PAYMENT_MODE=mock` **and** re-checked per view — `test_every_mock_endpoint_is_404_in_live_mode` sweeps all six method/path combos in live mode |
 | Idempotency via unique keys | **DONE in DB, untested in app** | all unique constraints verified live; no financial operation exists to use them. **BLOCKED BY Phase 4–8** |
 | Audit Log cannot be edited/deleted | **DONE** | DB triggers verified live again with `scripts/check_db_guards.sql` (UPDATE/DELETE rejected) |
 | Alerts for suspicious patterns (SEC-11) | **NOT STARTED** | only the existing security audit rows; no payment/IBAN/refund events exist. **BLOCKED BY Phase 4–8** |
@@ -454,7 +480,8 @@ push/PR **to `main`**, but no CI run has actually happened because the repo has 
   registry test but no job can be exercised because `JOBS` is empty.
 - **All later phases:** every P0 gate test that needs money/orders is missing because the
   features are missing (T-01…T-07, T-13…T-18, T-20…T-22, T-27, T-28, T-32, T-34).
-  T-36 is still partial (Dev Inbox 404 + startup guard exist; no mock payment URLs yet).
+  T-36 is still partial (Dev Inbox 404 + startup guard + the five mock payment
+  endpoints 404 in live mode now exist; the named T-36 test itself is step 7).
 
 ### 3.5 Bugs found (ranked)
 
@@ -492,10 +519,11 @@ push/PR **to `main`**, but no CI run has actually happened because the repo has 
    (`accounts/permissions.py:13` raises `Http404`). This is deliberate (hides endpoint
    existence) and the tests accept `(403, 404)`, but it is still a documented divergence
    from the PRD and should be written back into AC-01 or changed in code.
-2. **MEDIUM — schema drift for the mock gateway.** `core/sql/schema.sql:539-542` declares
-   `mock_gateway` / `mock_gateway.mock_transaction`, but no migration creates either, and
-   it is absent from the live DB. A developer reading `schema.sql` would think the table
-   exists. The migration is the source of truth; this should be reconciled in Phase 4.
+2. **MEDIUM — schema drift for the mock gateway. — RESOLVED 2026-12-06 (Phase 4 step 4).**
+   `core/sql/schema.sql:539-542` declares `mock_gateway` / `mock_gateway.mock_transaction`,
+   but no migration created either. `payments/0001_create_mock_gateway.py` now creates both
+   (mock mode only, `CREATE TABLE IF NOT EXISTS` with the same DDL) and the table exists on
+   the dev DB. See the checkout section above for evidence.
 3. **LOW — no real background jobs yet.** `core/management/commands/run_scheduler.py:30`
    has `JOBS: tuple[JobSpec, ...] = ()`, so the scheduler starts with 0 jobs. This is now
    honest (the fake heartbeat was removed), but every job-dependent feature remains

@@ -1,0 +1,86 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}تسویه حساب{% endblock %}
+{% block content %}
+<h1>تسویه حساب</h1>
+
+{% if price_warning %}
+<div role="alert" style="border:2px solid #b45309;background:#fffbeb;padding:0.75rem;border-radius:0.5rem;margin-bottom:1rem;">
+  <p>قیمت اقلام از زمان نمایش صفحه تغییر کرده است؛ مبالغ زیر به‌روز شده‌اند.
+     لطفاً بررسی کنید و دوباره تایید بزنید.</p>
+</div>
+{% endif %}
+
+{% if not items %}
+<p>سبد خرید شما خالی است. <a href="/">بازگشت به فروشگاه</a></p>
+{% else %}
+{% if has_unavailable %}
+<p role="alert">یک یا چند قلم دیگر قابل خرید نیست و پرداخت مسدود است.
+   لطفاً اقلام را در <a href="{% url 'cart_detail' %}">سبد خرید</a> بررسی کنید.</p>
+{% endif %}
+
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr>
+      <th scope="col">محصول</th>
+      <th scope="col">قیمت واحد</th>
+      <th scope="col">تعداد</th>
+      <th scope="col">جمع ردیف</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for item in items %}
+    <tr>
+      <td>{{ item.product.name|escape }}</td>
+      <td>{{ item.product.price|toman }} تومان</td>
+      <td>{{ item.quantity }}</td>
+      <td>{{ item.line_total|toman }} تومان</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+
+<h2>خلاصه قیمت</h2>
+<ul>
+  <li>جمع اقلام: {{ subtotal_p|toman }} تومان</li>
+  {% if buyer_fee_b > 0 %}<li>کارمزد خدمات خریدار: {{ buyer_fee_b|toman }} تومان</li>{% endif %}
+  <li><strong>مبلغ قابل پرداخت: {{ amount_a|toman }} تومان</strong></li>
+  <li><small>حداقل مبلغ سفارش: {{ min_order_amount|toman }} تومان</small></li>
+</ul>
+
+<h2>خلاصه قوانین</h2>
+<ul>
+  <li>لغو پیش از پرداخت آزاد است؛ پرداختی انجام نشده و رزرو آزاد می‌شود.</li>
+  <li>پس از پرداخت، لغو و بازپرداخت تابع جدول «قوانین لغو و بازپرداخت» است؛ بازپرداخت فقط کامل است.</li>
+  <li>کارمزد درگاه پرداخت بازپرداخت نمی‌شود و جریمه‌ای اعمال نمی‌شود.</li>
+  <li>یادداشت تحویل (اتاق و زمان) فقط برای فروشندهٔ همان سفارش نمایش داده می‌شود.</li>
+  <li>فروشگاه یا محصول غیرفعال سفارش جدید نمی‌گیرد.</li>
+</ul>
+<p><a href="{% url 'rules' %}">مشاهدهٔ قوانین کامل لغو، بازپرداخت و تحویل</a></p>
+
+<form method="post" action="{% url 'checkout_start' %}" id="checkout-form">
+  {% csrf_token %}
+  <input type="hidden" name="idempotency_key" value="{{ idempotency_key }}">
+  <input type="hidden" name="displayed_subtotal" value="{{ subtotal_p }}">
+  <input type="hidden" name="displayed_amount" value="{{ amount_a }}">
+  <p>
+    <label for="delivery_note">یادداشت تحویل (اختیاری)</label><br>
+    <textarea id="delivery_note" name="delivery_note" rows="3" maxlength="2000">{{ delivery_note }}</textarea>
+  </p>
+  <p>
+    <button type="submit" id="pay-btn">پرداخت</button>
+    <a href="{% url 'cart_detail' %}">بازگشت به سبد خرید</a>
+  </p>
+</form>
+<script>
+  // PRD 5.3.2: the pay button locks after the first click, so a double click
+  // cannot submit the form twice. The server-side idempotency_key is the
+  // second line of defence (AC-04).
+  document.getElementById('checkout-form').addEventListener('submit', function () {
+    document.getElementById('pay-btn').disabled = true;
+  });
+</script>
+{% endif %}
+{% endblock %}

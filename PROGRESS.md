@@ -197,6 +197,7 @@ detected. No Phase 4 code existed yet at that point.
 | 2 | Shared money math: `core/money.py` with `round_half_up_bps` = `(x*y+5000)//10000`, `buyer_fee_b`, `commission_c` (clamped `C <= P`, `C_min` floor), `seller_net_s` = `P - C`, `amount_a` = `P + B`, `invariant_holds` (`A = S + C + B`) and `breakdown()` returning the full snapshot `P b B A r C S`; `cart/services.py::_money_breakdown` now delegates to it (single implementation) | `core/money.py`, `core/tests_money.py` (11 tests: round-half-up half cases, PRD worked example `P=1,200,000` ⇒ `C=60,000`/`B=12,000`/`A=1,212,000`/`S=1,140,000`, invariant sweep over 6 prices × 6 rates × 6 rates, `C <= P` clamp, `C_min` floor, cart delegation) | **135 passed** |
 | 3 | `payments` app with the `PaymentGateway` interface: four abstract methods (`create_payment`, `verify`, `inquire`, `refund` — the PRD's `createPayment` etc.) with keyword-only inputs matching PRD 12.2, frozen result dataclasses (`CreatePaymentResult`, `VerifyResult`, `InquireResult`, `RefundResult`) limited to `authority`/`pay_url`/`ref_id`/`fee`/`status`/`refund_ref`, `UnavailableGateway` (raises `GatewayUnavailable`, touches nothing) and `get_gateway()` selecting by `PAYMENT_MODE` (`mock`/`live` → refusing adapter for now; unknown mode refused, never silently mocked) | `payments/gateway.py`, `payments/tests_gateway.py` (9 tests: contract, partial-adapter `TypeError`, signature shapes, immutability, live/mock/unknown selection, source scan proving no app module names a concrete adapter) | **144 passed** |
 | 4 | Mock gateway: real migration `payments.0001` creating `mock_gateway.mock_transaction` (mock mode only, DDL identical to `core/sql/schema.sql`, applied to the dev DB too); `mock_service.py` (raw SQL, gateway-side store: authority-once, verify rules, `min(round(amount×1%), 60000)` fee, `MOCK_REFUND_MODE` refunds); `MockGateway` adapter; five PRD endpoints with per-view live-mode 404; pay page with scenario buttons and no card fields; scenarios S1-S6/S10/S12; callback delivery simulated in-process (no `httpx`) | `payments/migrations/0001_create_mock_gateway.py`, `mock_service.py`, `mock_gateway.py`, `mock_views.py`, `mock_urls.py`, `templates/payments/mock_pay.html`, `config/urls.py` conditional include; `payments/tests_mock_gateway.py` (34 tests incl. every scenario and the live-mode 404 sweep) | **178 passed** |
+| 5 | Checkout page + service: `orders/checkout.py` revalidates every line (active store/product, stock, BR-10), detects a price change between display and submission (PRD 5.7, displayed numbers never compute money — BR-17), enforces the `min_order_amount` setting (BR-11), snapshots `P b B A r C S` through `core.money.breakdown` with an `invariant_holds` re-check, then writes order + lines + reservation + the `created` payment attempt in **one** transaction and calls the gateway after the commit through `payments.gateway` only (authority stored → `initiated`, attempt row proven to exist before the call); `GatewayUnavailable` ⇒ one transaction fails the attempt, releases the reservations and cancels the order (reason `gateway_unavailable`, one history row) while the buyer keeps the cart; idempotency-key replay answers with the same order/payment/pay URL; cart cleared only when the session starts; `orders/views.py` + `orders/urls.py` + `templates/orders/checkout.html` (breakdown, BR-41 rules summary linking `/rules/`, delivery note, pay button that disables itself on submit, no card fields), routes added to `config/urls.py`, cart page links to `/checkout/` | `orders/checkout.py`, `orders/views.py`, `orders/urls.py`, `templates/orders/checkout.html`, `templates/cart/cart.html`; `orders/tests_checkout.py` (28 tests: AC-04 idempotency at service and HTTP level, displayed = stored = adapter amount, price-change warning, minimum from settings, forged client amounts ignored, gateway-unavailable compensation with history row, BR-10 own store, inactive/stock/empty rejections, snapshot math, TTL/order number, note validation) | **206 passed** |
 
 Step 1 full checks (2026-12-05): `pytest` **124 passed** (117 + 7 new, T-02 still
 **100/100**, AC-03 still **20/20**); `manage.py test` **Ran 124 tests, OK** (exit 0) with
@@ -243,11 +244,26 @@ verifies in-process against its own table and simulates gateway→shop callback
 delivery through the WSGI stack (PRD 12.6 lists gateway network behaviour as
 the simulated part).
 
-Money math (step 2), the `PaymentGateway` interface (step 3) and the mock
-gateway with its `mock_gateway.mock_transaction` migration (step 4) are built;
-the checkout page/service (step 5), callback + verify (step 6) and
-T-04/T-05/T-06/T-34/T-36/T-AC-04/T-AC-05 leftovers (step 7) are **not built
-yet**. Gate G3 stays unmet until Phase 5 (T-07, T-18, T-32).
+Step 5 full checks (2026-12-10): `pytest` **206 passed** (28 new checkout
+tests, 271 subtests); `manage.py test` **Ran 206 tests, OK** with T-02
+**100/100** and AC-03 **20/20**; `ruff check .` All checks passed;
+`manage.py check` no issues; `makemigrations --check --dry-run` No changes
+detected. **Zero fix loops** — all five checks were green on the first full
+run, and no test was deleted, skipped, xfailed or weakened. Two design
+decisions worth recording: BR-11's minimum applies to the items subtotal `P`
+(a buyer fee can never push a too-small order over the line, proven by
+re-seeding the setting to 200,000 in the test), and the cart is cleared only
+once the payment session actually starts — a gateway failure therefore leaves
+the buyer with their cart (PRD 5.3.3) while a started session cannot be
+checked out twice. `CALLBACK_PATH = '/payment/callback/'` is referenced by
+checkout but registered by step 6; the mock gateway stores it and the route
+does not exist yet.
+
+Money math (step 2), the `PaymentGateway` interface (step 3), the mock
+gateway with its `mock_gateway.mock_transaction` migration (step 4) and the
+checkout page/service (step 5) are built; callback + verify (step 6) and
+T-04/T-05/T-06/T-34/T-36 plus the AC-05 payment criteria (step 7) are **not
+built yet**. Gate G3 stays unmet until Phase 5 (T-07, T-18, T-32).
 
 ---
 

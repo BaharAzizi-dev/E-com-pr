@@ -219,13 +219,15 @@ tests, OK** and printed both `T-02 result: 100/100 …` and `AC-03 result: 20/20
 `ruff check .` All checks passed; `manage.py check` no issues; `makemigrations --check
 --dry-run` No changes detected.
 
-Still missing: the price-change **warning** before checkout (needs the Phase 4 order
-snapshot), the paid-order commit caller, and the checkout half of AC-04 (minimum order,
-idempotency key, displayed = stored = adapter amount). The checkout/order tables remain
-the only source of `order_item` rows; Phase 3 tests create those fixtures directly
-because checkout is Phase 4. **Cart done; checkout remains Phase 4.**
+Still missing from the checkout side: the paid-order commit caller (step 6)
+and the named payment tests (step 7). The price-change **warning** and the
+checkout half of AC-04 (minimum order, idempotency key, displayed = stored =
+adapter amount) were built on 2026-12-10 (Phase 4 step 5). The checkout/order
+tables remain the only source of `order_item` rows outside checkout; Phase 3
+tests create those fixtures directly. **Cart done; checkout built in Phase 4
+step 5; verify remains Phase 4.**
 
-### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **IN PROGRESS** (step 4 of 7 done, 2026-12-06)
+### Checkout, gateway adapter, mock gateway, payment verify (F-08, F-09) — **IN PROGRESS** (step 5 of 7 done, 2026-12-10)
 
 Step 1 (2026-12-05, branch `feat/phase4-checkout-payment`): the `orders` app now exists with
 unmanaged `Order`, `OrderItem` and `Payment` models over the pre-created `shop_order`,
@@ -284,11 +286,39 @@ Browser returns append `Authority` + `Status` like a real gateway; S10 instead
 delivers `Status=OK` for a non-existent `FORGED-*` authority and changes
 nothing. 178 tests pass in both runners (T-02 100/100, AC-03 20/20).
 
-Still **not** built as of step 4: the checkout page/service (step 5),
-callback + verify (step 6) and the named tests T-04/T-05/T-06/T-34/T-36
-(step 7). `PAYMENT_MODE` now also gates the mock payment URLs;
-`httpx` is **not installed** (and is not needed — the mock gateway runs
-in-process). **BLOCKED BY Phase 4 (remaining steps 5-7).**
+Step 5 (2026-12-10): the checkout page and service exist. `orders/checkout.py`
+validates each line again at order time (active store/product, available
+stock, buyer != seller — BR-10), detects a price change between display and
+submission by comparing the `P`/`A` the form carried with what the server
+computes now (PRD 5.7; the carried numbers are never used to compute money —
+BR-17, and omitting them is rejected so the check cannot be skipped), enforces
+the `min_order_amount` setting (BR-11, applied to the items subtotal `P`), and
+snapshots `P b B A r C S` through `core.money.breakdown` with an
+`invariant_holds` re-check **before** any row exists. Order + lines +
+`reserve_order_lines` + the `created` payment attempt are then written in one
+`transaction.atomic()` (a failed reservation rolls all of it back), the
+gateway is called **after** that commit through `payments.gateway` only, and
+the returned `authority` + `initiated` status are stored in a second locked
+transaction that also moves the order's payment axis. On `GatewayUnavailable`
+`_compensate` fails the attempt, releases every reservation and cancels the
+order (`pending_payment -> cancelled`, reason `gateway_unavailable`, one
+`order_status_history` row) in one transaction, while the buyer keeps their
+cart (PRD 5.3.3). The cart is cleared only when the payment session actually
+starts. `orders/views.py` + `templates/orders/checkout.html` provide
+`/checkout/` (breakdown, rules summary per BR-41 with a link to `/rules/`,
+delivery note, pay button that disables itself on submit per PRD 5.3.2) and
+`/checkout/start/`; an idempotency key per page load makes a double submit
+answer with the same order, payment and pay URL (AC-04). `orders/tests_checkout.py`
+adds 28 tests; 206 pass in both runners (T-02 100/100, AC-03 20/20). Design
+choices recorded honestly: BR-11's minimum applies to `P` (a buyer fee cannot
+push a small order over the line), `raw_response` stores only the gateway's
+`pay_url` (no card data), and `CALLBACK_PATH` (`/payment/callback/`) is
+referenced by checkout but registered by step 6.
+
+Still **not** built as of step 5: the callback + verify endpoint (step 6) and
+the named tests T-04/T-05/T-06/T-34/T-36 (step 7). `PAYMENT_MODE` also gates
+the mock payment URLs; `httpx` is **not installed** (and is not needed — the
+mock gateway runs in-process). **BLOCKED BY Phase 4 (remaining steps 6-7).**
 
 ### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED** (unchanged status, scheduler entry point changed; re-verified 2026-12-02)
 
@@ -336,7 +366,7 @@ No wallet views, no payout request flow, no IBAN validation, no encryption code.
 | HTTPS / HSTS | **DONE (was NOT STARTED)** | `config/settings.py:22-25` sets `SECURE_SSL_REDIRECT`, one-year HSTS (subdomains/preload) and secure cookies when `DEBUG` is off; `core/tests_security.py` checks it. Re-verified 2026-12-02 |
 | Callback rate limiting / disclosure | **N/A yet** | no callback endpoint exists. **BLOCKED BY Phase 4** |
 | Mock endpoints only in mock mode | **DONE (2026-12-06)** | Dev Inbox 404s in live (tested); the startup guard (`core/startup.py`) refuses to start live with mock switches; and since Phase 4 step 4 the five `/mock-gateway/*` endpoints are included only when `PAYMENT_MODE=mock` **and** re-checked per view — `test_every_mock_endpoint_is_404_in_live_mode` sweeps all six method/path combos in live mode |
-| Idempotency via unique keys | **DONE in DB, untested in app** | all unique constraints verified live; no financial operation exists to use them. **BLOCKED BY Phase 4–8** |
+| Idempotency via unique keys | **DONE in DB + checkout (2026-12-10)** | all unique constraints verified live; `orders/checkout.py` now uses `shop_order.idempotency_key`/`payment.idempotency_key` for the double-submit guard and is tested (AC-04: same key twice ⇒ one order, one reservation, same pay URL). Payment-verify idempotency (already-`paid` returns the stored result) remains **BLOCKED BY Phase 4 step 6** |
 | Audit Log cannot be edited/deleted | **DONE** | DB triggers verified live again with `scripts/check_db_guards.sql` (UPDATE/DELETE rejected) |
 | Alerts for suspicious patterns (SEC-11) | **NOT STARTED** | only the existing security audit rows; no payment/IBAN/refund events exist. **BLOCKED BY Phase 4–8** |
 | Two admin accounts planned | **PARTIAL / not done as written** | `seed_demo` creates two **mock-mode demo** admins (`09000000000`, `09000000009`); there is no live-mode admin bootstrap and no two-admin separation of duties |

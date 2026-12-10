@@ -77,5 +77,6 @@
   <li><strong>مبلغ قابل پرداخت: {{ amount_a|toman }} تومان</strong></li>
 </ul>
 <p><small>این سبد هنوز موجودی را رزرو نکرده است؛ رزرو در مرحله پرداخت انجام می‌شود.</small></p>
+<p><a href="{% url 'checkout' %}"><strong>ادامه به پرداخت</strong></a></p>
 {% endif %}
 {% endblock %}

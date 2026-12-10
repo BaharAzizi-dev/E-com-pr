@@ -9,6 +9,7 @@ from core.dev_views import dev_inbox
 urlpatterns = [
     path('', include('catalog.urls')),
     path('cart/', include('cart.urls')),
+    path('', include('orders.urls')),
     path('rules/', TemplateView.as_view(template_name='rules.html'), name='rules'),
     path('accounts/otp/request/', accounts_views.RequestOtpView.as_view(), name='otp_request'),
     path('accounts/otp/verify/', accounts_views.VerifyOtpView.as_view(), name='otp_verify'),

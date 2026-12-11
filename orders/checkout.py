@@ -24,10 +24,14 @@ attempt, releases the reservations and cancels the order in one transaction
 (PRD 5.3.3 "Gateway unavailable at checkout"); the buyer keeps their cart and
 can simply retry.
 
-The callback route itself (``CALLBACK_PATH``) is registered by step 6 of
-Phase 4; checkout only builds the absolute URL so no adapter ever hardcodes
-one.
+The callback route itself (``CALLBACK_PATH``) is registered by
+``payments/urls.py`` (Phase 4 step 6) as ``payment_callback``; checkout only
+builds the absolute URL so no adapter ever hardcodes one. Step 6 also added
+:func:`retry_payment`, the "``failed``; retry allowed until TTL" half of
+PRD 5.3.3: a declined order gets a fresh payment session of its own while
+the original reservation stays untouched.
 """
+import uuid
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -47,6 +51,7 @@ from inventory.services import (
 )
 from orders.models import Order, OrderItem, Payment
 from orders.services import transition_order
+from payments.events import write_payment_event
 from payments.gateway import GatewayError, get_gateway
 
 # Registered in config/urls.py by Phase 4 step 6 as ``payment_callback``.
@@ -295,6 +300,12 @@ def _persist_success(order, payment, created):
         locked_payment.save(
             update_fields=['authority', 'status', 'raw_response', 'updated_at']
         )
+        # PRD 12.7 PaymentEvent: one row per started session, written in the
+        # same transaction that stores the authority.
+        write_payment_event(locked_payment.id, 'request', {
+            'amount': locked_payment.amount,
+            'authority': locked_payment.authority,
+        })
 
         locked_order = Order.objects.select_for_update().get(pk=order.pk)
         if locked_order.order_status != 'pending_payment':
@@ -433,6 +444,123 @@ def checkout(
         )
     except GatewayError as exc:
         _compensate(order, payment)
+        raise CheckoutError(
+            GATEWAY_UNAVAILABLE_MESSAGE, code='gateway_unavailable'
+        ) from exc
+
+    order, payment = _persist_success(order, payment, created)
+    return CheckoutResult(
+        order=order, payment=payment, pay_url=created.pay_url, replayed=False
+    )
+
+
+def _fail_attempt(payment, order):
+    """Fail a just-created attempt without touching the order's life cycle.
+
+    Used by :func:`retry_payment`: a gateway outage during a retry fails the
+    new attempt and puts the payment axis back to ``failed`` so the buyer may
+    try again — a retry never cancels the order; only the TTL does
+    (PRD 5.3.3).
+    """
+    with transaction.atomic():
+        locked_payment = Payment.objects.select_for_update().get(pk=payment.pk)
+        if locked_payment.status == 'created':
+            locked_payment.status = 'failed'
+            locked_payment.failure_reason = 'gateway_unavailable'
+            locked_payment.save(
+                update_fields=['status', 'failure_reason', 'updated_at']
+            )
+        locked_order = Order.objects.select_for_update().get(pk=order.pk)
+        if locked_order.payment_status == 'initiated':
+            locked_order.payment_status = 'failed'
+            locked_order.save(update_fields=['payment_status'])
+
+
+def retry_payment(user_id, *, order_id, callback_url):
+    """Start a fresh payment session for a declined order (PRD 5.3.3, US-B05).
+
+    "``failed``; retry allowed until TTL": every retry is a NEW payment
+    attempt with its own row and idempotency key, so the decline evidence
+    stays and ``one_paid_payment_per_order`` (BR-18) still holds when the
+    retry is verified. The order's reservation is never touched here — one
+    reservation runs from checkout to paid (T-04).
+
+    Refuses anything else with a clear message: not the buyer's order, not
+    ``pending_payment``, no ``failed`` payment to retry, or past the TTL
+    (releasing and cancelling an expired order is the Phase 5 job,
+    BLOCKED BY). An attempt row left ``created`` by a crash is failed after
+    a 2-minute grace window so it can never lock the buyer out.
+    """
+    if not (callback_url or '').strip():
+        raise CheckoutError(
+            'آدرس بازگشت پرداخت ارسال نشده است.', code='callback_missing'
+        )
+    try:
+        gateway = get_gateway()
+    except GatewayError as exc:
+        # Refuse before any row exists — same fail-fast rule as checkout.
+        raise CheckoutError(
+            GATEWAY_UNAVAILABLE_MESSAGE, code='gateway_unavailable'
+        ) from exc
+
+    with transaction.atomic():
+        order = Order.objects.select_for_update().filter(pk=order_id).first()
+        if order is None or str(order.buyer_id) != str(user_id):
+            # Identical message for "no such order" and "not yours": the
+            # endpoint must not disclose which orders exist.
+            raise CheckoutError('سفارش یافت نشد.', code='order_not_found')
+        if order.order_status != 'pending_payment':
+            raise CheckoutError(
+                'این سفارش دیگر پرداخت نمی‌پذیرد.', code='order_not_pending'
+            )
+        if order.payment_status != 'failed':
+            raise CheckoutError(
+                'پرداخت این سفارش قابل تلاش مجدد نیست.', code='not_retryable'
+            )
+        if timezone.now() >= order.expires_at:
+            raise CheckoutError(
+                'مهلت پرداخت این سفارش تمام شده است.', code='order_expired'
+            )
+        latest = order.payments.order_by('-id').first()
+        if latest is not None and latest.status == 'initiated':
+            # Double click or a reopened page: the session already exists.
+            return CheckoutResult(
+                order=order,
+                payment=latest,
+                pay_url=(latest.raw_response or {}).get('pay_url'),
+                replayed=True,
+            )
+        if latest is not None and latest.status == 'created':
+            if timezone.now() - latest.created_at < timedelta(seconds=120):
+                raise CheckoutError(
+                    'پرداخت در حال آماده‌سازی است؛ چند لحظه بعد دوباره تلاش کنید.',
+                    code='retry_in_progress',
+                )
+            # A crashed attempt must not lock the buyer out forever.
+            latest.status = 'failed'
+            latest.failure_reason = 'attempt_interrupted'
+            latest.save(
+                update_fields=['status', 'failure_reason', 'updated_at']
+            )
+        payment = Payment.objects.create(
+            order_id=order.id,
+            provider=_provider(),
+            amount=order.amount_a,
+            status='created',
+            idempotency_key=f'retry:{order.id}:{uuid.uuid4().hex}',
+        )
+        order.payment_status = 'initiated'
+        order.save(update_fields=['payment_status'])
+
+    try:
+        created = gateway.create_payment(
+            amount=order.amount_a,
+            callback_url=callback_url,
+            order_id=order.id,
+            description=f'سفارش {order.order_number}',
+        )
+    except GatewayError as exc:
+        _fail_attempt(payment, order)
         raise CheckoutError(
             GATEWAY_UNAVAILABLE_MESSAGE, code='gateway_unavailable'
         ) from exc

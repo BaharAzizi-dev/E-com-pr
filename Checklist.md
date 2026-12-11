@@ -160,8 +160,25 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 > click. On `GatewayUnavailable` the attempt fails, the reservations are
 > released and the order is cancelled in one transaction (PRD 5.3.3), while
 > the buyer keeps their cart.
-> Steps 6-7 (callback and verify, the named tests) are not built
-> yet, so the verify items below stay unticked.
+> Steps 6 added the callback + verify endpoint: `/payment/callback/`
+> (`payment_callback`, registered from `CALLBACK_PATH` so the route can never
+> drift from the URL checkout handed the adapter) looks the payment up by
+> `authority` **only**, is rate-limited per IP and per authority before any
+> lookup (`core/ratelimit.py`, shared with OTP), records the received
+> `Status` without ever obeying it, verifies server-to-server through the
+> adapter, and applies every `paid` effect — payment row, the order's three
+> axes via `transition_order`, all reservation commits and the Audit Log row
+> — in ONE transaction (`payments/verify.py`; the ledger entries of PRD
+> 5.3.1 step 7 are **BLOCKED BY Phase 5** and are not faked). Unknown or
+> foreign authorities are rejected with a `security.forged_callback` audit
+> row and a fixed page that reflects nothing; repeated callbacks return the
+> stored result with no side effects and no second verify call. The result
+> page (`templates/payments/result.html`) reads only the database and shows
+> successful / failed-with-retry / under review; the retry button starts a
+> **new** payment attempt for the same order and reservation until the TTL
+> (`orders/checkout.py::retry_payment`).
+> Step 7 (the named tests T-04/T-05/T-06/T-34 and the AC-05 leftovers) is
+> not built yet, so the last item below stays unticked.
 
 **Checkout**
 
@@ -190,12 +207,12 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 
 **Verify and idempotency**
 
-- [ ] Callback looks up by `authority` only and trusts no query parameter; rate limited; discloses nothing
-- [ ] Verify server-to-server; `paid` needs success, amount match and authority belonging to this order
-- [ ] Verify reads the payment under `SELECT ... FOR UPDATE`; already `paid` returns the stored result with no side effects
-- [ ] All effects of `paid` in one transaction: statuses, reservation commit, ledger entries, Audit Log
-- [ ] Result page reads the database, never the URL; shows successful, failed with retry, or under review
-- [ ] Unknown or foreign `authority` rejected with a security event
+- [x] Callback looks up by `authority` only and trusts no query parameter; rate limited; discloses nothing — evidence 2026-12-10 (step 6): `payments/views.py::payment_callback` parses `Authority` for lookup and `Status` **for the event row only**, rate limits *before* the lookup through `core/ratelimit.py` (`callback:ip:` 30/h, `callback:authority:` 10/h on the schema's `otp_rate_counter`, whose `counter_key` is free-form — the counter moved unchanged out of `accounts.otp`), then hands off to `payments/verify.py::handle_callback`; the rejection renders one fixed sentence with HTTP 404 and reflects nothing. Tests: `test_rate_limit_blocks_a_callback_flood_before_any_lookup` (31st request → 429 + `security.callback_rate_limited`, and **exactly** 30 forged events — the blocked request never reached a lookup), `test_rejection_discloses_nothing` (no authority, order number or amount in the page), `test_status_ok_alone_never_marks_a_payment_paid` (the lying `Status=OK` is recorded in `payment_event` and still yields `not_paid`)
+- [x] Verify server-to-server; `paid` needs success, amount match and authority belonging to this order — evidence 2026-12-10 (step 6): `payments/verify.py::handle_callback` calls `gateway.verify(authority=…, expected_amount=payment.amount)` through `payments.gateway` only; the authority→payment lookup *is* the ownership check (authorities are UNIQUE), and the mock answers `paid` only when its transaction is paid **and** the amount equals what we passed (`payments/tests_mock_gateway.py::test_verify_with_a_wrong_amount_never_returns_paid`); `test_verify_receives_the_stored_amount` asserts the adapter receives exactly the stored `authority`/`amount` pair and that its `paid` answer stores `ref_id` + `gateway_fee` (BR-16, BR-28)
+- [x] Verify reads the payment under `SELECT ... FOR UPDATE`; already `paid` returns the stored result with no side effects — evidence 2026-12-10 (step 6): `handle_callback` locks the payment in the receipt transaction and again in the outcome transaction, re-checking `status == 'paid'` before applying anything; `test_repeated_callback_after_paid_skips_the_gateway` patches `payments.verify.get_gateway` with `side_effect=AssertionError` so **any** gateway call fails the test, then proves the page still renders the paid state with one `verify` event, one `payment.paid` audit row and one stock commit
+- [ ] All effects of `paid` in one transaction: statuses, reservation commit, ledger entries, Audit Log — **PARTIAL 2026-12-10 (step 6):** `payments/verify.py::_commit_paid` runs payment → `paid` (+`ref_id`, `gateway_fee`, `paid_at`), `transition_order(..., 'awaiting_seller')` (three axes in one UPDATE + history row), every active `commit_reservation` (repeat-safe) and the `payment.paid` Audit Log row inside ONE `transaction.atomic()` with a fixed lock order (payment → order → reservation); test `test_s1_success_pays_the_order_and_commits_stock_once` asserts all of it. **The ledger entries remain BLOCKED BY Phase 5 (F-14)** — no ledger row is written or faked, so the item stays unticked until the Phase 5 posting exists
+- [x] Result page reads the database, never the URL; shows successful, failed with retry, or under review — evidence 2026-12-10 (step 6): `templates/payments/result.html` renders from `payment`/`order` rows only; `test_result_page_reads_the_database_not_the_query` fires `Status=Failed` at a paid payment and still gets the success page with the **stored** `ref_id` and order number; `test_s2_decline_fails_the_payment_and_keeps_the_reservation` asserts the failed page and its retry form (`payment_retry`), `test_verify_unreachable_shows_under_review_never_success_or_failure` and `test_adapter_error_marks_unknown_and_writes_the_admin_alert` assert the under-review page contains neither the success nor the failure sentence
+- [x] Unknown or foreign `authority` rejected with a security event — evidence 2026-12-10 (step 6): `handle_callback` raises `UnknownAuthority` before any write; the view appends one `security.forged_callback` Audit Log row (reason carries the rejected authority, truncated) and answers with the fixed 404 page; tests `test_t06_forged_callback_is_rejected_with_a_security_event` (no state change anywhere, `payment_event` still `['request']`) and `test_foreign_authority_is_rejected_and_logged` (an authority the gateway issued for another order — no payment row of ours — is rejected the same way)
 - [x] Gateway unavailable at checkout: reservation released, order cancelled, clear message — evidence 2026-12-10 (step 5): `orders/checkout.py::_compensate` runs in one transaction (payment → `failed` + `failure_reason=gateway_unavailable`, order payment axis → `failed`, every active reservation released, `pending_payment -> cancelled` with reason `gateway_unavailable` and one `order_status_history` row) while the buyer keeps their cart; tests `test_gateway_unavailable_releases_stock_and_cancels_the_order` (stock back to 0, on-hand untouched, history row asserted) and `test_gateway_unavailable_shows_a_clear_message` (the fixed Persian message is what the buyer sees)
 - [ ] Tests: T-04, T-05, T-06, T-34, AC-05
 

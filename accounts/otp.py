@@ -9,6 +9,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.validators import validate_iranian_mobile
+from core.ratelimit import rate_limit_hit
 
 logger = logging.getLogger(__name__)
 
@@ -50,18 +51,9 @@ def _rate_key_ip(ip, action):
 
 
 def _check_rate_limit(key, max_hits, window_minutes=60):
-    if not key:
-        return True
-    now = timezone.now()
-    window_start = now.replace(second=0, microsecond=0) - timedelta(minutes=now.minute % window_minutes)
-    with connection.cursor() as cur:
-        cur.execute(
-            'INSERT INTO otp_rate_counter (counter_key, window_start, hits) VALUES (%s, %s, 1) '
-            'ON CONFLICT (counter_key, window_start) DO UPDATE SET hits = otp_rate_counter.hits + 1 RETURNING hits',
-            [key, window_start],
-        )
-        hits = cur.fetchone()[0]
-    return hits <= max_hits
+    # The counter itself lives in core.ratelimit so the payment callback
+    # (SEC-07) shares one implementation (Phase 4 step 6).
+    return rate_limit_hit(key, max_hits, window_minutes)
 
 
 def create_otp(phone, ip=None):

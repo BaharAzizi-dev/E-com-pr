@@ -198,6 +198,7 @@ detected. No Phase 4 code existed yet at that point.
 | 3 | `payments` app with the `PaymentGateway` interface: four abstract methods (`create_payment`, `verify`, `inquire`, `refund` — the PRD's `createPayment` etc.) with keyword-only inputs matching PRD 12.2, frozen result dataclasses (`CreatePaymentResult`, `VerifyResult`, `InquireResult`, `RefundResult`) limited to `authority`/`pay_url`/`ref_id`/`fee`/`status`/`refund_ref`, `UnavailableGateway` (raises `GatewayUnavailable`, touches nothing) and `get_gateway()` selecting by `PAYMENT_MODE` (`mock`/`live` → refusing adapter for now; unknown mode refused, never silently mocked) | `payments/gateway.py`, `payments/tests_gateway.py` (9 tests: contract, partial-adapter `TypeError`, signature shapes, immutability, live/mock/unknown selection, source scan proving no app module names a concrete adapter) | **144 passed** |
 | 4 | Mock gateway: real migration `payments.0001` creating `mock_gateway.mock_transaction` (mock mode only, DDL identical to `core/sql/schema.sql`, applied to the dev DB too); `mock_service.py` (raw SQL, gateway-side store: authority-once, verify rules, `min(round(amount×1%), 60000)` fee, `MOCK_REFUND_MODE` refunds); `MockGateway` adapter; five PRD endpoints with per-view live-mode 404; pay page with scenario buttons and no card fields; scenarios S1-S6/S10/S12; callback delivery simulated in-process (no `httpx`) | `payments/migrations/0001_create_mock_gateway.py`, `mock_service.py`, `mock_gateway.py`, `mock_views.py`, `mock_urls.py`, `templates/payments/mock_pay.html`, `config/urls.py` conditional include; `payments/tests_mock_gateway.py` (34 tests incl. every scenario and the live-mode 404 sweep) | **178 passed** |
 | 5 | Checkout page + service: `orders/checkout.py` revalidates every line (active store/product, stock, BR-10), detects a price change between display and submission (PRD 5.7, displayed numbers never compute money — BR-17), enforces the `min_order_amount` setting (BR-11), snapshots `P b B A r C S` through `core.money.breakdown` with an `invariant_holds` re-check, then writes order + lines + reservation + the `created` payment attempt in **one** transaction and calls the gateway after the commit through `payments.gateway` only (authority stored → `initiated`, attempt row proven to exist before the call); `GatewayUnavailable` ⇒ one transaction fails the attempt, releases the reservations and cancels the order (reason `gateway_unavailable`, one history row) while the buyer keeps the cart; idempotency-key replay answers with the same order/payment/pay URL; cart cleared only when the session starts; `orders/views.py` + `orders/urls.py` + `templates/orders/checkout.html` (breakdown, BR-41 rules summary linking `/rules/`, delivery note, pay button that disables itself on submit, no card fields), routes added to `config/urls.py`, cart page links to `/checkout/` | `orders/checkout.py`, `orders/views.py`, `orders/urls.py`, `templates/orders/checkout.html`, `templates/cart/cart.html`; `orders/tests_checkout.py` (28 tests: AC-04 idempotency at service and HTTP level, displayed = stored = adapter amount, price-change warning, minimum from settings, forged client amounts ignored, gateway-unavailable compensation with history row, BR-10 own store, inactive/stock/empty rejections, snapshot math, TTL/order number, note validation) | **206 passed** |
+| 6 | Callback + verify: `payments/urls.py` registers `CALLBACK_PATH` as `payment_callback` (consistency test vs the constant checkout hands the adapter); `payments/views.py` rate limits per IP (30/h) and per authority (10/h) **before** any lookup (`core/ratelimit.py` — the OTP windowed counter moved unchanged out of `accounts.otp`), parses `Authority` for lookup and `Status` for the event row only, and renders one fixed 404 sentence for unknown/foreign authorities plus a `security.forged_callback` audit row; `payments/verify.py` verifies server-to-server with `expected_amount = payment.amount`, locks the payment `FOR UPDATE`, re-checks `paid` before applying anything, and applies all `paid` effects (payment + `ref_id`/`gateway_fee`/`paid_at`, `transition_order → awaiting_seller` three axes in one UPDATE, every `commit_reservation`, `payment.paid` audit row) in ONE transaction — ledger entries **BLOCKED BY Phase 5**, not faked; declines end `failed` with the reservation held for retry, verify errors/amount mismatch end `unknown` (+ `payment.verify_error` admin-alert row), a paid-but-cancelled order ends `unknown(order_not_accepting)`; result page from DB only (paid / failed-with-retry / under review); retry (`orders/checkout.py::retry_payment` + `payment_retry` POST route) starts a NEW attempt for the same order/reservation until TTL, refusing non-buyers, non-failed states and expired orders; `payment_event` rows written for request/callback/verify | `core/ratelimit.py`, `payments/events.py`, `payments/verify.py`, `payments/views.py`, `payments/urls.py`, `templates/payments/result.html`, `config/urls.py`, `orders/checkout.py` (retry + request event), `orders/views.py`, `orders/urls.py`, `accounts/otp.py` (delegate); `payments/tests_callback.py` (22 tests: T-05 five identical callbacks, T-06 forged + foreign authority, `Status=OK` never pays, S2 decline keeps stock, S2→retry→S1→paid, S5/S6, verify-error/adapter-error under review, cancelled-order guard, no second gateway call after paid, rate-limit flood, disclosure, no card data, retry guards) | **228 passed** |
 
 Step 1 full checks (2026-12-05): `pytest` **124 passed** (117 + 7 new, T-02 still
 **100/100**, AC-03 still **20/20**); `manage.py test` **Ran 124 tests, OK** (exit 0) with
@@ -259,11 +260,34 @@ checked out twice. `CALLBACK_PATH = '/payment/callback/'` is referenced by
 checkout but registered by step 6; the mock gateway stores it and the route
 does not exist yet.
 
+Step 6 full checks (2026-12-11): `pytest` **228 passed** (22 new callback/
+verify tests, 291 subtests); `manage.py test` **Ran 228 tests, OK** with T-02
+**100/100** and AC-03 **20/20**; `ruff check .` All checks passed;
+`manage.py check` no issues; `makemigrations --check --dry-run` No changes
+detected. **One fix loop, and it was in the test, not the product:** the T-05
+test forgot to mark the gateway transaction paid before firing its five
+callbacks, so verify honestly answered `not_paid` and the page rendered
+"failed" five times (each render also carried a fresh CSRF token because the
+test used a new client per request). The test now pays gateway-side without
+following the browser return — so it controls exactly how many callbacks
+arrive — and reuses one client; no assertion was weakened and no product
+code changed. Three decisions worth recording: an already-`paid` payment
+answers from storage and **never** calls the gateway again (a test patches
+`payments.verify.get_gateway` to explode on any call); a verified payment
+whose order is no longer `pending_payment` becomes
+`unknown(order_not_accepting)` with an audit row rather than violating the
+`axes_consistent` CHECK (the surplus refund is P1 F-24); and the retry window
+closes at the TTL even though releasing/cancelling the expired order is the
+Phase 5 job (BLOCKED BY).
+
 Money math (step 2), the `PaymentGateway` interface (step 3), the mock
-gateway with its `mock_gateway.mock_transaction` migration (step 4) and the
-checkout page/service (step 5) are built; callback + verify (step 6) and
-T-04/T-05/T-06/T-34/T-36 plus the AC-05 payment criteria (step 7) are **not
-built yet**. Gate G3 stays unmet until Phase 5 (T-07, T-18, T-32).
+gateway with its `mock_gateway.mock_transaction` migration (step 4), the
+checkout page/service (step 5) and the callback + verify endpoint (step 6)
+are built; T-04/T-05/T-06/T-34/T-36 plus the AC-05 payment criteria
+(step 7) are **not built yet** — the behaviours are tested under descriptive
+names, the PRD-numbered names and prints come with step 7, and T-04's ledger
+half plus T-07/T-18/T-32 stay **BLOCKED BY Phase 5**. Gate G3 stays unmet
+until Phase 5 (T-07, T-18, T-32).
 
 ---
 

@@ -1,0 +1,57 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block content %}
+<h2>نتیجه پرداخت</h2>
+
+{# Every number below comes from the database, never from the callback URL
+   (PRD 5.3.1 step 8). The states are PRD 609: successful / failed with
+   retry / under review. #}
+{% if state == 'paid' %}
+<p role="status">پرداخت با موفقیت انجام شد.</p>
+<div class="table-wrap">
+<table>
+<tr><th scope="col">سفارش</th><td>{{ order.order_number }}</td></tr>
+<tr><th scope="col">مبلغ</th><td>{{ payment.amount|toman }} تومان</td></tr>
+{% if payment.ref_id %}
+<tr><th scope="col">کد پیگیری</th><td>{{ payment.ref_id }}</td></tr>
+{% endif %}
+{% if payment.gateway_fee is not None %}
+<tr><th scope="col">کارمزد درگاه</th><td>{{ payment.gateway_fee|toman }} تومان</td></tr>
+{% endif %}
+</table>
+</div>
+<p>سفارش شما به فروشنده ارسال شد.</p>
+
+{% elif state == 'failed' %}
+<p role="alert">پرداخت انجام نشد.</p>
+<p>سفارش {{ order.order_number }} همچنان در انتظار پرداخت است؛ تا پایان مهلت سفارش می‌توانید دوباره تلاش کنید.</p>
+{% if can_retry %}
+<form method="post" action="{% url 'payment_retry' order.id %}" id="retry-form">
+{% csrf_token %}
+<button type="submit" id="retry-btn">تلاش مجدد پرداخت</button>
+</form>
+{% endif %}
+
+{% elif state == 'review' %}
+{# PRD 5.3.3: never a success or a failure the server does not know. #}
+<p role="status">پرداخت شما در حال بررسی است؛ نتیجه نهایی به‌زودی مشخص می‌شود.</p>
+<p>لطفاً کمی بعد این صفحه را دوباره باز کنید.</p>
+
+{% elif state == 'rate_limited' %}
+<p role="alert">تعداد درخواست‌ها بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید.</p>
+
+{% else %}
+{# Rejected: one fixed sentence, nothing reflected back (SEC-07). #}
+<p role="alert">درخواست پرداخت نامعتبر است.</p>
+{% endif %}
+
+{% if state == 'failed' and can_retry %}
+<script>
+  // PRD 5.3.2: the retry button locks after the first click; the server
+  // re-validates the order state anyway.
+  document.getElementById('retry-form').addEventListener('submit', function () {
+    document.getElementById('retry-btn').disabled = true;
+  });
+</script>
+{% endif %}
+{% endblock %}

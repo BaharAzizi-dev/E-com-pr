@@ -384,16 +384,16 @@ immutability triggers plus `stock_bounds` and `one_paid_payment_per_order` were 
 
 - [x] Persian RTL on every screen; Jalali dates; times stored in UTC, shown in Asia/Tehran (NFR-01) — evidence 2026-12-02: `config/settings.py` has `TIME_ZONE = 'Asia/Tehran'` and `USE_TZ = True`; every template except `base.html` extends it (checked by scanning all templates) and `base.html` declares `lang="fa" dir="rtl"`; no template prints a raw `created_at`/`updated_at` — the Jalali filter is used in home, search, product detail, seller products and admin applications.
 - [ ] Works on phone width in current Chrome, Safari, Firefox (NFR-02) — **unticked 2026-12-02**: CSS media queries exist, but no real browser was used and Playwright/Selenium is not installed. Same status as the Phase 0 phone-width item.
-- [ ] Keyboard-operable checkout and payment-result pages, labels and contrast (NFR-08) — **PARTIAL** re-checked 2026-12-02: skip link, visible `:focus-visible` outline, labels on hand-written inputs, `aria-live` messages, `role="alert"` errors and `scope="col"` table headers are in place (`core/tests_accessibility.py`, 5 tests). Checkout and payment-result pages are **BLOCKED BY Phase 3/4**, and a real keyboard/screen-reader/contrast-tool pass has not been done.
+- [ ] Keyboard-operable checkout and payment-result pages, labels and contrast (NFR-08) — **PARTIAL, updated 2026-12-13:** the checkout and payment-result pages now exist; skip link, visible `:focus-visible` outline, labels on hand-written inputs, `aria-live` messages, `role="alert"` errors and `scope="col"` table headers are in place (`core/tests_accessibility.py`, 5 tests). A real keyboard/screen-reader/contrast-tool pass has not been done.
 - [x] Backup taken before each demo and restore tested once (NFR-07) — evidence re-run 2026-12-02: `scripts/backup_db.ps1` and `scripts/restore_db.ps1`; `scripts/test_restore.ps1` dumped the database, restored it into `dorm_marketplace_restore_test`, compared **39 tables and 8 `system_setting` rows**, then dropped the scratch database (`PASS: backup -> restore -> verify`). Note: run it as `& .\scripts\test_restore.ps1`; redirecting its stderr makes PowerShell treat a harmless `dropdb` NOTICE as a failure.
 - [x] Logs contain no OTPs, secrets or card data (NFR-06) — evidence re-checked 2026-12-02: `core/logging_filters.py` masks phones/card numbers/OTP values in messages and exception text; `core/tests_logging.py` (8 tests) forces a failure containing a phone and code and asserts neither reaches the log.
 
 ## P0 test gate
 
 Evidence for each test is a database, ledger or log record, not only a screen.
-**Status 2026-12-02:** only **T-37** is fully covered and **T-23/T-36 are partial**.
-Every other test needs cart/payment/order/refund/payout/report code that does not exist,
-so those rows are **BLOCKED BY Phase 3–9** and stay unticked.
+**Status 2026-12-13:** T-02, T-03, T-04, T-05, T-06, T-07, T-18, T-32, T-34, T-36
+and T-37 are covered (Phase 3–5); T-23 is partial. The remaining rows still need
+Phase 6–9 code and stay unticked; none is faked.
 
 - [ ] T-01 Full purchase, from OTP login to admin marking the payout paid — **BLOCKED BY Phase 3–9**: no cart, payment, order or payout flow exists.
 - [x] T-02 Concurrent last-unit purchase, 100 scripted runs — evidence 2026-12-03: `inventory/tests_concurrency.py`; actual output **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** Uses two threads with a barrier racing one unit of "Last Item Demo"; each run asserts one success, one failure, `stock_reserved == 1`, `stock_reserved <= stock_on_hand`, one active reservation and one `reserve` movement. The test fails if the DB is not PostgreSQL.

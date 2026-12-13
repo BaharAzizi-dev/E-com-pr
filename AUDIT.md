@@ -354,12 +354,15 @@ history row), T-06 (forged → no state change + security event), the S2 →
 retry → S1 → `paid` core of T-04, S5/S6, the rate-limit flood and the
 no-card-data sweep; 228 pass in both runners (T-02 100/100, AC-03 20/20).
 
-Still **not** built as of step 6: the named tests T-04/T-05/T-06/T-34/T-36
-and the AC-05 leftovers (step 7 — the behaviours above are tested, the
-PRD-numbered names, prints and the ledger half of T-04 come with it, the
-latter still **BLOCKED BY Phase 5**). `PAYMENT_MODE` also gates the mock
-payment URLs; `httpx` is **not installed** (and is not needed — the mock
-gateway runs in-process). **BLOCKED BY Phase 4 (remaining step 7).**
+**Step 7 (2026-12-13) closed the named-test gap.** `payments/tests_phase4_named.py`
+adds the PRD-numbered P0 tests T-04 + T-34 S2, T-34 S3, T-34 S4 (Phase 4
+half), T-36, and three AC-05 tests; `orders/tests_checkout.py` adds the AC-04
+cross-store/idempotency/amount-chain test. T-05/T-06 already had named tests.
+The whole suite is now **236 tests** (both runners, exit 0), with T-02
+**100/100** and AC-03 **20/20**. The ledger rows, reconciliation job and TTL
+release remain **BLOCKED BY Phase 5** and are not faked. `PAYMENT_MODE` also
+gates the mock payment URLs; `httpx` is **not installed** (and is not needed —
+the mock gateway runs in-process).
 
 ### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED** (unchanged status, scheduler entry point changed; re-verified 2026-12-02)
 
@@ -434,10 +437,10 @@ G3). Re-checked 2026-12-02.
 |---|---|---|
 | **G1 Login** (week 1) | All three roles sign in with OTP from Dev Inbox | **MET for all three roles.** On a fresh database: admin `09000000000`, seller `09000000011` and buyer `09000000001` all requested an OTP, read it from `/dev/inbox/`, verified (302 → `/`), and reached their role pages (admin 200 / seller 404; seller 200 / admin 404; buyer home 200 / admin 404) |
 | **G2 Stock** (week 4) | T-02 passes 100/100 | **MET 2026-12-03** — `inventory/tests_concurrency.py` printed `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).` T-03 expiry also passes |
-| **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Not met.** Phase 4's checkout, mock gateway, adapter and callback/verify code exists (commits `d2aa3aa..8f4c046`), but the ledger postings and jobs do not: T-07, T-18 and T-32 (and the ledger half of T-04) need **Phase 5** |
+| **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Not met.** T-04, T-05, T-06, T-34 (S2/S3/S4 pre-TTL) and T-36 pass as of 2026-12-13, but T-07, T-18, T-32, T-04's ledger half and T-34's TTL release need **Phase 5** (ledger + jobs); every-ledger-transaction-sums-to-zero cannot be shown before then |
 | **G4 Demo** (week 10) | Demo script end to end | **Not met** — only login, catalog and seller approval can be shown. **BLOCKED BY Phase 9** |
 
-**Updated 2026-12-13:** G1 and G2 remain met (G1 2026-12-02; G2 2026-12-03, re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). The G3 row above now records the Phase 4 code; the ledger and jobs are still Phase 5.
+**Updated 2026-12-13:** G1 and G2 remain met (G1 2026-12-02; G2 2026-12-03, re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the named tests and the suite is **236 tests**; G3 still needs the Phase 5 ledger and jobs.
 
 ---
 

@@ -17,7 +17,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from cart.models import Cart, CartItem
-from cart.services import add_to_cart, cart_summary
+from cart.services import StoreConflict, add_to_cart, cart_summary
 from catalog.models import Category, SellerProfile
 from core.models import Product, Store
 from core.money import breakdown, invariant_holds
@@ -315,6 +315,92 @@ class CheckoutServiceTests(CheckoutTestBase):
         self.assertEqual(StockReservation.objects.count(), 1)
         self.product.refresh_from_db()
         self.assertEqual(self.product.stock_reserved, 1)
+
+    def test_ac04_cross_store_warning_same_key_and_amount_chain(self):
+        """AC-04: cross-store replacement, one-order idempotency and the
+        displayed == stored == adapter amount chain.
+
+        The below-minimum and cart-price rules have their own tests
+        (``test_below_minimum_order_is_rejected``,
+        ``test_price_change_between_display_and_submit_warns_and_creates_nothing``).
+        """
+        now = timezone.now()
+        other_seller = make_user('09160000023', roles=('buyer', 'seller'))
+        SellerProfile.objects.create(
+            user_id=other_seller.id,
+            store_name='Other Store',
+            description='',
+            activity_category=self.category.name,
+            dorm_building='D2',
+            review_status='approved',
+            terms_accepted_at=now,
+        )
+        other_store = Store.objects.create(
+            seller_id=other_seller.id,
+            category_id=self.category.id,
+            name='Other Store',
+            description='',
+            status='active',
+        )
+        other_product = Product.objects.create(
+            store_id=other_store.id,
+            category_id=self.category.id,
+            name='Other Product',
+            description='',
+            price=200_000,
+            stock_on_hand=3,
+            stock_reserved=0,
+            is_active=True,
+        )
+
+        # adding a second store's product warns and changes nothing
+        with self.assertRaises(StoreConflict):
+            add_to_cart(self.buyer.id, other_product.id, quantity=1)
+        summary = cart_summary(self.buyer.id)
+        self.assertEqual(summary['cart'].store_id, self.store.id)
+        self.assertEqual([line.product_id for line in summary['items']],
+                         [self.product.id])
+
+        # only explicit confirmation replaces the cart
+        add_to_cart(
+            self.buyer.id, other_product.id, quantity=1, replace=True
+        )
+        summary = cart_summary(self.buyer.id)
+        self.assertEqual(summary['cart'].store_id, other_store.id)
+        self.assertEqual([line.product_id for line in summary['items']],
+                         [other_product.id])
+
+        # the displayed page, the stored order and the adapter all agree
+        client = self.buyer_client()
+        key, subtotal, amount = self.hidden_fields(
+            client.get('/checkout/').content.decode()
+        )
+        gateway = RecordingGateway()
+        with mock.patch('orders.checkout.get_gateway', return_value=gateway):
+            first = client.post('/checkout/start/', {
+                'idempotency_key': key,
+                'displayed_subtotal': subtotal,
+                'displayed_amount': amount,
+                'delivery_note': '',
+            })
+            second = client.post('/checkout/start/', {
+                'idempotency_key': key,
+                'displayed_subtotal': subtotal,
+                'displayed_amount': amount,
+                'delivery_note': '',
+            })
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(first['Location'], second['Location'])
+        self.assertEqual(Order.objects.count(), 1)
+        self.assertEqual(Payment.objects.count(), 1)
+        self.assertEqual(StockReservation.objects.count(), 1)
+        order = Order.objects.get()
+        payment = Payment.objects.get()
+        self.assertEqual(order.subtotal_p, subtotal)
+        self.assertEqual(order.amount_a, amount)
+        self.assertEqual(payment.amount, amount)
+        self.assertEqual(gateway.calls[0]['amount'], amount)
+        self.assertEqual(gateway.calls[0]['stored_amount'], amount)
 
     def test_double_post_of_the_same_form_creates_one_order(self):
         client = self.buyer_client()

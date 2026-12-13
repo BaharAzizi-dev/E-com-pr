@@ -15,7 +15,7 @@ Tick an item only when it works end to end and its evidence exists: a database r
 | G3 Payment | Week 6 | T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass and every ledger transaction sums to zero |
 | G4 Demo | Week 10 | Demo script runs end to end with no manual database edits |
 
-**Gate status on 2026-12-13 (re-verified, supersedes the 2026-12-03 note):** **G1 and G2 are met.** G1 was verified for all three roles through the real OTP flow on 2026-12-02. G2 was met on 2026-12-03 because T-02 passed **100/100** runs on PostgreSQL, T-03 (expiry) passed (`inventory/tests_expiry.py`), and AC-03's exact 3-unit/two-buyer race passed **20/20** (`inventory/tests_concurrency.py`); both printed the same results in the 2026-12-13 STEP 0 run. Phase 3's inventory and cart work is complete on `feat/phase3-inventory-cart`. Phase 4's checkout, mock gateway, adapter and callback/verify code is committed through step 6 (`d2aa3aa..8f4c046`, 2026-12-05..11); **no step-7 commit exists in git** and the suite is **228 tests**, not the 237 named in the Phase 4 report (see PROGRESS.md, 2026-12-13). **G3 and G4 are not met.** G3 still needs T-07, T-18 and T-32 plus the ledger half of T-04, all of which need Phase 5; G4 needs the later phases and demo tooling.
+**Gate status on 2026-12-13 (re-verified, supersedes the 2026-12-03 note):** **G1 and G2 are met.** G1 was verified for all three roles through the real OTP flow on 2026-12-02. G2 was met on 2026-12-03 because T-02 passed **100/100** runs on PostgreSQL, T-03 (expiry) passed (`inventory/tests_expiry.py`), and AC-03's exact 3-unit/two-buyer race passed **20/20** (`inventory/tests_concurrency.py`); both printed the same results in the 2026-12-13 STEP 0 run. Phase 3's inventory and cart work is complete on `feat/phase3-inventory-cart`. Phase 4's checkout, mock gateway, adapter and callback/verify code is committed through step 6 (`d2aa3aa..8f4c046`, 2026-12-05..11); **step 7 (the PRD-named tests) was added on 2026-12-13 and the suite is now 236 tests** (see PROGRESS.md, 2026-12-13). **G3 and G4 are not met.** G3 still needs T-07, T-18 and T-32 plus the ledger half of T-04 and the T-34 S4 TTL release, all of which need Phase 5; G4 needs the later phases and demo tooling.
 
 No P1 work starts until G3 is passed and the week-9 items are done.
 
@@ -177,8 +177,13 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 > successful / failed-with-retry / under review; the retry button starts a
 > **new** payment attempt for the same order and reservation until the TTL
 > (`orders/checkout.py::retry_payment`).
-> Step 7 (the named tests T-04/T-05/T-06/T-34 and the AC-05 leftovers) is
-> not built yet, so the last item below stays unticked.
+> Step 7 (2026-12-13) added the PRD-named P0 tests that were missing:
+> `payments/tests_phase4_named.py` covers T-04 + T-34 S2, T-34 S3, T-34 S4
+> (only the Phase 4 half: the TTL release is BLOCKED BY Phase 5), T-36,
+> AC-05 success, AC-05 forged/repeated callbacks and AC-05 lost/abandoned
+> payments; `orders/tests_checkout.py` adds the AC-04 cross-store +
+> idempotency + amount-chain test. The ledger rows, reconciliation job and
+> TTL release stay **BLOCKED BY Phase 5** and are not faked.
 
 **Checkout**
 
@@ -214,7 +219,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [x] Result page reads the database, never the URL; shows successful, failed with retry, or under review — evidence 2026-12-10 (step 6): `templates/payments/result.html` renders from `payment`/`order` rows only; `test_result_page_reads_the_database_not_the_query` fires `Status=Failed` at a paid payment and still gets the success page with the **stored** `ref_id` and order number; `test_s2_decline_fails_the_payment_and_keeps_the_reservation` asserts the failed page and its retry form (`payment_retry`), `test_verify_unreachable_shows_under_review_never_success_or_failure` and `test_adapter_error_marks_unknown_and_writes_the_admin_alert` assert the under-review page contains neither the success nor the failure sentence
 - [x] Unknown or foreign `authority` rejected with a security event — evidence 2026-12-10 (step 6): `handle_callback` raises `UnknownAuthority` before any write; the view appends one `security.forged_callback` Audit Log row (reason carries the rejected authority, truncated) and answers with the fixed 404 page; tests `test_t06_forged_callback_is_rejected_with_a_security_event` (no state change anywhere, `payment_event` still `['request']`) and `test_foreign_authority_is_rejected_and_logged` (an authority the gateway issued for another order — no payment row of ours — is rejected the same way)
 - [x] Gateway unavailable at checkout: reservation released, order cancelled, clear message — evidence 2026-12-10 (step 5): `orders/checkout.py::_compensate` runs in one transaction (payment → `failed` + `failure_reason=gateway_unavailable`, order payment axis → `failed`, every active reservation released, `pending_payment -> cancelled` with reason `gateway_unavailable` and one `order_status_history` row) while the buyer keeps their cart; tests `test_gateway_unavailable_releases_stock_and_cancels_the_order` (stock back to 0, on-hand untouched, history row asserted) and `test_gateway_unavailable_shows_a_clear_message` (the fixed Persian message is what the buyer sees)
-- [ ] Tests: T-04, T-05, T-06, T-34, AC-05
+- [ ] Tests: T-04, T-05, T-06, T-34, AC-05 — **PARTIAL 2026-12-13 (step 7):** `payments/tests_phase4_named.py` adds `test_t04_t34_s2_decline_then_retry_pays_exactly_once`, `test_t34_s3_user_cancel_fails_the_attempt_and_allows_retry`, `test_t34_s4_abandoned_payment_waits_for_the_phase5_ttl_release`, `test_ac05_success_stores_ref_fee_and_commits_stock_once`, `test_ac05_forged_and_repeated_callbacks_create_no_extra_effects` and `test_ac05_lost_and_abandoned_payments_wait_for_phase5_jobs`; T-05/T-06 retain their existing named tests. The ledger rows, inquiry job and TTL release are **BLOCKED BY Phase 5**, so this item stays unticked.
 
 ## Background jobs and double-entry ledger (F-10, F-14)
 
@@ -392,9 +397,9 @@ so those rows are **BLOCKED BY Phase 3–9** and stay unticked.
 - [ ] T-01 Full purchase, from OTP login to admin marking the payout paid — **BLOCKED BY Phase 3–9**: no cart, payment, order or payout flow exists.
 - [x] T-02 Concurrent last-unit purchase, 100 scripted runs — evidence 2026-12-03: `inventory/tests_concurrency.py`; actual output **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** Uses two threads with a barrier racing one unit of "Last Item Demo"; each run asserts one success, one failure, `stock_reserved == 1`, `stock_reserved <= stock_on_hand`, one active reservation and one `reserve` movement. The test fails if the DB is not PostgreSQL.
 - [x] T-03 Reservation expiry — evidence 2026-12-03: `inventory/tests_expiry.py::test_t03_expiry_frees_stock_cancels_order_and_writes_movement` (status `expired`, stock freed, order `cancelled`, `StockMovement`), plus idempotency, still-inside-TTL and in-flight-payment tests. Scheduler wiring is still Phase 5.
-- [ ] T-04 Failed payment then retry — **BLOCKED BY Phase 4**: no payment flow exists.
-- [ ] T-05 Same callback sent 5 times — **BLOCKED BY Phase 4**: no callback endpoint exists.
-- [ ] T-06 Forged callback — **BLOCKED BY Phase 4**: no callback endpoint exists.
+- [x] T-04 Failed payment then retry — evidence 2026-12-13: `payments/tests_phase4_named.py::Phase4NamedPaymentTests::test_t04_t34_s2_decline_then_retry_pays_exactly_once` (decline keeps the one reservation, retry pays once, one commit, stock 4/0). The ledger half (one ledger set) is **BLOCKED BY Phase 5** and is not faked.
+- [x] T-05 Same callback sent 5 times — evidence 2026-12-13: `payments/tests_callback.py::test_t05_same_callback_five_times_pays_exactly_once` (one `paid`, one verify, one commit, one history row, one audit row, stable page).
+- [x] T-06 Forged callback — evidence 2026-12-13: `payments/tests_callback.py::test_t06_forged_callback_is_rejected_with_a_security_event` (fixed 404, one `security.forged_callback` row, zero state change).
 - [ ] T-07 User never returns; job sets `awaiting_seller` — **BLOCKED BY Phase 5/6**: no jobs or order states exist.
 - [ ] T-13 Seller rejection — **BLOCKED BY Phase 6/7**: no order state machine or refund exists.
 - [ ] T-14 Seller SLA expiry — **BLOCKED BY Phase 5/6**: no SLA job or order states exist.
@@ -409,10 +414,10 @@ so those rows are **BLOCKED BY Phase 3–9** and stay unticked.
 - [ ] T-27 Auto-complete — **BLOCKED BY Phase 5/6**: no auto-complete job or order states exist.
 - [ ] T-28 Payout without approved IBAN; IBAN change while a request is open — **BLOCKED BY Phase 8**: no IBAN validation or payout flow exists.
 - [ ] T-32 Lost callback recovered by the reconciliation job — **BLOCKED BY Phase 4/5**: no payments or reconciliation job exist.
-- [ ] T-34 Decline, cancel and abandon scenarios — **BLOCKED BY Phase 4**: no payment flow exists.
-- [ ] T-36 Live-mode lockout returns 404 on mock URLs — **PARTIAL** re-checked 2026-12-02: the Dev Inbox route is not registered in live mode and the startup guard refuses live+mock; the full test needs the Phase 4 mock payment URLs.
+- [ ] T-34 Decline, cancel and abandon scenarios — **PARTIAL 2026-12-13:** `test_t04_t34_s2_decline_then_retry_pays_exactly_once`, `test_t34_s3_user_cancel_fails_the_attempt_and_allows_retry` and `test_t34_s4_abandoned_payment_waits_for_the_phase5_ttl_release` prove S2/S3/S4 through Phase 4. The "reservation held to TTL then released" half is **BLOCKED BY Phase 5** and is not faked.
+- [x] T-36 Live-mode lockout returns 404 on mock URLs — evidence 2026-12-13: `payments/tests_phase4_named.py::test_t36_live_mode_mock_gateway_and_dev_inbox_are_404` asserts 404 for request/pay (GET+POST)/verify/inquire/refund and `/dev/inbox/` under `PAYMENT_MODE=live`, with the payment still `initiated` and no new events. (The PRD's "Demo Controls" page does not exist before Phase 9; `/demo/controls/` is a 404.)
 - [x] T-37 OTP rules and identical responses — evidence 2026-12-02: `accounts/tests_flows.py` covers expired OTP, resend cooldown, five wrong attempts and identical responses for registered/unregistered numbers; `accounts/tests_auth.py` covers validation. All pass.
-- [ ] AC-01 to AC-10 and AC-12 pass for all P0 items — **BLOCKED BY Phase 3–9**: AC-01 is partly covered today (role matrix in `accounts/tests_flows.py`) but the rest need the missing flows; see the Auth section above.
+- [ ] AC-01 to AC-10 and AC-12 pass for all P0 items — **PARTIAL 2026-12-13:** AC-04's P0 lines are covered (`orders/tests_checkout.py::test_ac04_cross_store_warning_same_key_and_amount_chain` plus the existing minimum/price-change tests) and the Phase 4 parts of AC-05 are covered (the six AC-05/T-04/T-34 tests above). AC-05's ledger rows and job lines, and the remaining ACs, need the later phases; see each section.
 
 ## Demo rehearsal and definition of done
 

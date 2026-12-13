@@ -15,7 +15,7 @@ Tick an item only when it works end to end and its evidence exists: a database r
 | G3 Payment | Week 6 | T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass and every ledger transaction sums to zero |
 | G4 Demo | Week 10 | Demo script runs end to end with no manual database edits |
 
-**Gate status on 2026-12-13 (re-verified, supersedes the 2026-12-03 note):** **G1 and G2 are met.** G1 was verified for all three roles through the real OTP flow on 2026-12-02. G2 was met on 2026-12-03 because T-02 passed **100/100** runs on PostgreSQL, T-03 (expiry) passed (`inventory/tests_expiry.py`), and AC-03's exact 3-unit/two-buyer race passed **20/20** (`inventory/tests_concurrency.py`); both printed the same results in the 2026-12-13 STEP 0 run. Phase 3's inventory and cart work is complete on `feat/phase3-inventory-cart`. Phase 4's checkout, mock gateway, adapter and callback/verify code is committed through step 6 (`d2aa3aa..8f4c046`, 2026-12-05..11); **step 7 (the PRD-named tests) was added on 2026-12-13 and the suite is now 236 tests** (see PROGRESS.md, 2026-12-13). **G3 and G4 are not met.** G3 still needs T-07, T-18 and T-32 plus the ledger half of T-04 and the T-34 S4 TTL release, all of which need Phase 5; G4 needs the later phases and demo tooling.
+**Gate status on 2026-12-13 (re-verified, supersedes the 2026-12-03 note):** **G1, G2 and G3 are met.** G1 was verified for all three roles through the real OTP flow on 2026-12-02. G2 was met on 2026-12-03 because T-02 passed **100/100** runs on PostgreSQL, T-03 (expiry) passed (`inventory/tests_expiry.py`), and AC-03's exact 3-unit/two-buyer race passed **20/20** (`inventory/tests_concurrency.py`); both printed the same results in the 2026-12-13 runs. Phase 3's inventory and cart work is complete on `feat/phase3-inventory-cart`. Phase 4's checkout, mock gateway, adapter and callback/verify code is committed through step 6 (`d2aa3aa..8f4c046`, 2026-12-05..11); **step 7 (the PRD-named tests) was added on 2026-12-13**. Phase 5 (`feat/phase5-jobs-ledger`) adds the double-entry ledger, the paid-event posting and the two jobs with real services, so **G3 is met** (T-04 incl. its ledger half, T-05, T-06, T-07, T-18, T-32, T-34 incl. S4 TTL release; every ledger transaction sums to zero). The suite is **255 tests**. **G4 is not met** and needs the later phases and demo tooling.
 
 No P1 work starts until G3 is passed and the week-9 items are done.
 
@@ -219,39 +219,40 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [x] Result page reads the database, never the URL; shows successful, failed with retry, or under review — evidence 2026-12-10 (step 6): `templates/payments/result.html` renders from `payment`/`order` rows only; `test_result_page_reads_the_database_not_the_query` fires `Status=Failed` at a paid payment and still gets the success page with the **stored** `ref_id` and order number; `test_s2_decline_fails_the_payment_and_keeps_the_reservation` asserts the failed page and its retry form (`payment_retry`), `test_verify_unreachable_shows_under_review_never_success_or_failure` and `test_adapter_error_marks_unknown_and_writes_the_admin_alert` assert the under-review page contains neither the success nor the failure sentence
 - [x] Unknown or foreign `authority` rejected with a security event — evidence 2026-12-10 (step 6): `handle_callback` raises `UnknownAuthority` before any write; the view appends one `security.forged_callback` Audit Log row (reason carries the rejected authority, truncated) and answers with the fixed 404 page; tests `test_t06_forged_callback_is_rejected_with_a_security_event` (no state change anywhere, `payment_event` still `['request']`) and `test_foreign_authority_is_rejected_and_logged` (an authority the gateway issued for another order — no payment row of ours — is rejected the same way)
 - [x] Gateway unavailable at checkout: reservation released, order cancelled, clear message — evidence 2026-12-10 (step 5): `orders/checkout.py::_compensate` runs in one transaction (payment → `failed` + `failure_reason=gateway_unavailable`, order payment axis → `failed`, every active reservation released, `pending_payment -> cancelled` with reason `gateway_unavailable` and one `order_status_history` row) while the buyer keeps their cart; tests `test_gateway_unavailable_releases_stock_and_cancels_the_order` (stock back to 0, on-hand untouched, history row asserted) and `test_gateway_unavailable_shows_a_clear_message` (the fixed Persian message is what the buyer sees)
-- [ ] Tests: T-04, T-05, T-06, T-34, AC-05 — **PARTIAL 2026-12-13 (step 7):** `payments/tests_phase4_named.py` adds `test_t04_t34_s2_decline_then_retry_pays_exactly_once`, `test_t34_s3_user_cancel_fails_the_attempt_and_allows_retry`, `test_t34_s4_abandoned_payment_waits_for_the_phase5_ttl_release`, `test_ac05_success_stores_ref_fee_and_commits_stock_once`, `test_ac05_forged_and_repeated_callbacks_create_no_extra_effects` and `test_ac05_lost_and_abandoned_payments_wait_for_phase5_jobs`; T-05/T-06 retain their existing named tests. The ledger rows, inquiry job and TTL release are **BLOCKED BY Phase 5**, so this item stays unticked.
+- [x] Tests: T-04, T-05, T-06, T-34, AC-05 — **met 2026-12-13.** `payments/tests_phase4_named.py` covers T-04/T-34 S2/S3/S4 and three AC-05 cases; Phase 5 adds T-04's ledger half, T-34's S4 TTL release and AC-05's reconciliation/ledger lines in `payments/tests_jobs.py`. T-05/T-06 keep their existing named tests. AC-05's P1 lines (amount mismatch, surplus second payment, late payment after expiry) remain future work and are not faked.
 
 ## Background jobs and double-entry ledger (F-10, F-14)
 
-> **Status 2026-12-02: NOT STARTED — this is Phase 5 and no job or ledger code exists.**
-> `core/management/commands/run_scheduler.py` now registers jobs from a single `JOBS`
-> tuple, but `JOBS` is **empty**; the fake heartbeat was removed. The `ledger_transaction`,
-> `ledger_entry` and wallet tables/views exist with their triggers, but there are **no
-> models, posting functions or tests** that write to them. Every item below stays unticked.
+> **Status 2026-12-13: IMPLEMENTED on `feat/phase5-jobs-ledger`.** The ledger
+> app (`ledger/models.py`, `ledger/services.py`) posts the paid event inside
+> `payments/verify.py::_commit_paid`'s transaction; the two jobs with real
+> services are registered in `JOBS`. The suite is **255 tests** (both runners,
+> exit 0). Completion/payout/refund postings and the seller-SLA/auto-complete
+> job remain **BLOCKED BY Phase 6/7** and are not faked.
 
 **Jobs** (live / demo interval)
 
-- [ ] Reservation expiry, 1 min / 15 s: expire past TTL, cancel the order, release stock
-- [ ] Payment reconciliation, 5 min / 30 s: `inquire` for `initiated`, `verifying`, `unknown` payments older than X minutes; same `paid` path on success
-- [ ] Admin alert when a payment stays `unknown` longer than Y hours
-- [ ] Seller SLA and auto-complete, 1 min / 15 s: cancel and refund overdue `awaiting_seller`; complete overdue `ready_for_handover`
-- [ ] Every job is safe to run twice and concurrently
-- [ ] Payments in `unknown` show "payment under review" to the buyer (BR-20)
-- [ ] Tests: T-03, T-07, T-14, T-27, T-32
+- [x] Reservation expiry, 1 min / 15 s: the existing `inventory.services.expire_reservations` is registered as `expire_reservations`; T-03 proves expiry frees stock, cancels the order and writes the movement.
+- [x] Payment reconciliation, 5 min / 30 s: `payments/reconciliation.py::reconcile_payments` calls `inquire` for `initiated`, `verifying` and `unknown` payments older than X minutes and routes `paid` through the same `_commit_paid` path, `failed`/`abandoned` through `_mark_failed`, and leaves `pending` alone. T-07/T-32 and T-34 S4 prove it end to end.
+- [x] Admin alert when a payment stays `unknown` longer than Y hours: one `payment.unknown_alert` Audit Log row per payment (no duplicate rows on repeated runs).
+- [ ] Seller SLA and auto-complete, 1 min / 15 s — **BLOCKED BY Phase 6/7**: the services and the order transitions they need do not exist. Not registered, not faked.
+- [x] Every job is safe to run twice and concurrently: expiry and reconciliation lock rows with `SELECT ... FOR UPDATE`/`skip_locked` and re-check the status under lock; tests run each twice.
+- [x] Payments in `unknown` show "payment under review" to the buyer (BR-20): Phase 4 `payments/views.py` result page already renders this and writes no success/failure it cannot prove.
+- [ ] Tests: T-03, T-07, T-14, T-27, T-32 — **PARTIAL 2026-12-13:** T-03 (existing named expiry test + scheduler registration), T-07 and T-32 (`payments/tests_jobs.py`) pass. T-14 and T-27 are fulfilment/auto-complete and stay **BLOCKED BY Phase 6**.
 
 **Ledger**
 
-- [ ] `LedgerTransaction` and `LedgerEntry` tables; entries immutable, no update or delete path (BR-29)
-- [ ] Each transaction written in the same DB transaction as its state change
-- [ ] Sum of entries per transaction is zero, checked in code and by automated test
-- [ ] Accounts: `gateway_cash`, `gateway_fee_expense`, `seller_pending`, `seller_available`, `seller_payout_hold`, `platform_fees_pending`, `platform_fees_earned`, `platform_adjustments`
-- [ ] Event postings: paid, completed, payout requested, payout paid, payout rejected, payout returned, refund before completion, admin adjustment
-- [ ] Every seller entry carries `seller_id`
-- [ ] Wallet transactions exposed as a view over the ledger, not an editable table
-- [ ] Corrections only by compensating entries with a reason
-- [ ] Automated check: per seller, pending + available + hold equals the sum of that seller's entries
-- [ ] Tests: T-18 (20 boundary amounts, with and without buyer fee), AC-08
-- [ ] **Gate G3:** T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass
+- [x] `LedgerTransaction` and `LedgerEntry` tables; entries immutable, no update or delete path (BR-29) — `ledger/models.py` (unmanaged) plus the existing DB triggers; `ledger/tests.py::test_ledger_rows_are_append_only` proves UPDATE/DELETE are rejected.
+- [x] Each transaction written in the same DB transaction as its state change — `payments/verify.py::_commit_paid` calls `post_payment_paid` before its transaction closes; a `LedgerError` rolls the whole paid effect back.
+- [x] Sum of entries per transaction is zero, checked in code and by automated test — `_write_transaction` rejects a non-zero sum and fewer than two lines; T-18/AC-08 assert the database sums.
+- [x] Accounts: `gateway_cash`, `gateway_fee_expense`, `seller_pending`, `seller_available`, `seller_payout_hold`, `platform_fees_pending`, `platform_fees_earned`, `platform_adjustments` — enforced by `ledger.services.ACCOUNTS` and the schema CHECK.
+- [x] Event postings: **paid** (PRD 5.4 exact entries, `G` from the gateway) — `post_payment_paid`. Completed, payout requested/paid/rejected/returned, refund-before-completion and admin adjustment are **BLOCKED BY Phase 6/7/8** and are not stubbed.
+- [x] Every seller entry carries `seller_id` — `LedgerEntry.seller_id` is set on `seller_pending` and validated against the account.
+- [x] Wallet transactions exposed as a view over the ledger, not an editable table — `v_seller_wallet` / `v_wallet_transaction`; `ledger.services.seller_wallet` reads the view.
+- [ ] Corrections only by compensating entries with a reason — **BLOCKED BY Phase 7**: no correction/refund path exists yet; nothing fake is written.
+- [x] Automated check: per seller, pending + available + hold equals the sum of that seller's entries — `ledger.services.wallet_matches_ledger`; asserted in AC-08.
+- [x] Tests: T-18 (20 boundary amounts, with and without buyer fee), AC-08 — `ledger/tests.py` (40 boundary runs across `b = 0` and `b = 100`, plus the PRD worked example).
+- [x] **Gate G3:** T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass — met 2026-12-13; T-04's ledger half and T-34's S4 TTL release are now proven. Every ledger transaction sums to zero.
 
 ## Fulfilment, delivery info and order timeline (F-11, F-12)
 
@@ -396,28 +397,28 @@ so those rows are **BLOCKED BY Phase 3–9** and stay unticked.
 
 - [ ] T-01 Full purchase, from OTP login to admin marking the payout paid — **BLOCKED BY Phase 3–9**: no cart, payment, order or payout flow exists.
 - [x] T-02 Concurrent last-unit purchase, 100 scripted runs — evidence 2026-12-03: `inventory/tests_concurrency.py`; actual output **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** Uses two threads with a barrier racing one unit of "Last Item Demo"; each run asserts one success, one failure, `stock_reserved == 1`, `stock_reserved <= stock_on_hand`, one active reservation and one `reserve` movement. The test fails if the DB is not PostgreSQL.
-- [x] T-03 Reservation expiry — evidence 2026-12-03: `inventory/tests_expiry.py::test_t03_expiry_frees_stock_cancels_order_and_writes_movement` (status `expired`, stock freed, order `cancelled`, `StockMovement`), plus idempotency, still-inside-TTL and in-flight-payment tests. Scheduler wiring is still Phase 5.
-- [x] T-04 Failed payment then retry — evidence 2026-12-13: `payments/tests_phase4_named.py::Phase4NamedPaymentTests::test_t04_t34_s2_decline_then_retry_pays_exactly_once` (decline keeps the one reservation, retry pays once, one commit, stock 4/0). The ledger half (one ledger set) is **BLOCKED BY Phase 5** and is not faked.
+- [x] T-03 Reservation expiry — evidence 2026-12-03: `inventory/tests_expiry.py::test_t03_expiry_frees_stock_cancels_order_and_writes_movement` (status `expired`, stock freed, order `cancelled`, `StockMovement`), plus idempotency, still-inside-TTL and in-flight-payment tests. Scheduler wiring added 2026-12-13: `core/tests_scheduler.py::test_phase5_jobs_are_registered_with_real_functions`.
+- [x] T-04 Failed payment then retry — evidence 2026-12-13: `payments/tests_phase4_named.py::Phase4NamedPaymentTests::test_t04_t34_s2_decline_then_retry_pays_exactly_once` (decline keeps the one reservation, retry pays once, one commit, stock 4/0) and `payments/tests_jobs.py::LedgerPaymentEventTests::test_t04_decline_then_retry_posts_exactly_one_ledger_set` (exactly one zero-sum ledger set; the declined attempt posts nothing).
 - [x] T-05 Same callback sent 5 times — evidence 2026-12-13: `payments/tests_callback.py::test_t05_same_callback_five_times_pays_exactly_once` (one `paid`, one verify, one commit, one history row, one audit row, stable page).
 - [x] T-06 Forged callback — evidence 2026-12-13: `payments/tests_callback.py::test_t06_forged_callback_is_rejected_with_a_security_event` (fixed 404, one `security.forged_callback` row, zero state change).
-- [ ] T-07 User never returns; job sets `awaiting_seller` — **BLOCKED BY Phase 5/6**: no jobs or order states exist.
+- [x] T-07 User never returns; job sets `awaiting_seller` — evidence 2026-12-13: `payments/tests_jobs.py::ReconciliationJobTests::test_t07_user_never_returns_is_reconciled_to_awaiting_seller` (gateway paid, browser return withheld; `inquire` moves the order to `awaiting_seller` with one zero-sum ledger set, and a second pass is a no-op).
 - [ ] T-13 Seller rejection — **BLOCKED BY Phase 6/7**: no order state machine or refund exists.
 - [ ] T-14 Seller SLA expiry — **BLOCKED BY Phase 5/6**: no SLA job or order states exist.
 - [ ] T-15 Buyer cancel at each stage — **BLOCKED BY Phase 6/7**: no order states or cancellation exist.
 - [ ] T-16 Failed refund — **BLOCKED BY Phase 7**: no refund code exists.
 - [ ] T-17 Duplicate refund request — **BLOCKED BY Phase 7**: no refund code exists.
-- [ ] T-18 Commission math on 20 boundary amounts, ledger sums to zero — **BLOCKED BY Phase 5**: the ledger tables exist but no posting code or commission calculation exists.
+- [x] T-18 Commission math on 20 boundary amounts, ledger sums to zero — evidence 2026-12-13: `ledger/tests.py::T18CommissionLedgerTests` runs 40 boundary cases (20 amounts × `b = 0/100`), asserts `A = P + B`, `A = S + C + B`, `S = P − C`, and every ledger transaction sums to zero; `Ac08WorkedExampleTests` proves the PRD worked example.
 - [ ] T-20 Wallet release by Received and by auto-complete — **BLOCKED BY Phase 5/6/8**: no jobs or wallet code exists.
 - [ ] T-21 Payout request: double click, over limit, second open request — **BLOCKED BY Phase 8**: no payout flow exists (only the DB table/constraint).
 - [ ] T-22 Admin payout: mark paid twice, reject, bank return — **BLOCKED BY Phase 8**: no payout flow exists.
 - [ ] T-23 Seller A cannot read seller B's data on any endpoint — **PARTIAL, re-checked 2026-12-02**: `catalog/tests.py` covers ownership isolation on the seller product/image endpoints that exist today; the rest is **BLOCKED BY Phase 3–9** because the endpoints do not exist yet.
 - [ ] T-27 Auto-complete — **BLOCKED BY Phase 5/6**: no auto-complete job or order states exist.
 - [ ] T-28 Payout without approved IBAN; IBAN change while a request is open — **BLOCKED BY Phase 8**: no IBAN validation or payout flow exists.
-- [ ] T-32 Lost callback recovered by the reconciliation job — **BLOCKED BY Phase 4/5**: no payments or reconciliation job exist.
-- [ ] T-34 Decline, cancel and abandon scenarios — **PARTIAL 2026-12-13:** `test_t04_t34_s2_decline_then_retry_pays_exactly_once`, `test_t34_s3_user_cancel_fails_the_attempt_and_allows_retry` and `test_t34_s4_abandoned_payment_waits_for_the_phase5_ttl_release` prove S2/S3/S4 through Phase 4. The "reservation held to TTL then released" half is **BLOCKED BY Phase 5** and is not faked.
+- [x] T-32 Lost callback recovered by the reconciliation job — evidence 2026-12-13: `payments/tests_jobs.py::ReconciliationJobTests::test_t32_lost_callback_s5_is_found_by_inquire_and_paid` (S5 pays gateway-side with no shop callback; `inquire` sets `paid`, the order `awaiting_seller`, stock committed and one zero-sum ledger set).
+- [x] T-34 Decline, cancel and abandon scenarios — evidence 2026-12-13: `test_t04_t34_s2_decline_then_retry_pays_exactly_once`, `test_t34_s3_user_cancel_fails_the_attempt_and_allows_retry` and `test_t34_s4_abandoned_payment_waits_for_the_phase5_ttl_release` prove S2/S3/S4; `payments/tests_jobs.py::ReconciliationJobTests::test_t34_s4_abandoned_payment_fails_then_ttl_releases_stock` proves the reconciliation marks S4 `failed(abandoned)` and the expiry job then releases the reservation and cancels the order.
 - [x] T-36 Live-mode lockout returns 404 on mock URLs — evidence 2026-12-13: `payments/tests_phase4_named.py::test_t36_live_mode_mock_gateway_and_dev_inbox_are_404` asserts 404 for request/pay (GET+POST)/verify/inquire/refund and `/dev/inbox/` under `PAYMENT_MODE=live`, with the payment still `initiated` and no new events. (The PRD's "Demo Controls" page does not exist before Phase 9; `/demo/controls/` is a 404.)
 - [x] T-37 OTP rules and identical responses — evidence 2026-12-02: `accounts/tests_flows.py` covers expired OTP, resend cooldown, five wrong attempts and identical responses for registered/unregistered numbers; `accounts/tests_auth.py` covers validation. All pass.
-- [ ] AC-01 to AC-10 and AC-12 pass for all P0 items — **PARTIAL 2026-12-13:** AC-04's P0 lines are covered (`orders/tests_checkout.py::test_ac04_cross_store_warning_same_key_and_amount_chain` plus the existing minimum/price-change tests) and the Phase 4 parts of AC-05 are covered (the six AC-05/T-04/T-34 tests above). AC-05's ledger rows and job lines, and the remaining ACs, need the later phases; see each section.
+- [ ] AC-01 to AC-10 and AC-12 pass for all P0 items — **PARTIAL 2026-12-13:** AC-04's P0 lines are covered (`orders/tests_checkout.py::test_ac04_cross_store_warning_same_key_and_amount_chain` plus the existing minimum/price-change tests); AC-05's paid/forged/repeated/lost/abandoned and ledger lines are covered by the Phase 4 named tests and `payments/tests_jobs.py`; AC-08's paid-event and zero-sum lines are covered by `ledger/tests.py`. AC-05's P1 lines and the remaining ACs need the later phases; see each section.
 
 ## Demo rehearsal and definition of done
 

@@ -8,10 +8,8 @@ received ``Status`` is recorded for forensics and never read for control flow
 (PRD 5.3.1 step 5).
 
 Effects of ``paid`` are applied in ONE transaction: the payment row, the
-order's three axes, every reservation commit and the Audit Log row
-(PRD 5.3.1 step 7). The ledger entries that step also asks for are
-**BLOCKED BY Phase 5 (F-14)** — this phase posts no ledger rows and invents
-none.
+order's three axes, every reservation commit, the double-entry ledger set
+(F-14, PRD 5.4) and the Audit Log row (PRD 5.3.1 step 7).
 
 Repeated callbacks are idempotent (BR-19, T-05): an already ``paid``
 payment returns the stored result with no side effects and no second verify
@@ -26,6 +24,7 @@ from django.utils import timezone
 from core.audit import write_audit
 from inventory.models import StockReservation
 from inventory.services import commit_reservation
+from ledger.services import post_payment_paid
 from orders.models import Order, Payment
 from orders.services import transition_order
 from payments.events import write_payment_event
@@ -123,6 +122,10 @@ def _commit_paid(payment, result, *, ip):
     # an already-committed reservation (BR-04, T-05).
     for reservation_id in _active_reservation_ids(order):
         commit_reservation(reservation_id)
+    # PRD 5.3.1 step 7: the ledger entries belong to the SAME transaction as
+    # the state change. ``G`` is the gateway-reported fee stored above; the
+    # service re-checks A = S + C + B and refuses an unbalanced posting.
+    post_payment_paid(payment=payment, order=order)
     write_audit(
         None, 'payment.paid', target_type='payment', target_id=payment.id,
         after_state={
@@ -132,13 +135,10 @@ def _commit_paid(payment, result, *, ip):
         },
         ip=ip,
     )
-    # BLOCKED BY Phase 5 (F-14): the ledger entries PRD 5.3.1 step 7 pairs
-    # with this transaction are posted by the Phase 5 ledger job. Phase 4
-    # writes no ledger rows and invents none.
     return payment
 
 
-def _mark_failed(payment, *, ip):
+def _mark_failed(payment, *, ip, reason='not_paid'):
     """PRD 5.3.3: declined / user-cancelled -> ``failed``, retry until TTL.
 
     The reservation stays active — only the TTL job releases it (Phase 5).
@@ -148,7 +148,7 @@ def _mark_failed(payment, *, ip):
         if locked.status == 'paid':
             return locked  # a concurrent callback already won; no side effects
         locked.status = 'failed'
-        locked.failure_reason = 'not_paid'
+        locked.failure_reason = reason
         locked.save(update_fields=['status', 'failure_reason', 'updated_at'])
         write_payment_event(locked.id, 'verify', {'status': 'not_paid'})
         order = Order.objects.select_for_update().get(pk=locked.order_id)

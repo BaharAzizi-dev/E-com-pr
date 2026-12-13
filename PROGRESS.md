@@ -47,7 +47,33 @@ the real count to **236** (see “Phase 4 step 7” below).
 no doc states an FK count). `core/sql/schema.sql` has 31 `CREATE TABLE` statements
 (the two extra are the mock schema/table), so “31” is not a table-count contradiction.
 The “39 tables” in the restore evidence includes Django's own tables; I did not re-run
-backup/restore in this STEP 0. `run_scheduler.py` still registers **0 jobs**.
+backup/restore in this STEP 0. `run_scheduler.py` registered **0 jobs** at STEP 0.
+
+## Phase 5 — background jobs and double-entry ledger — 2026-12-13
+
+Branch `feat/phase5-jobs-ledger`, created from `feat/phase4-checkout-payment` at
+`6338dad` (Phase 4 step 7). **G3 is now met.**
+
+| Step | What was built | Evidence | Suite |
+|---|---|---|---|
+| 1 | Ledger models over the existing tables: `LedgerTransaction` / `LedgerEntry`, `managed = False`, append-only, with `ledger/migrations/0001_initial.py` recording the unmanaged state | `ledger/models.py`, `ledger/migrations/0001_initial.py` | 236 (start) |
+| 2 | Posting service: validates `A = P + B` and `A = S + C + B`, refuses non-zero sums and fewer than two lines, skips zero lines, is idempotent by `(event_type, ref_type, ref_id)`, reuses `core/money.py`, and reads the gateway fee `G` from the payment (never estimates it) | `ledger/services.py` | — |
+| 3 | Wire the paid event into the same transaction as the state change: `payments/verify.py::_commit_paid` posts `gateway_cash +(A−G)`, `gateway_fee_expense +G`, `seller_pending −S`, `platform_fees_pending −(C+B)`; a `LedgerError` rolls the whole paid effect back. Only the paid event is wired (completed/payout/refund are Phase 6/7/8) | `payments/verify.py`, `ledger/services.py` | — |
+| 4 | Jobs: `payments/reconciliation.py::reconcile_payments` calls `inquire` for `initiated`/`verifying`/`unknown` older than X minutes, routes `paid` through `_commit_paid`, `failed`/`abandoned` through `_mark_failed`, leaves `pending` alone, and writes one `payment.unknown_alert` per too-long-unknown payment. `JOBS` registers `expire_reservations` (60/15 s live/demo) and `reconcile_payments` (300/30 s); seller SLA/auto-complete stay **BLOCKED BY Phase 6/7** and are not registered | `payments/reconciliation.py`, `core/management/commands/run_scheduler.py` | — |
+| 5 | Tests: T-18 (40 boundary runs), AC-08 worked example/snapshot, append-only and wallet checks; T-07, T-32, T-34 S4, T-04 ledger half, AC-05 repeated/forged zero-ledger-row lines; scheduler registry/interval tests | `ledger/tests.py` (9), `payments/tests_jobs.py` (7), `core/tests_scheduler.py` (+3) | **255 passed** |
+
+Phase 5 full checks (run one at a time, in order):
+
+- `.venv\Scripts\python.exe -m pytest -q -s` → **255 passed, 1 warning, 338 subtests passed**; printed `T-02 result: 100/100 …` and `AC-03 result: 20/20 …`
+- `.venv\Scripts\python.exe manage.py test` → **Found 255 test(s); Ran 255 tests … OK** (exit 0); same T-02/AC-03 prints
+- `.venv\Scripts\python.exe -m ruff check .` → **All checks passed!**
+- `.venv\Scripts\python.exe manage.py check` → **System check identified no issues (0 silenced).**
+- `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` → **No changes detected**
+
+**Still honest about what is not built:** completion/payout/refund/adjustment
+postings, the seller-SLA and auto-complete jobs, and the P1 AC-05 lines remain
+**BLOCKED BY Phase 6/7/8**. They are not stubbed, not registered and not faked.
+
 
 ## Verified facts on 2026-12-02
 

@@ -1,0 +1,181 @@
+"""Double-entry ledger posting service (F-14, PRD 5.4, AC-08).
+
+Only the payment-``paid`` event is posted in Phase 5. The other PRD 5.4 events
+(completed, payouts, refunds, adjustments) belong to Phase 6/7/8 and are
+deliberately absent rather than stubbed: a fake posting would corrupt balances.
+
+Every posting is written in the caller's database transaction (PRD 5.4 rule 1).
+The service rejects a transaction whose entries do not sum to zero and an order
+whose snapshotted amounts violate ``A = S + C + B`` (PRD 3.2, BR-29).
+"""
+from django.db import connection, transaction
+
+from core.money import invariant_holds
+from ledger.models import LedgerEntry, LedgerTransaction
+
+# PRD 5.4 account list. Keeping it here means a typo is a LedgerError instead
+# of a database CHECK violation with a less useful message.
+ACCOUNTS = frozenset({
+    'gateway_cash',
+    'gateway_fee_expense',
+    'seller_pending',
+    'seller_available',
+    'seller_payout_hold',
+    'platform_fees_pending',
+    'platform_fees_earned',
+    'platform_adjustments',
+})
+
+SELLER_ACCOUNTS = frozenset({
+    'seller_pending',
+    'seller_available',
+    'seller_payout_hold',
+})
+
+
+class LedgerError(Exception):
+    """A posting that would break the financial invariants."""
+
+
+def _validate_order_snapshot(order):
+    """Reject an order whose stored money does not satisfy PRD 3.2."""
+    a = int(order.amount_a)
+    p = int(order.subtotal_p)
+    b = int(order.buyer_fee_b)
+    c = int(order.commission_c)
+    s = int(order.seller_net_s)
+    if a != p + b:
+        raise LedgerError('order violates A = P + B')
+    if not invariant_holds(a, s, c, b):
+        raise LedgerError('order violates A = S + C + B')
+    if c < 0 or c > p or s < 0 or b < 0:
+        raise LedgerError('order amounts are outside the allowed range')
+
+
+def _write_transaction(*, event_type, ref_type, ref_id, description, entries):
+    """Insert one balanced transaction; return it (idempotent by business key).
+
+    ``entries`` is a sequence of ``(account, seller_id, amount)``. Zero lines
+    are skipped because the schema forbids them. The caller must already hold
+    the row lock that serialises this business event.
+    """
+    normalised = []
+    for account, seller_id, amount in entries:
+        amount = int(amount)
+        if account not in ACCOUNTS:
+            raise LedgerError(f'unknown ledger account {account!r}')
+        if (account in SELLER_ACCOUNTS) != (seller_id is not None):
+            raise LedgerError(f'{account} needs exactly the matching seller_id')
+        if amount:
+            normalised.append((account, seller_id, amount))
+
+    if sum(amount for _, _, amount in normalised) != 0:
+        raise LedgerError('ledger transaction does not sum to zero')
+    if len(normalised) < 2:
+        # PostgreSQL's balance trigger also demands at least two lines.
+        raise LedgerError('a ledger transaction needs at least two entries')
+
+    existing = LedgerTransaction.objects.filter(
+        event_type=event_type, ref_type=ref_type, ref_id=ref_id
+    ).first()
+    if existing is not None:
+        return existing
+
+    with transaction.atomic():
+        tx = LedgerTransaction.objects.create(
+            event_type=event_type,
+            ref_type=ref_type,
+            ref_id=ref_id,
+            description=description,
+        )
+        LedgerEntry.objects.bulk_create([
+            LedgerEntry(tx_id=tx.id, account=account, seller_id=seller_id, amount=amount)
+            for account, seller_id, amount in normalised
+        ])
+    return tx
+
+
+def post_payment_paid(*, payment, order):
+    """Post the PRD 5.4 "Payment paid" entries for one verified payment.
+
+    ``gateway_cash`` +(A−G); ``gateway_fee_expense`` +G;
+    ``seller_pending`` −S; ``platform_fees_pending`` −(C+B).
+
+    ``G`` is the fee the gateway reported and is stored on the payment
+    (BR-28); it is never estimated. The entries sum to zero because the order
+    satisfies ``A = S + C + B``.
+    """
+    _validate_order_snapshot(order)
+    gateway_fee = payment.gateway_fee
+    if gateway_fee is None:
+        raise LedgerError('the gateway fee is required before posting a paid event')
+    gateway_fee = int(gateway_fee)
+    if gateway_fee < 0:
+        raise LedgerError('the gateway fee cannot be negative')
+
+    seller_id = int(order.seller_id)
+    return _write_transaction(
+        event_type='payment_paid',
+        ref_type='order',
+        ref_id=int(order.id),
+        description=f'payment {payment.id} verified for order {order.order_number}',
+        entries=[
+            ('gateway_cash', None, int(order.amount_a) - gateway_fee),
+            ('gateway_fee_expense', None, gateway_fee),
+            ('seller_pending', seller_id, -int(order.seller_net_s)),
+            (
+                'platform_fees_pending',
+                None,
+                -(int(order.commission_c) + int(order.buyer_fee_b)),
+            ),
+        ],
+    )
+
+
+def seller_wallet(seller_id):
+    """Read the ledger-backed wallet view for one seller (PRD 5.5)."""
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT pending, available, payout_hold, lifetime_paid_out '
+            'FROM v_seller_wallet WHERE seller_id = %s',
+            [seller_id],
+        )
+        row = cur.fetchone()
+    if row is None:
+        return {'pending': 0, 'available': 0, 'payout_hold': 0, 'lifetime_paid_out': 0}
+    return {
+        'pending': row[0],
+        'available': row[1],
+        'payout_hold': row[2],
+        'lifetime_paid_out': row[3],
+    }
+
+
+def seller_entries_total(seller_id):
+    """Return the sum of one seller's ledger entries (negative = owed)."""
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT COALESCE(SUM(amount), 0) FROM ledger_entry WHERE seller_id = %s',
+            [seller_id],
+        )
+        return cur.fetchone()[0]
+
+
+def wallet_matches_ledger(seller_id):
+    """PRD 5.4 check 5 / AC-09: wallet buckets equal the seller's entries."""
+    wallet = seller_wallet(seller_id)
+    buckets = wallet['pending'] + wallet['available'] + wallet['payout_hold']
+    # Liability entries are negative; the displayed balance is their negation.
+    return buckets == -seller_entries_total(seller_id)
+
+
+def ledger_is_balanced():
+    """Return ``True`` when every ledger transaction sums to zero."""
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT COUNT(*) FROM ('
+            '  SELECT tx_id FROM ledger_entry GROUP BY tx_id '
+            '  HAVING SUM(amount) <> 0 OR COUNT(*) < 2'
+            ') AS broken'
+        )
+        return cur.fetchone()[0] == 0

@@ -2,7 +2,10 @@
 
 Every job is described once in ``JOBS`` and registered by ``register_jobs``.
 There are deliberately no placeholder/heartbeat jobs: a job is added here only
-when its real service function exists.
+when its real service function exists. Phase 5 registers the two jobs whose
+services exist (reservation expiry and payment reconciliation); the seller-SLA
+and auto-complete job is **BLOCKED BY Phase 6** because those services do not
+exist yet.
 """
 import logging
 from collections.abc import Callable
@@ -10,7 +13,11 @@ from dataclasses import dataclass
 
 from apscheduler.schedulers.blocking import BlockingScheduler
 from apscheduler.triggers.interval import IntervalTrigger
+from django.conf import settings
 from django.core.management.base import BaseCommand
+
+from inventory.services import expire_reservations
+from payments.reconciliation import reconcile_payments
 
 logger = logging.getLogger(__name__)
 
@@ -22,12 +29,22 @@ class JobSpec:
     seconds: int
 
 
-# One list is the only place jobs are declared. The five jobs in the PRD
-# (expire_reservations, reconcile_payments, poll_refunds, enforce_seller_sla,
-# auto_complete_orders) are BLOCKED BY Phase 3: their services do not exist yet,
-# so registering them now would be a fake job. Add each JobSpec here when the
-# real function lands.
-JOBS: tuple[JobSpec, ...] = ()
+def _demo_mode():
+    """Demo Mode is ``PAYMENT_MODE=mock`` (PRD 12.1); it shortens intervals."""
+    return str(getattr(settings, 'PAYMENT_MODE', 'mock')).lower() == 'mock'
+
+
+def _interval(live_seconds, demo_seconds):
+    return demo_seconds if _demo_mode() else live_seconds
+
+
+# One list is the only place jobs are declared. Intervals are the PRD 5.3.4
+# live/demo values. The seller SLA + auto-complete job is deliberately absent
+# until Phase 6 provides those services.
+JOBS: tuple[JobSpec, ...] = (
+    JobSpec('expire_reservations', expire_reservations, _interval(60, 15)),
+    JobSpec('reconcile_payments', reconcile_payments, _interval(300, 30)),
+)
 
 
 def register_jobs(scheduler):
@@ -52,7 +69,7 @@ class Command(BaseCommand):
             self.stdout.write(f'Scheduler started with {count} job(s): {", ".join(s.id for s in JOBS)}')
         else:
             self.stdout.write(
-                'Scheduler started with 0 jobs. Real jobs are BLOCKED BY Phase 3; '
+                'Scheduler started with 0 jobs. No service function exists; '
                 'no placeholder job is registered.'
             )
         try:

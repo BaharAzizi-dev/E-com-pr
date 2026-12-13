@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     'cart',
     'orders',
     'payments',
+    'ledger',
 ]
 
 MIDDLEWARE = [

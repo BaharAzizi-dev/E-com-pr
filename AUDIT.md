@@ -434,8 +434,10 @@ G3). Re-checked 2026-12-02.
 |---|---|---|
 | **G1 Login** (week 1) | All three roles sign in with OTP from Dev Inbox | **MET for all three roles.** On a fresh database: admin `09000000000`, seller `09000000011` and buyer `09000000001` all requested an OTP, read it from `/dev/inbox/`, verified (302 → `/`), and reached their role pages (admin 200 / seller 404; seller 200 / admin 404; buyer home 200 / admin 404) |
 | **G2 Stock** (week 4) | T-02 passes 100/100 | **MET 2026-12-03** — `inventory/tests_concurrency.py` printed `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).` T-03 expiry also passes |
-| **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Not met** — no payments or ledger code. **BLOCKED BY Phase 4/5** |
+| **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Not met.** Phase 4's checkout, mock gateway, adapter and callback/verify code exists (commits `d2aa3aa..8f4c046`), but the ledger postings and jobs do not: T-07, T-18 and T-32 (and the ledger half of T-04) need **Phase 5** |
 | **G4 Demo** (week 10) | Demo script end to end | **Not met** — only login, catalog and seller approval can be shown. **BLOCKED BY Phase 9** |
+
+**Updated 2026-12-13:** G1 and G2 remain met (G1 2026-12-02; G2 2026-12-03, re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). The G3 row above now records the Phase 4 code; the ledger and jobs are still Phase 5.
 
 ---
 
@@ -803,7 +805,13 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 
 ---
 
-## STEP 6: Final report
+## STEP 6: Final report (snapshot of 2 Dec 2026 — superseded by the Phase 3/4 sections above)
+
+> **Read this table as a historical snapshot, not current status.** It was written on
+> 2026-12-02, before Phase 3 and Phase 4. Since then G2 was met on 2026-12-03, Phase 3
+> was completed (`7816ea7`) and Phase 4 steps 1–6 were committed
+> (`d2aa3aa..8f4c046`, 2026-12-05..11). The table therefore contradicts the later
+> sections and git history on Phases 3–5 and on G2; the later sections win.
 
 ### Phase status table
 

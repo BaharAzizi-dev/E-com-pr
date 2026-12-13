@@ -1,5 +1,52 @@
 # PROGRESS
 
+## Phase 5 STEP 0 verification — 2026-12-13 (change nothing yet)
+
+Branch `feat/phase4-checkout-payment`, working tree clean. `git branch -a` lists the
+seven local branches (no `feat/phase5-*` yet); `git log --oneline -n 20` ends at
+`8f4c046 Phase 4 step 6: payment callback + server-side verify` (2026-12-11). There is
+**no step-7 commit**, so the repository contains Phase 4 steps 1–6 only.
+
+**Real check results (run one after the other):**
+
+| Command | Result |
+|---|---|
+| `.venv\Scripts\python.exe -m pytest -q -s` | **228 passed**, 291 subtests; printed `T-02 result: 100/100 …` and `AC-03 result: 20/20 …` |
+| `.venv\Scripts\python.exe manage.py test` | **Found 228 test(s); Ran 228 tests … OK** (exit 0); same T-02/AC-03 prints |
+| `.venv\Scripts\python.exe -m ruff check .` | **All checks passed!** |
+| `.venv\Scripts\python.exe manage.py check` | **System check identified no issues (0 silenced).** |
+| `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` | **No changes detected** |
+
+**Discrepancy with the Phase 4 report: it claims 237 tests; both runners collect and
+pass 228.** Per-file `def test_` counts sum to 228 (accounts 28, cart 12, catalog 20,
+core 55, inventory 13, orders 35, payments 65). The 228 matches this file's own step-6
+entry; the 9-test difference is exactly the shape of the still-uncommitted “step 7”
+named-test pass (T-04/T-05/T-06/T-34/T-36 + AC-05), which this file already says is
+missing. I found no 237 anywhere in the working tree or git history. **I stopped before
+writing Phase 5 code.**
+
+**Document contradictions found and corrected (documents only):**
+
+- `Checklist.md` said the gate status was 2026-12-03 and that checkout/payment “do not
+  exist yet”. Replaced with a 2026-12-13 status: G1 and G2 met, Phase 4 steps 1–6
+  committed, G3/G4 still unmet (G3 needs Phase 5: T-07/T-18/T-32 and T-04's ledger
+  half).
+- `Checklist.md` said the five jobs were “BLOCKED BY Phase 3”. They are **Phase 5**.
+- `AUDIT.md`'s gate table said G3 had “no payments or ledger code, BLOCKED BY Phase
+  4/5”; it now records that Phase 4 code exists and only the ledger/jobs (Phase 5)
+  are missing.
+- `AUDIT.md`'s “STEP 6: Final report” table (dated 2026-12-02) still said Phase 4 was
+  “IN PROGRESS (step 3/7)” and that G2 was not met, contradicting the later Phase 3/4
+  sections and git history. It is now explicitly marked as a superseded 2 Dec snapshot.
+
+**Other checks:** no “pence” (or penny/£) appears in the working tree or in
+`git log --all -S pence`. `core/migrations/0001_initial.py` has **29
+`CREATE TABLE`** statements and **41 `REFERENCES`** (the docs' “29 tables” is correct;
+no doc states an FK count). `core/sql/schema.sql` has 31 `CREATE TABLE` statements
+(the two extra are the mock schema/table), so “31” is not a table-count contradiction.
+The “39 tables” in the restore evidence includes Django's own tables; I did not re-run
+backup/restore in this STEP 0. `run_scheduler.py` still registers **0 jobs**.
+
 ## Verified facts on 2026-12-02
 
 Everything in this section was re-run on this machine on **2026-12-02** on branch

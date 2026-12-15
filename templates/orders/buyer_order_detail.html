@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}سفارش {{ order.order_number }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'buyer_orders' %}">بازگشت به سفارش‌های من</a></p>
+<h1>سفارش {{ order.order_number }}</h1>
+
+<div class="table-wrap">
+<table>
+  <tr><th scope="col">فروشگاه</th><td>{{ order.store.name|escape }}</td></tr>
+  <tr><th scope="col">وضعیت سفارش</th><td>{{ order.order_status_label }}</td></tr>
+  <tr><th scope="col">وضعیت پرداخت</th><td>{{ payment_status_label }}</td></tr>
+  <tr><th scope="col">وضعیت تسویه</th><td>{{ settlement_status_label }}</td></tr>
+  <tr><th scope="col">مبلغ کل</th><td>{{ order.amount_a|toman }} تومان</td></tr>
+  <tr><th scope="col">تاریخ ثبت</th><td>{{ order.created_at|jalali }}</td></tr>
+  {% if order.buyer_note %}<tr><th scope="col">یادداشت شما</th><td>{{ order.buyer_note|escape }}</td></tr>{% endif %}
+</table>
+</div>
+
+<h2>اقلام</h2>
+<ul>
+  {% for item in items %}
+  <li>{{ item.product_name|escape }} — {{ item.quantity }} × {{ item.unit_price|toman }} تومان</li>
+  {% endfor %}
+</ul>
+
+<h2>اطلاعات پرداخت</h2>
+{% if payment %}
+<div class="table-wrap">
+<table>
+  <tr><th scope="col">وضعیت</th><td>{{ payment_status_label }}</td></tr>
+  <tr><th scope="col">مبلغ</th><td>{{ payment.amount|toman }} تومان</td></tr>
+  {% if payment.ref_id %}<tr><th scope="col">کد پیگیری</th><td>{{ payment.ref_id }}</td></tr>{% endif %}
+  {% if payment.gateway_fee is not None %}<tr><th scope="col">کارمزد درگاه</th><td>{{ payment.gateway_fee|toman }} تومان</td></tr>{% endif %}
+</table>
+</div>
+{% else %}
+<p>هنوز پرداختی برای این سفارش ثبت نشده است.</p>
+{% endif %}
+
+{% if show_delivery %}
+<h2>اطلاعات تحویل</h2>
+<p>{{ order.store.delivery_instructions|default:'فروشنده توضیحی وارد نکرده است.'|escape|linebreaksbr }}</p>
+{% if order.store.delivery_contact %}
+<p>تماس فروشنده: {{ order.store.delivery_contact|escape }}</p>
+{% endif %}
+{% endif %}
+
+{% if can_receive %}
+<form method="post" action="{% url 'buyer_order_received' order.id %}">
+  {% csrf_token %}
+  <button type="submit">سفارش را دریافت کردم</button>
+</form>
+{% endif %}
+
+<h2>تاریخچهٔ وضعیت</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">از</th><th scope="col">به</th><th scope="col">توسط</th><th scope="col">دلیل</th><th scope="col">زمان</th></tr></thead>
+  <tbody>
+  {% for row in history %}
+    <tr>
+      <td>{{ row.from_label }}</td>
+      <td>{{ row.to_label }}</td>
+      <td>{{ row.actor_label }}</td>
+      <td>{{ row.reason|default:'—'|escape }}</td>
+      <td>{{ row.created_at|jalali }}</td>
+    </tr>
+  {% empty %}
+    <tr><td colspan="5">هنوز تغییری ثبت نشده است.</td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endblock %}

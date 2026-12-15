@@ -9,8 +9,9 @@ the server can notice a price change (PRD 5.7), never to derive money from.
 import uuid
 
 from django.contrib import messages
-from django.http import HttpResponseNotAllowed
+from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
 
 from accounts.permissions import role_required
@@ -22,6 +23,8 @@ from orders.checkout import (
     checkout,
     retry_payment,
 )
+from orders.models import Order
+from orders.services import OrderTransitionError, transition_order
 
 
 def _context(summary, *, idempotency_key, delivery_note='', price_warning=False):
@@ -120,3 +123,215 @@ def payment_retry(request, order_id):
         messages.error(request, str(exc))
         return redirect('checkout')
     return _redirect_to_session(request, result)
+
+
+# ---------------------------------------------------------------------------
+# Fulfilment and timeline (F-11, F-12, PRD 5.2/5.7, AC-06, BR-13/BR-44)
+# ---------------------------------------------------------------------------
+
+ORDER_STATUS_LABELS = {
+    'pending_payment': 'در انتظار پرداخت',
+    'awaiting_seller': 'در انتظار فروشنده',
+    'accepted': 'پذیرفته‌شده',
+    'ready_for_handover': 'آمادهٔ تحویل',
+    'completed': 'تکمیل‌شده',
+    'cancelled': 'لغوشده',
+    'rejected': 'ردشده',
+    'disputed': 'در حال بررسی اختلاف',
+}
+PAYMENT_STATUS_LABELS = {
+    'none': 'بدون پرداخت',
+    'initiated': 'آغازشده',
+    'verifying': 'در حال تایید',
+    'paid': 'پرداخت‌شده',
+    'failed': 'ناموفق',
+    'unknown': 'در حال بررسی',
+    'refund_pending': 'در انتظار بازپرداخت',
+    'refunded': 'بازپرداخت‌شده',
+    'refund_failed': 'بازپرداخت ناموفق',
+}
+SETTLEMENT_STATUS_LABELS = {
+    'not_applicable': '—',
+    'held': 'نگه‌داشته‌شده برای فروشنده',
+    'credited': 'واریز به کیف پول فروشنده',
+    'withheld': 'نگه‌داشته‌شده (بررسی)',
+}
+ACTOR_LABELS = {
+    'buyer': 'خریدار',
+    'seller': 'فروشنده',
+    'admin': 'مدیر',
+    'system': 'سیستم',
+}
+
+
+def _decorate_order(order, *, now=None):
+    """Attach display labels and the SLA countdown to one order."""
+    now = now or timezone.now()
+    order.order_status_label = ORDER_STATUS_LABELS.get(
+        order.order_status, order.order_status
+    )
+    order.payment_status_label = PAYMENT_STATUS_LABELS.get(
+        order.payment_status, order.payment_status
+    )
+    order.settlement_status_label = SETTLEMENT_STATUS_LABELS.get(
+        order.settlement_status, order.settlement_status
+    )
+    order.sla_remaining_seconds = None
+    order.sla_remaining_minutes = None
+    if order.order_status == 'awaiting_seller' and order.sla_deadline_at:
+        seconds = int((order.sla_deadline_at - now).total_seconds())
+        order.sla_remaining_seconds = max(0, seconds)
+        order.sla_remaining_minutes = max(0, seconds // 60)
+    return order
+
+
+def _decorate_history(rows):
+    for row in rows:
+        row.from_label = ORDER_STATUS_LABELS.get(row.from_status, row.from_status or '—')
+        row.to_label = ORDER_STATUS_LABELS.get(row.to_status, row.to_status)
+        row.actor_label = ACTOR_LABELS.get(row.actor_type, row.actor_type)
+    return rows
+
+
+def _seller_order_or_404(user_id, order_id):
+    order = (
+        Order.objects.select_related('store', 'buyer')
+        .filter(pk=order_id, seller_id=user_id)
+        .first()
+    )
+    if order is None:
+        raise Http404()
+    return order
+
+
+def _buyer_order_or_404(user_id, order_id):
+    order = (
+        Order.objects.select_related('store', 'buyer')
+        .filter(pk=order_id, buyer_id=user_id)
+        .first()
+    )
+    if order is None:
+        raise Http404()
+    return order
+
+
+def _conflict(message):
+    """BR-12: an illegal transition is a 409 and changes nothing."""
+    return HttpResponse(message, status=409, content_type='text/plain; charset=utf-8')
+
+
+@role_required('seller')
+def seller_orders(request):
+    """BR-13: only paid orders of this seller's store, with the SLA countdown."""
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    now = timezone.now()
+    orders = list(
+        Order.objects.select_related('store', 'buyer')
+        .filter(seller_id=request.user.id, payment_status='paid')
+        .order_by('-created_at', '-id')
+    )
+    for order in orders:
+        _decorate_order(order, now=now)
+        order.history_rows = _decorate_history(
+            list(order.status_history.all())
+        )
+    return render(request, 'orders/seller_orders.html', {'orders': orders})
+
+
+@role_required('seller')
+@csrf_protect
+def seller_order_action(request, order_id, action):
+    """POST-only seller actions: accept, reject (reason mandatory), ready."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    order = _seller_order_or_404(request.user.id, order_id)
+    reason = (request.POST.get('reason') or '').strip()
+    if action == 'accept':
+        to_status, reason = 'accepted', None
+    elif action == 'reject':
+        if not reason:
+            return HttpResponse(
+                'برای رد سفارش نوشتن دلیل الزامی است.',
+                status=400, content_type='text/plain; charset=utf-8',
+            )
+        to_status = 'rejected'
+    elif action == 'ready':
+        to_status, reason = 'ready_for_handover', None
+    else:
+        raise Http404()
+    try:
+        transition_order(
+            order, to_status,
+            actor_type='seller', actor_user_id=request.user.id, reason=reason,
+        )
+    except OrderTransitionError as exc:
+        return _conflict(str(exc))
+    messages.success(request, 'وضعیت سفارش به‌روزرسانی شد.')
+    return redirect('seller_orders')
+
+
+@role_required('buyer', 'seller')
+def buyer_orders(request):
+    """The buyer's own order list (F-12)."""
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    now = timezone.now()
+    orders = list(
+        Order.objects.select_related('store')
+        .filter(buyer_id=request.user.id)
+        .order_by('-created_at', '-id')
+    )
+    for order in orders:
+        _decorate_order(order, now=now)
+    return render(request, 'orders/buyer_orders.html', {'orders': orders})
+
+
+@role_required('buyer', 'seller')
+def buyer_order_detail(request, order_id):
+    """One buyer-owned order with its timeline and, from accepted, delivery info."""
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    order = _buyer_order_or_404(request.user.id, order_id)
+    _decorate_order(order)
+    history = _decorate_history(list(order.status_history.all()))
+    payment = order.payments.order_by('-id').first()
+    # PRD 5.7 / BR-44: delivery instructions appear to this order's buyer only
+    # from the moment the seller accepts.
+    show_delivery = order.order_status in (
+        'accepted', 'ready_for_handover', 'completed',
+    )
+    context = {
+        'order': order,
+        'items': order.items.select_related('product'),
+        'history': history,
+        'payment': payment,
+        'payment_status_label': PAYMENT_STATUS_LABELS.get(
+            order.payment_status, order.payment_status
+        ),
+        'settlement_status_label': SETTLEMENT_STATUS_LABELS.get(
+            order.settlement_status, order.settlement_status
+        ),
+        'show_delivery': show_delivery,
+        'can_receive': order.order_status == 'ready_for_handover',
+    }
+    return render(request, 'orders/buyer_order_detail.html', context)
+
+
+@role_required('buyer', 'seller')
+@csrf_protect
+def buyer_order_received(request, order_id):
+    """PRD 5.2: the buyer taps Received; only ``ready_for_handover`` may move."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    order = _buyer_order_or_404(request.user.id, order_id)
+    try:
+        transition_order(
+            order, 'completed',
+            actor_type='buyer', actor_user_id=request.user.id,
+            reason='buyer_received',
+        )
+    except OrderTransitionError as exc:
+        return _conflict(str(exc))
+    messages.success(request, 'دریافت سفارش تایید شد.')
+    return redirect('buyer_order_detail', order_id=order.id)

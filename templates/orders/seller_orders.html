@@ -1,0 +1,105 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}سفارش‌های فروش{% endblock %}
+{% block content %}
+<h1>سفارش‌های فروش</h1>
+<p>فقط سفارش‌های پرداخت‌شدهٔ فروشگاه شما اینجا نمایش داده می‌شوند (BR-13).</p>
+
+{% if not orders %}<p>هنوز سفارش پرداخت‌شده‌ای ندارید.</p>{% endif %}
+
+{% for order in orders %}
+<section class="card-list" style="display:block;border:1px solid #e5e7eb;border-radius:.5rem;padding:1rem;margin-bottom:1rem;">
+  <h2>سفارش {{ order.order_number }}</h2>
+  <div class="table-wrap">
+  <table>
+    <tr><th scope="col">وضعیت سفارش</th><td>{{ order.order_status_label }}</td></tr>
+    <tr><th scope="col">وضعیت پرداخت</th><td>{{ order.payment_status_label }}</td></tr>
+    <tr><th scope="col">وضعیت تسویه</th><td>{{ order.settlement_status_label }}</td></tr>
+    <tr><th scope="col">خریدار</th><td>{{ order.buyer.display_name|default:order.buyer.phone }}</td></tr>
+    <tr><th scope="col">مبلغ کل</th><td>{{ order.amount_a|toman }} تومان</td></tr>
+    <tr><th scope="col">سهم شما</th><td>{{ order.seller_net_s|toman }} تومان</td></tr>
+    <tr><th scope="col">تاریخ ثبت</th><td>{{ order.created_at|jalali }}</td></tr>
+    {% if order.sla_deadline_at %}
+    <tr>
+      <th scope="col">مهلت پذیرش</th>
+      <td>
+        <time datetime="{{ order.sla_deadline_at|date:'c' }}">{{ order.sla_deadline_at|jalali }}</time>
+        {% if order.order_status == 'awaiting_seller' %}
+        <span class="sla-countdown" data-deadline="{{ order.sla_deadline_at|date:'c' }}">
+          ({{ order.sla_remaining_minutes }} دقیقهٔ باقی‌مانده)
+        </span>
+        {% endif %}
+      </td>
+    </tr>
+    {% endif %}
+    {% if order.buyer_note %}
+    <tr><th scope="col">یادداشت خریدار</th><td>{{ order.buyer_note|escape }}</td></tr>
+    {% endif %}
+  </table>
+  </div>
+
+  <h3>اقلام</h3>
+  <ul>
+    {% for item in order.items.all %}
+    <li>{{ item.product_name|escape }} — {{ item.quantity }} × {{ item.unit_price|toman }} تومان</li>
+    {% endfor %}
+  </ul>
+
+  {% if order.order_status == 'awaiting_seller' %}
+  <div class="row">
+    <form method="post" action="{% url 'seller_order_action' order.id 'accept' %}" class="col">
+      {% csrf_token %}
+      <button type="submit">پذیرش سفارش</button>
+    </form>
+    <form method="post" action="{% url 'seller_order_action' order.id 'reject' %}" class="col">
+      {% csrf_token %}
+      <label for="reject-reason-{{ order.id }}">دلیل رد (الزامی)</label>
+      <input id="reject-reason-{{ order.id }}" name="reason" type="text" required>
+      <button type="submit">رد سفارش</button>
+    </form>
+  </div>
+  {% elif order.order_status == 'accepted' %}
+  <form method="post" action="{% url 'seller_order_action' order.id 'ready' %}">
+    {% csrf_token %}
+    <button type="submit">آمادهٔ تحویل شد</button>
+  </form>
+  {% endif %}
+
+  <h3>تاریخچهٔ وضعیت</h3>
+  <div class="table-wrap">
+  <table>
+    <thead><tr><th scope="col">از</th><th scope="col">به</th><th scope="col">توسط</th><th scope="col">دلیل</th><th scope="col">زمان</th></tr></thead>
+    <tbody>
+    {% for row in order.history_rows %}
+    <tr>
+      <td>{{ row.from_label }}</td>
+      <td>{{ row.to_label }}</td>
+      <td>{{ row.actor_label }}</td>
+      <td>{{ row.reason|default:'—'|escape }}</td>
+      <td>{{ row.created_at|jalali }}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="5">هنوز تغییری ثبت نشده است.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endfor %}
+
+<script>
+  // A small live countdown; the server-rendered minutes above are the fallback.
+  document.querySelectorAll('.sla-countdown').forEach(function (node) {
+    var deadline = new Date(node.dataset.deadline).getTime();
+    function tick() {
+      var left = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
+      var minutes = Math.floor(left / 60);
+      var seconds = left % 60;
+      node.textContent = '(' + minutes + ' دقیقه و ' + seconds + ' ثانیه)';
+      if (left === 0) { node.textContent = '(مهلت تمام شده)'; }
+    }
+    tick();
+    setInterval(tick, 1000);
+  });
+</script>
+{% endblock %}

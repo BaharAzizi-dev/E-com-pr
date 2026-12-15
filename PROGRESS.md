@@ -77,6 +77,12 @@ the full chain, terminal states and the verified-payment precondition;
 `orders/migrations/0002_orderstatushistory.py` records the already-existing
 `order_status_history` table as unmanaged, like the other raw-schema models.
 
+**Live scheduler run (2026-12-15, ~50 s, demo mode):** `.venv\Scripts\python.exe
+manage.py run_scheduler` was started in a separate process and stopped after the
+run; APScheduler logged `expire_reservations`, `enforce_seller_sla` and
+`auto_complete_orders` running every 15 s and `reconcile_payments` every 30 s,
+each `executed successfully`.
+
 **Documents corrected (only contradictory statements):** `Checklist.md`'s
 “JOBS is empty / 0 jobs”, “seller SLA and auto-complete BLOCKED”, the whole
 “Phase 6 NOT STARTED — no order code” block, PRV-02 “no orders exist”, T-01/T-13/

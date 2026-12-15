@@ -179,10 +179,15 @@ def refund(*, ref_id, amount, reason):
         if status != 'paid' or int(amount) != int(tx_amount):
             return 'failed', None
         if mode == 'delayed':
+            # Leave it pending and schedule the confirmation: about 60 s later
+            # the inquiry (poll_refunds) observes success. `refunded_at` holds
+            # the due moment while the refund is still pending; the real
+            # confirmation time replaces it when inquiry succeeds.
             cur.execute(
                 'UPDATE mock_gateway.mock_transaction '
-                'SET refund_status = %s WHERE ref_id = %s',
-                ['pending', ref_id],
+                "SET refund_status = 'pending', refunded_at = now() + interval '60 seconds' "
+                'WHERE ref_id = %s',
+                [ref_id],
             )
             return 'pending', None
         if mode == 'fail':
@@ -195,8 +200,46 @@ def refund(*, ref_id, amount, reason):
         new_refund_ref = secrets.token_hex(12)
         cur.execute(
             'UPDATE mock_gateway.mock_transaction '
-            'SET refund_status = %s, refund_ref = %s, refunded_at = now() '
+            "SET refund_status = 'success', refund_ref = %s, refunded_at = now() "
             'WHERE ref_id = %s',
-            ['success', new_refund_ref, ref_id],
+            [new_refund_ref, ref_id],
         )
         return 'success', new_refund_ref
+
+
+def inquire_refund(ref_id):
+    """Return ``(status, refund_ref)`` for one original payment reference.
+
+    This is the only way a ``delayed`` refund becomes ``success``: once the
+    scheduled ``refunded_at`` moment has passed, the gateway itself generates
+    the ``refund_ref`` and reports success (BR-37: never assumed by the app).
+    ``success`` and ``failed`` are stable; an unknown ``ref_id`` or a payment
+    with no refund request returns ``not_found`` so the caller can submit once.
+    """
+    with transaction.atomic(), connection.cursor() as cur:
+        cur.execute(
+            'SELECT refund_status, refund_ref, refunded_at '
+            'FROM mock_gateway.mock_transaction WHERE ref_id = %s FOR UPDATE',
+            [ref_id],
+        )
+        row = cur.fetchone()
+        if row is None:
+            return 'not_found', None
+        refund_status, refund_ref, refunded_at = row
+        if refund_status == 'success':
+            return 'success', refund_ref
+        if refund_status == 'failed':
+            return 'failed', None
+        if refund_status == 'pending':
+            cur.execute('SELECT now() >= %s', [refunded_at])
+            if not cur.fetchone()[0]:
+                return 'pending', None
+            new_refund_ref = secrets.token_hex(12)
+            cur.execute(
+                'UPDATE mock_gateway.mock_transaction '
+                "SET refund_status = 'success', refund_ref = %s, refunded_at = now() "
+                'WHERE ref_id = %s',
+                [new_refund_ref, ref_id],
+            )
+            return 'success', new_refund_ref
+        return 'not_found', None

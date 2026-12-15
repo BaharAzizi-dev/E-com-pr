@@ -43,3 +43,7 @@ class MockGateway(PaymentGateway):
             ref_id=ref_id, amount=amount, reason=reason
         )
         return RefundResult(status=status, refund_ref=refund_ref)
+
+    def inquire_refund(self, *, ref_id):
+        status, refund_ref = mock_service.inquire_refund(ref_id=ref_id)
+        return RefundResult(status=status, refund_ref=refund_ref)

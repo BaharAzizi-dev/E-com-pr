@@ -157,6 +157,36 @@ def post_order_completed(*, order):
     )
 
 
+def post_refund_before_completion(*, refund, order):
+    """Post the PRD 5.4 "Refund before completion" entries (F-13, BR-37/38/39).
+
+    ``gateway_cash`` -A, ``seller_pending`` +S, ``platform_fees_pending``
+    +(C+B). The gateway fee expense entry stays exactly as the paid event wrote
+    it (BR-38): only the returned amount leaves the gateway cash account, and
+    the platform bears the fee. Because the completion event never posted, the
+    seller has nothing available to claw back and ``platform_fees_earned``
+    stays empty, so no commission is earned on a refunded order (BR-39).
+
+    The unique business key ``(refund_before_completion, refund, refund.id)``
+    and the caller's refund-row lock make a duplicate confirmation post one set.
+    """
+    _validate_order_snapshot(order)
+    seller_id = int(order.seller_id)
+    amount = int(order.amount_a)
+    fees = int(order.commission_c) + int(order.buyer_fee_b)
+    return _write_transaction(
+        event_type='refund_before_completion',
+        ref_type='refund',
+        ref_id=int(refund.id),
+        description=f'refund {refund.id} for order {order.order_number}',
+        entries=[
+            ('gateway_cash', None, -amount),
+            ('seller_pending', seller_id, int(order.seller_net_s)),
+            ('platform_fees_pending', None, fees),
+        ],
+    )
+
+
 def seller_wallet(seller_id):
     """Read the ledger-backed wallet view for one seller (PRD 5.5)."""
     with connection.cursor() as cur:

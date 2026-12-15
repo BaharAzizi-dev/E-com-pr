@@ -51,7 +51,12 @@ class InquireResult:
 
 @dataclass(frozen=True)
 class RefundResult:
-    """Output of ``refund``: ``success`` / ``pending`` / ``failed``."""
+    """Output of ``refund``/``inquire_refund``: ``success`` / ``pending`` / ``failed``.
+
+    ``inquire_refund`` may also return ``not_found`` when the gateway has no
+    record of a refund request (for example a crash before the call reached it);
+    the polling job then submits the refund once instead of inventing a result.
+    """
 
     status: str
     refund_ref: str | None = None
@@ -75,6 +80,15 @@ class PaymentGateway(ABC):
     @abstractmethod
     def refund(self, *, ref_id, amount, reason):
         """Full refund of a verified payment; return status and refund_ref."""
+
+    @abstractmethod
+    def inquire_refund(self, *, ref_id):
+        """Ask the gateway the truth about a refund (PRD S12 delayed mode).
+
+        ``ref_id`` is the original payment reference the refund was issued
+        against. This is the inquiry half of ``refund``; a delayed refund is
+        only ever marked ``refunded`` from this answer (BR-37).
+        """
 
 
 class UnavailableGateway(PaymentGateway):
@@ -104,6 +118,9 @@ class UnavailableGateway(PaymentGateway):
         self._refuse()
 
     def refund(self, *, ref_id, amount, reason):
+        self._refuse()
+
+    def inquire_refund(self, *, ref_id):
         self._refuse()
 
 

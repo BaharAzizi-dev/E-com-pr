@@ -79,11 +79,14 @@ G:\E-com pr\
 └── OpenCodeTest/, _test_private_uploads/, .pytest_cache/, .ruff_cache/ → test artifacts
 ```
 
-**Key architectural fact:** the architecture doc proposes ~14 modules
-(`inventory`, `cart`, `orders`, `payments`, `ledger`, `wallet`, `reports`, `jobs`, `settings`,
-`audit`…). **Only three Django apps exist: `accounts`, `catalog`, `core`.** Everything not
-yet built simply has no module. Tables for later phases exist in `core/sql/schema.sql`
-(orders, payments, ledger, refunds, payouts…) but have **no models, views, or services** yet.
+**Key architectural fact (superseded 2026-12-15):** the architecture doc proposes ~14
+modules (`inventory`, `cart`, `orders`, `payments`, `ledger`, `refund`, `wallet`,
+`reports`, `jobs`, `settings`, `audit`…). **As of the 2026-12-02 audit only three Django
+apps existed: `accounts`, `catalog`, `core`.** Since then Phases 3–6 added `inventory`,
+`cart`, `orders`, `payments` and `ledger` apps with models, services, views and tests.
+`refunds`, `wallet`, `reports` and `jobs` still have no app (jobs live in the existing
+apps' `jobs.py` / management command). Tables for later phases exist in
+`core/sql/schema.sql` (refunds, payouts…) but have **no application code** yet.
 
 **Tables are `managed = False`** — Django does not own the schema; raw SQL in
 `core/sql/schema.sql` is applied by migrations (`core/migrations/0001_initial.py`).
@@ -101,13 +104,14 @@ only) and it exists on the dev DB; the migration is the source of truth.
 Status key: **DONE** = works end to end with evidence · **PARTIAL** = some
 sub-items missing/half-finished · **NOT STARTED** = no code.
 
-> Important framing: `Checklist.md` covers 14 sections. **Only the first three plus
-> cross-cutting security/NFRs have any application code.** The database *schema* for the
-> whole project exists (29 tables created by `core/migrations/0001_initial.py`), but the
-> application code for orders, payments, ledger, wallet, payouts, reports and jobs
-> **does not exist yet** — no models, views, services or URLs for them.
-> **Re-verified 2026-12-02:** that framing is still true; the demo seed, auth hardening,
-> backup/restore, rules page and accessibility markers were added on top of it.
+> Important framing (audited 2026-12-02; superseded by Phases 3–6, latest verified
+> 2026-12-15): `Checklist.md` covers 14 sections. **At the audit date only the first
+> three plus cross-cutting security/NFRs had application code.** The database *schema*
+> for the whole project already existed (29 tables in `core/migrations/0001_initial.py`).
+> **Current state (2026-12-15):** inventory, cart, orders, payments and ledger code
+> exists with tests; refunds, wallet/payouts and reports do not exist yet.
+> **Re-verified 2026-12-02:** the original framing was true on that date; the demo seed,
+> auth hardening, backup/restore, rules page and accessibility markers were added on top.
 
 ### Phase 0: setup (week 1) — **PARTIAL**
 
@@ -426,7 +430,7 @@ No wallet views, no payout request flow, no IBAN validation, no encryption code.
 | NFR-08 accessibility | **PARTIAL** | skip link, focus styles, labels, `aria-live`, `role="alert"` and `scope="col"` are in place (`core/tests_accessibility.py`, 5 tests); no keyboard/screen-reader/contrast-tool pass; checkout/result pages **BLOCKED BY Phase 3/4** |
 | NFR-06 logs without OTPs | **DONE (was PARTIAL)** | JSON logs with request IDs; phone/card/OTP redaction in messages and exception text; `core/tests_logging.py` (8 tests) proves it |
 
-### P0 test gate / demo rehearsal / P1 — **PARTIAL (tests) / NOT STARTED (demo, P1)**
+### P0 test gate / demo rehearsal / P1 — **PARTIAL (tests) / NOT STARTED (demo, P1)** — *2026-12-02 snapshot; superseded by the 2026-12-15 status below*
 
 Of the **23** P0 tests in `PRD.md` (T-01…T-37), **T-37 is now fully covered**, **T-23 and T-36 are
 partial**, and the AC-01 role matrix is covered. Every other gate test needs
@@ -721,7 +725,7 @@ lint cleanup; CI additions; documentation/progress logs.
 .venv\Scripts\python.exe manage.py migrate         # applies raw-SQL schema (verified: no pending changes)
 .venv\Scripts\python.exe manage.py seed_demo       # mock mode only; demo accounts/products
 .venv\Scripts\python.exe manage.py runserver       # http://127.0.0.1:8000
-# optional, separate terminal (currently registers 0 jobs; real jobs are Phase 5):
+# optional, separate terminal (four real jobs since Phase 6; refund polling is Phase 7):
 .venv\Scripts\python.exe manage.py run_scheduler
 ```
 Verified working end to end on 2026-12-02, including OTP login via `/dev/inbox/` and the

@@ -15,7 +15,7 @@ Tick an item only when it works end to end and its evidence exists: a database r
 | G3 Payment | Week 6 | T-04, T-05, T-06, T-07, T-18, T-32, T-34 pass and every ledger transaction sums to zero |
 | G4 Demo | Week 10 | Demo script runs end to end with no manual database edits |
 
-**Gate status on 2026-12-13 (re-verified, supersedes the 2026-12-03 note):** **G1, G2 and G3 are met.** G1 was verified for all three roles through the real OTP flow on 2026-12-02. G2 was met on 2026-12-03 because T-02 passed **100/100** runs on PostgreSQL, T-03 (expiry) passed (`inventory/tests_expiry.py`), and AC-03's exact 3-unit/two-buyer race passed **20/20** (`inventory/tests_concurrency.py`); both printed the same results in the 2026-12-13 runs. Phase 3's inventory and cart work is complete on `feat/phase3-inventory-cart`. Phase 4's checkout, mock gateway, adapter and callback/verify code is committed through step 6 (`d2aa3aa..8f4c046`, 2026-12-05..11); **step 7 (the PRD-named tests) was added on 2026-12-13**. Phase 5 (`feat/phase5-jobs-ledger`) adds the double-entry ledger, the paid-event posting and the two jobs with real services, so **G3 is met** (T-04 incl. its ledger half, T-05, T-06, T-07, T-18, T-32, T-34 incl. S4 TTL release; every ledger transaction sums to zero). The suite is **255 tests**. **G4 is not met** and needs the later phases and demo tooling.
+**Gate status on 2026-12-15 (re-verified, supersedes the 2026-12-13 note):** **G1, G2 and G3 are met.** G1 was verified for all three roles through the real OTP flow on 2026-12-02. G2 was met on 2026-12-03 because T-02 passed **100/100** runs on PostgreSQL, T-03 (expiry) passed (`inventory/tests_expiry.py`), and AC-03's exact 3-unit/two-buyer race passed **20/20** (`inventory/tests_concurrency.py`); both printed the same results in the 2026-12-15 Phase 7 STEP 0 run. Phase 3's inventory and cart work is complete on `feat/phase3-inventory-cart`. Phase 4's checkout, mock gateway, adapter and callback/verify code is committed through step 7 (`d2aa3aa..6338dad`); **the PRD-named tests were added on 2026-12-13**. Phase 5 (`feat/phase5-jobs-ledger`) adds the double-entry ledger, the paid-event posting and the first two jobs with real services. Phase 6 (`feat/phase6-fulfilment`, tip `7337938`) adds the full PRD 5.2 state machine, history, completion posting, seller dashboard, delivery info/timeline and the SLA/auto-complete jobs, so **G3 is met** (T-04 incl. its ledger half, T-05, T-06, T-07, T-18, T-32, T-34 incl. S4 TTL release; every ledger transaction sums to zero). The suite is **285 tests** in both runners (verified 2026-12-15). **G4 is not met** and needs refunds, wallet/payouts and demo tooling (Phases 7–9).
 
 No P1 work starts until G3 is passed and the week-9 items are done.
 
@@ -56,7 +56,7 @@ No P1 work starts until G3 is passed and the week-9 items are done.
 - [ ] Data-access layer enforces `seller_id = current user` for every seller query (SEC-12) — covered for existing catalog queries; later modules **BLOCKED BY Phase 3-8**
 - [x] Seller cannot buy from their own store (BR-10) - evidence 2026-12-10 (step 5): enforced twice on the server — `cart/services.py::add_to_cart` refuses own-store products (`cart/tests.py::test_seller_cannot_buy_from_own_store`) and `orders/checkout.py::_validate_lines` refuses them again at order time even if a row reached the cart by another path (`orders/tests_checkout.py::test_order_from_the_buyers_own_store_is_rejected` builds that cart with the models directly); the database CHECK `buyer_is_not_seller` is the final backstop
 - [x] Audit Log table, append-only, with actor, action, target, before/after, reason, IP, time
-- [ ] Audit Log written for: role changes, seller approval, settings changes, payout actions, admin cancellations, security events — **PARTIAL**: seller approval, session revocation, OTP lockout and blocked login are written. Audit for **settings, payouts, refunds and forged callbacks is BLOCKED BY Phase 4-8** (those features do not exist); no fake rows are written.
+- [ ] Audit Log written for: role changes, seller approval, settings changes, payout actions, admin cancellations, security events — **PARTIAL, re-checked 2026-12-15**: seller approval, session revocation, OTP lockout, blocked login, forged callbacks (`security.forged_callback`) and illegal transitions are written. Audit for **settings, payouts and refunds is BLOCKED BY Phase 7-8** (those features do not exist); admin cancellations are permitted by the Phase 6 state machine but have no admin page yet, so they are not claimed. No fake rows are written.
 - [ ] Every financial or admin action requires a reason — explicit `requires_reason=True` contract now exists in `core/audit.py` for the implemented admin/security actions; later financial actions are **BLOCKED BY Phase 4-8**
 - [ ] Tests: T-37 (OTP rules), T-23 (seller isolation), AC-01 cases — **PARTIAL, re-checked 2026-12-15.** T-37 is covered (`accounts/tests_flows.py`: expired OTP, resend cooldown, five wrong attempts, identical responses) and the AC-01 role matrix is covered (`test_buyer_is_404_on_seller_and_admin_pages`, `test_seller_is_404_on_admin_pages`, `test_admin_is_404_on_seller_pages`, `test_admin_can_reach_admin_pages`, `test_anonymous_is_redirected_to_login`). T-23 now also covers the Phase 6 seller endpoints (`EndpointIsolationTests`). Still missing: AC-01's **security-event row** for a plain role mismatch (the 404 divergence is recorded in `PRD.md`), and T-23 for wallet/ledger/payout endpoints (**BLOCKED BY Phase 7-8**).
 
@@ -348,15 +348,15 @@ Phases 4–8 for the data they would display).
 **Demo tooling (mock mode only)**
 
 - [ ] Demo Controls page: default scenario, run jobs now, timer overrides, reset demo data, link to Dev Inbox — **BLOCKED BY Phase 9**: no such page exists.
-- [ ] Buttons for forged callback (S10) and amount tamper toggle — **BLOCKED BY Phase 4 and Phase 9**: no callback endpoint and no Demo Controls page.
-- [ ] `MOCK_REFUND_MODE` switch: success, delayed, fail — **BLOCKED BY Phase 7 and Phase 9**: no refund code and no Demo Controls page.
+- [ ] Demo timers: TTL 3 min, SLA 5 min, auto-complete 5 min, jobs every 15 s, reconciliation every 30 s — **PARTIAL (2026-12-15):** `core/settings_reader.py` reads the `DEMO_*` env overrides and the four jobs are registered at the demo intervals (15 s / 30 s) and were observed running live; the overrides for the three timer lengths still need an end-to-end demo run (Phase 9 Demo Controls).
+- [ ] Buttons for forged callback (S10) and amount tamper toggle — **PARTIAL:** the callback endpoint exists and S10 is tested; the Demo Controls buttons are **BLOCKED BY Phase 9**.
+- [ ] `MOCK_REFUND_MODE` switch: success, delayed, fail — **PARTIAL (2026-12-15):** the environment variable is implemented and tested in the mock gateway (`payments/mock_service.py::refund`, `payments/tests_mock_gateway.py`), but the Demo Controls page that would flip it from the UI is **BLOCKED BY Phase 9**. The application refund service that consumes it is **BLOCKED BY Phase 7**.
 - [x] Seed data: admin 0900 000 0000, buyers 0001 to 0003, sellers 0011 (Glow Room), 0012 (Midnight Bites), 0013 (pending) — evidence 2026-12-02: `seed_demo` on a fresh database produced `users=8` with exactly those roles/stores; pending seller `09000000013` stays `pending_review`.
 - [x] Categories: Cosmetics, Food, Clothing, Handmade — evidence 2026-12-02: fresh seed produced `categories=4` with those names.
 - [x] About 8 products including "Last Item Demo" with stock 1, one out of stock, one inactive — evidence 2026-12-02: fresh seed produced `products=8`; `core/tests_seed.py` asserts the stock-1, stock-0 and inactive rows.
 - [ ] Seller 0011 starts with available balance above the minimum payout — **BLOCKED BY Phase 8**: there is no wallet balance or payout flow; the seeded seller has products and stock, not money.
-- [ ] Demo timers: TTL 3 min, SLA 5 min, auto-complete 5 min, jobs every 15 s, reconciliation every 30 s — **PARTIAL**: `core/settings_reader.py` reads the `DEMO_*` env overrides, but the jobs themselves are **BLOCKED BY Phase 5**, so the intervals cannot be demonstrated.
 - [ ] Reset restores seed data in one click — **BLOCKED BY Phase 9**: no Demo Controls page; the seed command is idempotent but there is no one-click reset.
-- [ ] T-36: with `PAYMENT_MODE=live`, mock URLs, Demo Controls and Dev Inbox return 404 — **PARTIAL** 2026-12-02: `config/urls.py` does not register `/dev/inbox/` when `DEV_INBOX_ENABLED` is off, and `core/startup.py` refuses to start live with mock switches; the full test is **BLOCKED BY Phase 4 and Phase 9** (no mock payment URLs or Demo Controls page).
+- [x] T-36: with `PAYMENT_MODE=live`, mock URLs, Demo Controls and Dev Inbox return 404 — evidence 2026-12-13: `payments/tests_phase4_named.py::test_t36_live_mode_mock_gateway_and_dev_inbox_are_404` asserts 404 for the five mock endpoints (request/pay/verify/inquire/refund) and `/dev/inbox/`; `/demo/controls/` is a 404 because the Demo Controls page does not exist before Phase 9.
 
 ## Cross-cutting: security, privacy and non-functional requirements
 
@@ -392,28 +392,29 @@ immutability triggers plus `stock_bounds` and `one_paid_payment_per_order` were 
 ## P0 test gate
 
 Evidence for each test is a database, ledger or log record, not only a screen.
-**Status 2026-12-13:** T-02, T-03, T-04, T-05, T-06, T-07, T-18, T-32, T-34, T-36
-and T-37 are covered (Phase 3–5); T-23 is partial. The remaining rows still need
-Phase 6–9 code and stay unticked; none is faked.
+**Status 2026-12-15:** T-02, T-03, T-04, T-05, T-06, T-07, T-14 (cancellation), T-18,
+T-20, T-27, T-32, T-34, T-36 and T-37 are covered (Phases 3–6); T-13, T-15 and T-23
+are partial. The remaining rows still need Phase 7–9 code and stay unticked; none is
+faked.
 
 - [ ] T-01 Full purchase, from OTP login to admin marking the payout paid — **BLOCKED BY Phase 7-8**: cart, checkout, payment, order state machine, completion and wallet release exist; the payout request and admin payout do not.
 - [x] T-02 Concurrent last-unit purchase, 100 scripted runs — evidence 2026-12-03: `inventory/tests_concurrency.py`; actual output **`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`** Uses two threads with a barrier racing one unit of "Last Item Demo"; each run asserts one success, one failure, `stock_reserved == 1`, `stock_reserved <= stock_on_hand`, one active reservation and one `reserve` movement. The test fails if the DB is not PostgreSQL.
-- [x] T-03 Reservation expiry — evidence 2026-12-03: `inventory/tests_expiry.py::test_t03_expiry_frees_stock_cancels_order_and_writes_movement` (status `expired`, stock freed, order `cancelled`, `StockMovement`), plus idempotency, still-inside-TTL and in-flight-payment tests. Scheduler wiring added 2026-12-13: `core/tests_scheduler.py::test_phase5_jobs_are_registered_with_real_functions`.
+- [x] T-03 Reservation expiry — evidence 2026-12-03: `inventory/tests_expiry.py::test_t03_expiry_frees_stock_cancels_order_and_writes_movement` (status `expired`, stock freed, order `cancelled`, `StockMovement`), plus idempotency, still-inside-TTL and in-flight-payment tests. Scheduler wiring added 2026-12-13: `core/tests_scheduler.py::test_phase5_and_phase6_jobs_are_registered_with_real_functions`.
 - [x] T-04 Failed payment then retry — evidence 2026-12-13: `payments/tests_phase4_named.py::Phase4NamedPaymentTests::test_t04_t34_s2_decline_then_retry_pays_exactly_once` (decline keeps the one reservation, retry pays once, one commit, stock 4/0) and `payments/tests_jobs.py::LedgerPaymentEventTests::test_t04_decline_then_retry_posts_exactly_one_ledger_set` (exactly one zero-sum ledger set; the declined attempt posts nothing).
 - [x] T-05 Same callback sent 5 times — evidence 2026-12-13: `payments/tests_callback.py::test_t05_same_callback_five_times_pays_exactly_once` (one `paid`, one verify, one commit, one history row, one audit row, stable page).
 - [x] T-06 Forged callback — evidence 2026-12-13: `payments/tests_callback.py::test_t06_forged_callback_is_rejected_with_a_security_event` (fixed 404, one `security.forged_callback` row, zero state change).
 - [x] T-07 User never returns; job sets `awaiting_seller` — evidence 2026-12-13: `payments/tests_jobs.py::ReconciliationJobTests::test_t07_user_never_returns_is_reconciled_to_awaiting_seller` (gateway paid, browser return withheld; `inquire` moves the order to `awaiting_seller` with one zero-sum ledger set, and a second pass is a no-op).
 - [ ] T-13 Seller rejection — **PARTIAL (2026-12-15):** seller rejection with a mandatory reason, history, stock return and `refund_pending` exist; the refund money itself is **BLOCKED BY Phase 7**.
-- [ ] T-14 Seller SLA expiry — **BLOCKED BY Phase 5/6**: no SLA job or order states exist.
+- [ ] T-14 Seller SLA expiry — **PARTIAL (2026-12-15):** `orders/jobs.py::enforce_seller_sla` cancels an overdue `awaiting_seller` order through the state machine exactly once, and `orders/tests_fulfilment.py::FulfilmentJobTests` proves the cancellation, history row and stock return; the refund money itself is **BLOCKED BY Phase 7**.
 - [ ] T-15 Buyer cancel at each stage — **PARTIAL (2026-12-15):** the machine permits buyer cancellation only in `pending_payment` and `awaiting_seller`; there is no buyer cancel page yet, and after `accepted` the buyer must ask the seller (Phase 7).
 - [ ] T-16 Failed refund — **BLOCKED BY Phase 7**: no refund code exists.
 - [ ] T-17 Duplicate refund request — **BLOCKED BY Phase 7**: no refund code exists.
 - [x] T-18 Commission math on 20 boundary amounts, ledger sums to zero — evidence 2026-12-13: `ledger/tests.py::T18CommissionLedgerTests` runs 40 boundary cases (20 amounts × `b = 0/100`), asserts `A = P + B`, `A = S + C + B`, `S = P − C`, and every ledger transaction sums to zero; `Ac08WorkedExampleTests` proves the PRD worked example.
-- [ ] T-20 Wallet release by Received and by auto-complete — **BLOCKED BY Phase 5/6/8**: no jobs or wallet code exists.
+- [x] T-20 Wallet release by Received and by auto-complete — evidence 2026-12-15: `orders/tests_fulfilment.py` proves `post_order_completed` moves `S` from `seller_pending` to `seller_available` and the fees from pending to earned exactly once on both release paths (`ledger/tests.py` and the completion tests). The payout request/admin payout steps remain Phase 8.
 - [ ] T-21 Payout request: double click, over limit, second open request — **BLOCKED BY Phase 8**: no payout flow exists (only the DB table/constraint).
 - [ ] T-22 Admin payout: mark paid twice, reject, bank return — **BLOCKED BY Phase 8**: no payout flow exists.
 - [ ] T-23 Seller A cannot read seller B's data on any endpoint — **PARTIAL, re-checked 2026-12-15**: `catalog/tests.py` covers the seller product/image endpoints and `orders/tests_fulfilment.py::EndpointIsolationTests` covers the Phase 6 seller order endpoints (accept/reject/ready return 404, dashboard excludes B, buyer data stays private). Wallet/ledger/payout endpoints are **BLOCKED BY Phase 7-9**.
-- [ ] T-27 Auto-complete — **BLOCKED BY Phase 5/6**: no auto-complete job or order states exist.
+- [x] T-27 Auto-complete — evidence 2026-12-15: `orders/jobs.py::auto_complete_orders` completes a `ready_for_handover` order past `auto_complete_at` exactly once; `orders/tests_fulfilment.py::FulfilmentJobTests` and `orders/tests_fulfilment_concurrency.py` prove it (second run changes nothing), and the completion posting releases the wallet once.
 - [ ] T-28 Payout without approved IBAN; IBAN change while a request is open — **BLOCKED BY Phase 8**: no IBAN validation or payout flow exists.
 - [x] T-32 Lost callback recovered by the reconciliation job — evidence 2026-12-13: `payments/tests_jobs.py::ReconciliationJobTests::test_t32_lost_callback_s5_is_found_by_inquire_and_paid` (S5 pays gateway-side with no shop callback; `inquire` sets `paid`, the order `awaiting_seller`, stock committed and one zero-sum ledger set).
 - [x] T-34 Decline, cancel and abandon scenarios — evidence 2026-12-13: `test_t04_t34_s2_decline_then_retry_pays_exactly_once`, `test_t34_s3_user_cancel_fails_the_attempt_and_allows_retry` and `test_t34_s4_abandoned_payment_waits_for_the_phase5_ttl_release` prove S2/S3/S4; `payments/tests_jobs.py::ReconciliationJobTests::test_t34_s4_abandoned_payment_fails_then_ttl_releases_stock` proves the reconciliation marks S4 `failed(abandoned)` and the expiry job then releases the reservation and cancels the order.
@@ -425,21 +426,21 @@ Phase 6–9 code and stay unticked; none is faked.
 
 **Rehearse the script (PRD 12.7), at least twice end to end**
 
-*Status 2026-12-02: **cannot be rehearsed yet**. Steps 2–11 need cart, payment, order,
-ledger, refund, payout and report code that **does not exist** (Phases 3–9). Step 1 is
-partly possible today: OTP login and admin approval work, but the demo currently only
-has the admin approval half. Every step stays unticked.*
+*Status 2026-12-15: **not yet rehearsed end to end**. Steps 2–8 are built and tested
+(Phases 3–6); refunds (Phase 7), payouts (Phase 8) and reports/Demo Controls
+(Phase 9) are still missing, so steps 5, 10 and 11 stay blocked. Every step stays
+unticked until the G4 end-to-end rehearsal is actually run.*
 
 - [ ] 1 Seller login via Dev Inbox; approve seller 0013 as admin — **PARTIAL**: OTP login works for all three roles and admin seller approval exists; the full flow with the seeded pending seller has not been rehearsed end to end. **BLOCKED BY nothing** for the existing part; the interactive demo is a manual pass.
 - [ ] 2 Buyer browses, adds to cart, shows the price breakdown — **BUILT (Phase 3/4):** cart and checkout pages exist and their tests pass; the item stays unticked only as part of the unrun G4 end-to-end demo.
-- [ ] 3 Pay with S1; show `awaiting_seller`, wallet pending, ledger rows — **BLOCKED BY Phase 4/5**: no payment or ledger posting exists.
-- [ ] 4 Accept, ready, delivery info, Received; wallet available; fees earned on dashboard — **BLOCKED BY Phase 5/6/8**: no order states, wallet or dashboard exist.
+- [ ] 3 Pay with S1; show `awaiting_seller`, wallet pending, ledger rows — **BUILT (Phase 4/5):** payment verify, state machine and the paid ledger posting exist and their tests pass; unticked only as part of the unrun G4 demo.
+- [ ] 4 Accept, ready, delivery info, Received; wallet available; fees earned on dashboard — **BUILT (Phase 6):** order states, seller dashboard, completion posting and delivery info exist and their tests pass; the wallet page is **BLOCKED BY Phase 8**; unticked as part of the unrun G4 demo.
 - [ ] 5 Payout: identity and IBAN, admin approval, request, mark paid, reference visible — **BLOCKED BY Phase 8**: no payout flow exists.
-- [ ] 6 S2 then retry; S3; S4 and wait 3 minutes for release — **BLOCKED BY Phase 4/5**: no mock scenarios, timers or release job exist.
-- [ ] 7 S5 lost callback, "under review", run jobs now, paid — **BLOCKED BY Phase 4/5/9**: no mock gateway, jobs or Demo Controls exist.
-- [ ] 8 S6 duplicate callback and S10 forged callback — **BLOCKED BY Phase 4/9**: no callback endpoint or Demo Controls exist.
+- [ ] 6 S2 then retry; S3; S4 and wait 3 minutes for release — **BUILT (Phase 4/5):** mock scenarios, TTL and the expiry job exist and their tests pass; unticked as part of the unrun G4 demo.
+- [ ] 7 S5 lost callback, "under review", run jobs now, paid — **BUILT (Phase 4/5) except "run jobs now"**, which is **BLOCKED BY Phase 9**; reconciliation is tested and the scheduler runs live.
+- [ ] 8 S6 duplicate callback and S10 forged callback — **BUILT (Phase 4):** both are tested; the Demo Controls buttons remain **BLOCKED BY Phase 9**.
 - [ ] 9 Two browsers buy "Last Item Demo"; one succeeds — **PROVEN by T-02/AC-03** (`inventory/tests_concurrency.py`); the item stays unticked only as part of the unrun G4 demo.
-- [ ] 10 Seller rejects a paid order; refund; then `MOCK_REFUND_MODE=fail` shows `refund_failed` in the admin queue — **BLOCKED BY Phase 7/9**: no refund code or admin queue exists.
+- [ ] 10 Seller rejects a paid order; refund; then `MOCK_REFUND_MODE=fail` shows `refund_failed` in the admin queue — **BLOCKED BY Phase 7**: rejection, stock return and `refund_pending` exist, but no refund service or admin queue does.
 - [ ] 11 Reports: seller wallet and admin dashboard escrow figures — **BLOCKED BY Phase 8/9**: no reports exist.
 
 **Before the day**
@@ -447,7 +448,7 @@ has the admin approval half. Every step stays unticked.*
 - [x] Database backup taken and restore tested — evidence re-run 2026-12-02: `scripts/test_restore.ps1` passed with **39 tables and 8 `system_setting` rows** restored into a scratch database (`PASS: backup -> restore -> verify`).
 - [ ] Reset demo data works from Demo Controls — **BLOCKED BY Phase 9**: no Demo Controls page exists.
 - [ ] Second laptop or device tried for the two-browser step — **not done**; this is a manual device test and I could not verify it.
-- [ ] Everyone on the team can explain which parts are real (verification, ledger, escrow) and which are simulated (card entry, SMS, bank transfer) — **not done**; it needs the team. Today only OTP login, catalog, seller approval and admin session management are real; there is no payment/ledger/escrow code yet.
+- [ ] Everyone on the team can explain which parts are real (verification, ledger, escrow) and which are simulated (card entry, SMS, bank transfer) — **not done**; it needs the team. OTP login, catalog, seller approval, checkout, mock payment verify, the ledger postings through completion and the four jobs are real; refunds, payouts and reports are not built yet.
 
 **Done means**
 

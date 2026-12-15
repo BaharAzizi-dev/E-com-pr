@@ -1,5 +1,69 @@
 # PROGRESS
 
+## Phase 7 — cancellation and full refunds (F-13) — STEP 0 verification, 2026-12-15
+
+Branch `feat/phase6-fulfilment`, working tree clean at `7337938`; `git branch -a`
+listed nine local branches and **no Phase 7 branch**. Per the prompt, no Phase 7
+branch was created yet because STEP 0 changes no code; it will be
+`feat/phase7-refunds` from `feat/phase6-fulfilment`.
+
+**Real check results (run one after the other, never in parallel):**
+
+| Command | Result |
+|---|---|
+| `.venv\Scripts\python.exe -m pytest -q -s` | **285 passed, 1 warning, 349 subtests passed** in 44.94 s; printed `T-02 result: 100/100 …` and `AC-03 result: 20/20 …` |
+| `.venv\Scripts\python.exe manage.py test` | **Found 285 test(s); Ran 285 tests in 38.801s … OK** (exit 0); same T-02/AC-03 prints |
+| `.venv\Scripts\python.exe -m ruff check .` | **All checks passed!** (exit 0) |
+| `.venv\Scripts\python.exe manage.py check` | **System check identified no issues (0 silenced).** (exit 0) |
+| `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` | **No changes detected** (exit 0) |
+
+The report's 285 / T-02 100/100 / AC-03 20/20 all held. **No discrepancy, so the
+build proceeded.**
+
+**Test-history check (Phase 5 tip `78fa973` → Phase 6 tip `7337938`).** I compared
+every `def test_*` name in every test file. Two files changed:
+
+- `core/tests_scheduler.py`: three test names changed because Phase 6 made the
+  old expectations false — `test_phase5_jobs_are_registered_with_real_functions`
+  → `test_phase5_and_phase6_jobs_are_registered_with_real_functions`, and
+  `test_sla_and_autocomplete_are_not_faked_before_phase6` →
+  `test_sla_and_autocomplete_use_the_real_phase6_services`. The job set assertion
+  now requires four real services instead of two; no assertion was removed.
+- `orders/tests.py`: `test_every_other_transition_is_rejected` was replaced by
+  `test_illegal_transitions_change_nothing_and_are_logged` (same illegal edges,
+  plus an audit-row count) and `test_the_full_prd_chain_is_allowed_and_terminal_states_are_final`
+  was added. `test_paid_transition_requires_a_verified_payment_state` was
+  strengthened: an `initiated` payment must still fail, then a real `paid` row
+  must pass. The old assertions that `accepted`/buyer-cancel were illegal were
+  deleted because Phase 6 made those edges legal per PRD 5.2.
+
+No test was skipped, xfailed, deleted without a replacement covering the same
+behaviour, or weakened; no product constraint was loosened.
+
+**Documents corrected (only statements contradicted by code/history):**
+
+- `Checklist.md`: the gate preamble still said **255 tests** and Phase 5 only →
+  now 285 with Phase 6 tip `7337938`; T-14, T-20 and T-27 were marked
+  “BLOCKED BY Phase 5/6” although the jobs and completion posting exist and are
+  tested → now PARTIAL (T-14, refund money Phase 7) or ticked (T-20/T-27) with
+  test names; the P0-gate preamble and demo rehearsal steps 2–8 still said code
+  “does not exist” → now reflect Phases 3–6 and leave only Phases 7–9 blocked;
+  T-36 marked partial/blocked although its test passes → ticked; T-03
+  scheduler test name fixed; `MOCK_REFUND_MODE` and demo-timer rows no longer
+  claim no code exists; audit-log row no longer says forged callbacks are
+  unaudited.
+- `AUDIT.md`: the “only three apps / no models/views/services” framing and the
+  “0 jobs” scheduler command comment were contradicted by Phases 3–6 → marked
+  superseded/updated. The 2026-12-02 P0 gate snapshot is now labelled as a
+  superseded snapshot.
+- `PROGRESS.md`: this section.
+
+**Not changed:** the Phase 6 design choice the user accepted (paid order
+rejected/cancelled before handover stops at `refund_pending`, settlement
+`not_applicable`, stock returned, no Refund row until Phase 7). The `refund`
+table remains empty and untouched. Repository still has **no git remote and no
+`gh`**.
+
 ## Phase 6 — fulfilment, delivery info and order timeline — 2026-12-15
 
 Branch `feat/phase6-fulfilment`, created from `feat/phase5-jobs-ledger` at

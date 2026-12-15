@@ -48,15 +48,28 @@ held.
    appears only to that order's seller. A `ready_for_handover` order exposes
    “Received”, which completes it and releases the wallet exactly once.
 
-**Tests:** `orders/tests_fulfilment.py` (18 tests) covers AC-06, T-14, T-20,
-T-27, illegal 409s + audit rows, SLA-late acceptance, seller/buyer isolation,
-stock return, idempotent completion and the jobs. `orders/tests.py` now checks
-the full chain and terminal states; `core/tests_scheduler.py` expects four jobs.
+5. **PRD preconditions tightened.** `pending_payment → awaiting_seller` now
+   requires a payment row already marked `paid` (or the order axis already paid),
+   not merely `initiated`/`verifying`; the real callback writes `paid` first in
+   the same transaction. Buyer/seller ownership is enforced in the filtered query,
+   not just in the template.
+
+**Tests:** `orders/tests_fulfilment.py` (23 tests) covers AC-06, T-14, T-20 via
+Received and via auto-complete, T-27, T-01 up to Received, illegal 409s + audit
+rows, SLA-late acceptance, T-23 endpoint isolation for the new seller endpoints,
+delivery-info privacy (unrelated buyer/seller/admin), stock return, and a seller
+with several ledger transactions. `orders/tests_fulfilment_concurrency.py`
+(4 tests) starts the completion and job paths from two barrier-synchronised
+threads on PostgreSQL: two Received clicks, auto-complete twice, Received racing
+auto-complete, and the SLA job twice — each yields exactly one completion or
+cancellation, one history row and one ledger set. `orders/tests.py` now checks
+the full chain, terminal states and the verified-payment precondition;
+`core/tests_scheduler.py` expects four jobs.
 
 **Full checks after the build (in order):**
 
-- `.venv\Scripts\python.exe manage.py test` → **Found 276 test(s); Ran 276 tests … OK**
-- `.venv\Scripts\python.exe -m pytest -q -s` → **276 passed, 1 warning, 341 subtests passed**
+- `.venv\Scripts\python.exe manage.py test` → **Found 285 test(s); Ran 285 tests … OK** (T-02 **100/100**, AC-03 **20/20**)
+- `.venv\Scripts\python.exe -m pytest -q -s` → **285 passed, 1 warning, 349 subtests passed**
 - `.venv\Scripts\python.exe -m ruff check .` → **All checks passed!**
 - `.venv\Scripts\python.exe manage.py check` → **System check identified no issues (0 silenced).**
 - `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` → **No changes detected**

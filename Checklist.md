@@ -52,13 +52,13 @@ No P1 work starts until G3 is passed and the week-9 items are done.
 - [x] Sessions with expiry and server-side revocation; logout works (evidence 2026-11-28: `accounts/tests_flows.py` expiry/logout; `accounts/tests_sessions.py` self and admin revocation with audit reason)
 - [x] CSRF protection on all state-changing requests (SEC-04)
 - [x] Role model: buyer, seller, admin; every endpoint checks role on the server
-- [ ] Ownership checks on orders, products, wallet, ledger and payouts (no IDOR, SEC-01) — products/seller pages are covered by T-23; orders/wallet/ledger/payouts are **BLOCKED BY Phase 3-8**
+- [ ] Ownership checks on orders, products, wallet, ledger and payouts (no IDOR, SEC-01) — products/seller pages and all Phase 6 order endpoints are covered by T-23 (`orders/tests_fulfilment.py::EndpointIsolationTests`); wallet/ledger/payouts remain **BLOCKED BY Phase 7-8**
 - [ ] Data-access layer enforces `seller_id = current user` for every seller query (SEC-12) — covered for existing catalog queries; later modules **BLOCKED BY Phase 3-8**
 - [x] Seller cannot buy from their own store (BR-10) - evidence 2026-12-10 (step 5): enforced twice on the server — `cart/services.py::add_to_cart` refuses own-store products (`cart/tests.py::test_seller_cannot_buy_from_own_store`) and `orders/checkout.py::_validate_lines` refuses them again at order time even if a row reached the cart by another path (`orders/tests_checkout.py::test_order_from_the_buyers_own_store_is_rejected` builds that cart with the models directly); the database CHECK `buyer_is_not_seller` is the final backstop
 - [x] Audit Log table, append-only, with actor, action, target, before/after, reason, IP, time
 - [ ] Audit Log written for: role changes, seller approval, settings changes, payout actions, admin cancellations, security events — **PARTIAL**: seller approval, session revocation, OTP lockout and blocked login are written. Audit for **settings, payouts, refunds and forged callbacks is BLOCKED BY Phase 4-8** (those features do not exist); no fake rows are written.
 - [ ] Every financial or admin action requires a reason — explicit `requires_reason=True` contract now exists in `core/audit.py` for the implemented admin/security actions; later financial actions are **BLOCKED BY Phase 4-8**
-- [ ] Tests: T-37 (OTP rules), T-23 (seller isolation), AC-01 cases — **PARTIAL, re-checked 2026-12-02.** T-37 is covered (`accounts/tests_flows.py`: expired OTP, resend cooldown, five wrong attempts, identical responses) and the AC-01 role matrix is covered (`test_buyer_is_404_on_seller_and_admin_pages`, `test_seller_is_404_on_admin_pages`, `test_admin_is_404_on_seller_pages`, `test_admin_can_reach_admin_pages`, `test_anonymous_is_redirected_to_login`). Still missing: AC-01's **security-event row** for a plain role mismatch (the 404 divergence is recorded in `PRD.md`), and T-23 only covers the endpoints that exist today — the rest is **BLOCKED BY Phase 3-8**.
+- [ ] Tests: T-37 (OTP rules), T-23 (seller isolation), AC-01 cases — **PARTIAL, re-checked 2026-12-15.** T-37 is covered (`accounts/tests_flows.py`: expired OTP, resend cooldown, five wrong attempts, identical responses) and the AC-01 role matrix is covered (`test_buyer_is_404_on_seller_and_admin_pages`, `test_seller_is_404_on_admin_pages`, `test_admin_is_404_on_seller_pages`, `test_admin_can_reach_admin_pages`, `test_anonymous_is_redirected_to_login`). T-23 now also covers the Phase 6 seller endpoints (`EndpointIsolationTests`). Still missing: AC-01's **security-event row** for a plain role mismatch (the 404 divergence is recorded in `PRD.md`), and T-23 for wallet/ledger/payout endpoints (**BLOCKED BY Phase 7-8**).
 
 ## Seller application, catalog, store and products (F-03 to F-05)
 
@@ -227,7 +227,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 > app (`ledger/models.py`, `ledger/services.py`) posts the paid event inside
 > `payments/verify.py::_commit_paid`'s transaction and the completion event
 > inside `orders.services.transition_order`; all four jobs with real services
-> are registered in `JOBS`. The suite is **276 tests** (both runners). Payout and
+> are registered in `JOBS`. The suite is **285 tests** (both runners). Payout and
 > refund postings remain **BLOCKED BY Phase 7/8** and are not faked.
 
 **Jobs** (live / demo interval)
@@ -236,7 +236,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [x] Payment reconciliation, 5 min / 30 s: `payments/reconciliation.py::reconcile_payments` calls `inquire` for `initiated`, `verifying` and `unknown` payments older than X minutes and routes `paid` through the same `_commit_paid` path, `failed`/`abandoned` through `_mark_failed`, and leaves `pending` alone. T-07/T-32 and T-34 S4 prove it end to end.
 - [x] Admin alert when a payment stays `unknown` longer than Y hours: one `payment.unknown_alert` Audit Log row per payment (no duplicate rows on repeated runs).
 - [x] Seller SLA and auto-complete, 1 min / 15 s: `orders/jobs.py::{enforce_seller_sla,auto_complete_orders}` use the same locked state machine, so each overdue order changes exactly once. Tests `orders/tests_fulfilment.py::FulfilmentJobTests` prove T-14's cancellation and T-27's auto-completion, each run twice.
-- [x] Every job is safe to run twice and concurrently: expiry and reconciliation lock rows with `SELECT ... FOR UPDATE`/`skip_locked` and re-check the status under lock; tests run each twice. **Concurrency proved 2026-12-15:** `payments/tests_jobs_concurrency.py` starts each real job from two barrier-synchronised threads on PostgreSQL and asserts exactly one expiry release/movement/cancellation and exactly one paid payment, ledger set (4 zero-sum entries) and order transition. The scheduler was also run live in demo mode for ~60 s: APScheduler logged `expire_reservations` every 15 s and `reconcile_payments` every 30 s, each `executed successfully`.
+- [x] Every job is safe to run twice and concurrently: all four jobs lock rows with `SELECT ... FOR UPDATE`/`skip_locked` and re-check the status under lock; tests run each twice. **Concurrency proved 2026-12-15:** `payments/tests_jobs_concurrency.py` starts expiry and reconciliation from two barrier-synchronised threads on PostgreSQL and asserts exactly one expiry release/movement/cancellation and exactly one paid payment, ledger set (4 zero-sum entries) and order transition. `orders/tests_fulfilment_concurrency.py` does the same for the Phase 6 paths: two Received clicks, auto-complete twice, Received racing auto-complete, and the seller-SLA job twice — each yields exactly one completion/cancellation, one history row and one ledger set. The scheduler was also run live in demo mode for ~60 s: APScheduler logged `expire_reservations` every 15 s and `reconcile_payments` every 30 s, each `executed successfully` (the Phase 6 pair is covered by tests, not yet by a live run).
 - [x] Payments in `unknown` show "payment under review" to the buyer (BR-20): Phase 4 `payments/views.py` result page already renders this and writes no success/failure it cannot prove.
 - [x] Tests: T-03, T-07, T-14, T-27, T-32 — **met 2026-12-15:** T-03 (`inventory/tests_expiry.py`), T-07 and T-32 (`payments/tests_jobs.py`), and T-14/T-27 (`orders/tests_fulfilment.py::FulfilmentJobTests`) all pass. T-14's refund *money* stays Phase 7.
 
@@ -271,7 +271,7 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 - [x] Buyer taps Received: order `completed`, time recorded, settlement `held` to `credited` — `/orders/<id>/received/`; completion posting releases the seller's pending balance to available exactly once.
 - [x] Auto-complete after 48 h (demo 5 min) through the job, exactly once — `orders/jobs.py::auto_complete_orders`; a second run changes nothing.
 - [x] Buyer order list and detail with timeline and payment, refund and settlement status — `/orders/` and `/orders/<id>/`; timeline labels the from/to states, actor and reason.
-- [ ] Tests: T-01, T-14, T-20, T-27, AC-06 — **T-14, T-20 (release), T-27 and AC-06 pass** in `orders/tests_fulfilment.py` (18 tests, 2026-12-15). T-01 also needs the Phase 8 payout request/admin payout, so it stays unticked.
+- [ ] Tests: T-01, T-14, T-20, T-27, AC-06 — **T-14, T-20 (both release paths), T-27, AC-06 and T-01 up to Received pass** in `orders/tests_fulfilment.py` (23 tests) plus `orders/tests_fulfilment_concurrency.py` (4 concurrency tests), 2026-12-15. T-01 stays unticked only for the Phase 8 payout request/admin payout steps.
 
 ## Cancellation and full refunds (F-13)
 
@@ -412,7 +412,7 @@ Phase 6–9 code and stay unticked; none is faked.
 - [ ] T-20 Wallet release by Received and by auto-complete — **BLOCKED BY Phase 5/6/8**: no jobs or wallet code exists.
 - [ ] T-21 Payout request: double click, over limit, second open request — **BLOCKED BY Phase 8**: no payout flow exists (only the DB table/constraint).
 - [ ] T-22 Admin payout: mark paid twice, reject, bank return — **BLOCKED BY Phase 8**: no payout flow exists.
-- [ ] T-23 Seller A cannot read seller B's data on any endpoint — **PARTIAL, re-checked 2026-12-02**: `catalog/tests.py` covers ownership isolation on the seller product/image endpoints that exist today; the rest is **BLOCKED BY Phase 3–9** because the endpoints do not exist yet.
+- [ ] T-23 Seller A cannot read seller B's data on any endpoint — **PARTIAL, re-checked 2026-12-15**: `catalog/tests.py` covers the seller product/image endpoints and `orders/tests_fulfilment.py::EndpointIsolationTests` covers the Phase 6 seller order endpoints (accept/reject/ready return 404, dashboard excludes B, buyer data stays private). Wallet/ledger/payout endpoints are **BLOCKED BY Phase 7-9**.
 - [ ] T-27 Auto-complete — **BLOCKED BY Phase 5/6**: no auto-complete job or order states exist.
 - [ ] T-28 Payout without approved IBAN; IBAN change while a request is open — **BLOCKED BY Phase 8**: no IBAN validation or payout flow exists.
 - [x] T-32 Lost callback recovered by the reconciliation job — evidence 2026-12-13: `payments/tests_jobs.py::ReconciliationJobTests::test_t32_lost_callback_s5_is_found_by_inquire_and_paid` (S5 pays gateway-side with no shop callback; `inquire` sets `paid`, the order `awaiting_seller`, stock committed and one zero-sum ledger set).

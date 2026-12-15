@@ -362,7 +362,7 @@ cross-store/idempotency/amount-chain test. T-05/T-06 already had named tests.
 T-34's S4 TTL release, T-07/T-32 reconciliation, T-18 and AC-08 now pass in
 `payments/tests_jobs.py` and `ledger/tests.py`. **Phase 6 (2026-12-15)** adds the
 full PRD 5.2 machine, `order_status_history` writing, the completion posting and
-the seller-SLA/auto-complete jobs; the suite is now **276 tests** (both runners),
+the seller-SLA/auto-complete jobs and the concurrency/T-23 evidence; the suite is now **285 tests** (both runners),
 with T-02 **100/100** and AC-03 **20/20**.
 `PAYMENT_MODE` also gates the mock payment URLs; `httpx` is **not installed**
 (and is not needed - the mock gateway runs in-process).
@@ -443,7 +443,7 @@ G3). Re-checked 2026-12-02.
 | **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Met 2026-12-13.** T-04 (incl. its ledger half), T-05, T-06, T-07, T-18, T-32 and T-34 (incl. S4 TTL release) pass; the paid event posts the PRD 5.4 entries in the same DB transaction and every transaction sums to zero (`ledger/tests.py`, `payments/tests_jobs.py`) |
 | **G4 Demo** (week 10) | Demo script end to end | **Not met** — only login, catalog and seller approval can be shown. **BLOCKED BY Phase 9** |
 
-**Updated 2026-12-15:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 (`feat/phase5-jobs-ledger`) added the double-entry ledger, the paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 (`feat/phase6-fulfilment`) adds the full order machine, history, completion posting, seller dashboard, delivery info/timeline and the SLA/auto-complete jobs: **276 tests**. G4 still needs the later phases and demo tooling.
+**Updated 2026-12-15:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 (`feat/phase5-jobs-ledger`) added the double-entry ledger, the paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 (`feat/phase6-fulfilment`) adds the full order machine, history, completion posting, seller dashboard, delivery info/timeline and the SLA/auto-complete jobs: **285 tests**. G4 still needs the later phases and demo tooling.
 
 ---
 

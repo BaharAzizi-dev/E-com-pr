@@ -7,7 +7,7 @@ Branch `feat/phase6-fulfilment`, created from `feat/phase5-jobs-ledger` at
 listed the nine local branches and no `feat/phase6-*` before this one.
 `git log --oneline -n 20` still ended at `78fa973`.
 
-**STEP 0 checks (run one after the other, before writing code):**
+**Baseline (Job A's verified run at `78fa973`, 2026-12-15):**
 
 | Command | Result |
 |---|---|
@@ -17,7 +17,8 @@ listed the nine local branches and no `feat/phase6-*` before this one.
 | `.venv\Scripts\python.exe manage.py check` | **System check identified no issues (0 silenced).** |
 | `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` | **No changes detected** |
 
-The 257 matched Job A's report (255 + 2 concurrency tests), so STEP 0 did not stop.
+The 257 matched Job A's report (255 + 2 concurrency tests), so the expected baseline
+held.
 
 **Built:**
 

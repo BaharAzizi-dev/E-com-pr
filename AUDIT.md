@@ -123,7 +123,7 @@ sub-items missing/half-finished · **NOT STARTED** = no code.
 | Settings read through one function (demo overrides) | **DONE** | `core/settings_reader.py::get_system_setting` + `DEMO_*` env overrides. Unchanged, re-verified 2026-12-02 |
 | `PAYMENT_MODE` from environment only | **DONE** | `config/settings.py:115` `os.getenv`; `settings_reader.get_payment_mode()`. Unchanged, re-verified 2026-12-02 |
 | Secrets from env; `.env` ignored by git | **DONE** | `.gitignore` contains `.env`; `.env.example` documents the variables; `git log --all -- .env` is empty. Unchanged, re-verified 2026-12-02 |
-| One scheduler process (NFR-05) | **PARTIAL** | `core/management/commands/run_scheduler.py` runs one `BlockingScheduler` and now registers jobs from a single `JOBS` tuple. **The fake heartbeat was removed; `JOBS` is empty and the command reports 0 jobs.** None of the 5 real jobs exist yet — that is Phase 5 work |
+| One scheduler process (NFR-05) | **DONE (Phase 6, 2026-12-15)** | `core/management/commands/run_scheduler.py` runs one `BlockingScheduler` and registers four real jobs from one `JOBS` tuple: `expire_reservations`, `reconcile_payments`, `enforce_seller_sla`, `auto_complete_orders`. A live demo-mode run logged all four `executed successfully` |
 | Persian RTL shell, Jalali helper, toman formatter, digit input | **DONE (was PARTIAL)** | `templates/base.html` has `lang="fa" dir="rtl"`; `core/templatetags/persian_tags.py` exposes `jalali` / `toman` / `rials`, used in home, search, product detail, seller products and admin applications; `normalize_digits` is used in the login/catalog paths; Vazirmatn is self-hosted in `static/fonts/`. Re-verified 2026-12-02 |
 | Responsive base layout on phone width | **PARTIAL** | media queries now exist (`@media (max-width: 600px)`) and `catalog/tests.py::test_phone_layout_markers` asserts the marker text, but no real browser was used and no Playwright/Selenium is installed. Re-checked 2026-12-02 |
 | Structured logger never prints OTPs/secrets | **DONE (was PARTIAL)** | `core/logging_filters.py` now writes JSON lines with a request ID and redacts phones, card numbers, OTP/code values and exception text; `core/tests_logging.py` (8 tests) forces a failure containing a phone/code and asserts neither is logged. Re-verified 2026-12-02 |
@@ -164,7 +164,7 @@ Every ticked item in this section checks out (`catalog/tests.py`, 20 tests, all 
 - Stock floor vs reserved with `select_for_update` + DB CHECK (`services.py:251-253`) — `test_ac03_stock_floor`.
 - Every stock edit writes `StockMovement` (`services.py:218-228, 266-276`) — `test_stock_movement_atomic`.
 - Seller sees on_hand and reserved separately (`seller_products.html`, `views.py:309-312`).
-- **NOT STARTED (correctly unticked):** "Price change affects only later orders" — blocked on `order_item` snapshots; no orders module.
+- **DONE in Phase 6 (2026-12-15):** "Price change affects only later orders" — `order_item` snapshots are written by checkout, and the Phase 6 tests read them back.
 
 **Half-finished / placeholder flags in this phase:**
 - Add-to-cart button is hard-coded `disabled` with text "سبد خرید در بخش بعدی" (`templates/catalog/product_detail.html:14-15`) — intentional placeholder, covered by `test_product_detail_cart_disabled`.
@@ -233,7 +233,7 @@ Step 1 (2026-12-05, branch `feat/phase4-checkout-payment`): the `orders` app now
 unmanaged `Order`, `OrderItem` and `Payment` models over the pre-created `shop_order`,
 `order_item` and `payment` tables, plus `orders/services.py::transition_order` which allows
 **only** `pending_payment -> awaiting_seller` and `pending_payment -> cancelled`; every other
-transition raises `OrderTransitionError` (the full PRD 5.2 machine is Phase 6). Accepted
+transition raises `OrderTransitionError` (the full PRD 5.2 machine is Phase 6, built 2026-12-15). Accepted
 transitions write one `order_status_history` row. The raw-SQL `make_order` /
 `make_order_item` fixtures in the Phase 3 tests (`inventory/tests.py`,
 `inventory/tests_concurrency.py`) now go through these models; the tests and their
@@ -360,24 +360,26 @@ half), T-36, and three AC-05 tests; `orders/tests_checkout.py` adds the AC-04
 cross-store/idempotency/amount-chain test. T-05/T-06 already had named tests.
 **Phase 5 (2026-12-13)** then added the ledger and jobs: T-04's ledger half,
 T-34's S4 TTL release, T-07/T-32 reconciliation, T-18 and AC-08 now pass in
-`payments/tests_jobs.py` and `ledger/tests.py`. The whole suite is now **255
-tests** (both runners, exit 0), with T-02 **100/100** and AC-03 **20/20**.
+`payments/tests_jobs.py` and `ledger/tests.py`. **Phase 6 (2026-12-15)** adds the
+full PRD 5.2 machine, `order_status_history` writing, the completion posting and
+the seller-SLA/auto-complete jobs; the suite is now **276 tests** (both runners),
+with T-02 **100/100** and AC-03 **20/20**.
 `PAYMENT_MODE` also gates the mock payment URLs; `httpx` is **not installed**
 (and is not needed - the mock gateway runs in-process).
 
-### Background jobs and double-entry ledger (F-10, F-14) — **NOT STARTED** (unchanged status, scheduler entry point changed; re-verified 2026-12-02)
+### Background jobs and double-entry ledger (F-10, F-14) — **DONE (Phase 5, 2026-12-13; four jobs since Phase 6, 2026-12-15)**
 
-- Jobs: `run_scheduler.py` now registers jobs from a single `JOBS` tuple, but **`JOBS` is empty**. The fake heartbeat has been removed, so the command honestly reports **0 jobs**. None of `expire_reservations`, `reconcile_payments`, `poll_refunds`, `enforce_seller_sla`, `auto_complete_orders` exist. **BLOCKED BY Phase 5.**
-- Ledger: `ledger_transaction` / `ledger_entry` tables exist with all the right
-  constraints and triggers (`ledger_entry_balanced`, `ledger_transaction_has_entries`,
-  immutable triggers — verified live), **but there are no models and no posting
-  functions** — zero rows, zero code. The DB is ready; the feature is not built.
+- Jobs: `run_scheduler.py` registers one `JOBS` tuple with four real services now — `expire_reservations`, `reconcile_payments`, `enforce_seller_sla` and `auto_complete_orders`. `poll_refunds` stays Phase 7 and is not registered or faked.
+- Ledger: `ledger_transaction` / `ledger_entry` have models and posting functions (`post_payment_paid` inside `_commit_paid`, `post_order_completed` inside the completing transition); every transaction is zero-sum and append-only by DB trigger and test.
 
-### Fulfilment, delivery info, order timeline (F-11, F-12) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
+### Fulfilment, delivery info, order timeline (F-11, F-12) — **DONE (Phase 6, 2026-12-15)**
 
-No order models/views/services/URLs. `shop_order` table exists (with
-`axes_consistent`, `cancel_needs_reason` CHECKs verified) but 0 rows, no state machine,
-no `OrderStatusHistory` writing code, no seller dashboard. **BLOCKED BY Phase 6.**
+`orders/services.py::transition_order` now implements the full PRD 5.2 table with
+row locks, one `order_status_history` row per change, three-axis consistency and
+409/logging for illegal edges. `/sell/orders/` is the BR-13 dashboard with an SLA
+countdown; `/orders/` and `/orders/<id>/` give the buyer the timeline, payment,
+settlement and (from `accepted`) delivery info. `orders/jobs.py` enforces SLA and
+auto-completion. Disputes (P1) and refund money stay out of scope.
 
 ### Cancellation and full refunds (F-13) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
@@ -416,7 +418,7 @@ No wallet views, no payout request flow, no IBAN validation, no encryption code.
 | Alerts for suspicious patterns (SEC-11) | **NOT STARTED** | only the existing security audit rows; no payment/IBAN/refund events exist. **BLOCKED BY Phase 4–8** |
 | Two admin accounts planned | **PARTIAL / not done as written** | `seed_demo` creates two **mock-mode demo** admins (`09000000000`, `09000000009`); there is no live-mode admin bootstrap and no two-admin separation of duties |
 | PRV-01 dorm hidden | **DONE** | tested by `test_prv01_dorm_hidden`; a 2026-12-02 template scan found no dorm/room/identity fields on public pages |
-| PRV-02 delivery info, PRV-04 buyer display name | **NOT STARTED / N/A** | no orders/reports yet. **BLOCKED BY Phase 6 / Phase 9** |
+| PRV-02 delivery info, PRV-04 buyer display name | **PRV-02 DONE 2026-12-15** | delivery info/contact shows only to the owning buyer from `accepted` (`orders/tests_fulfilment.py`); PRV-04 display names in reports remain Phase 9 |
 | PRV-06 rules page | **DONE (was NOT STARTED)** | `/rules/` renders `templates/rules.html` and is linked from the footer; `core/tests_rules.py` passes |
 | NFR-01 Persian RTL on every screen | **DONE (was PARTIAL)** | base layout `lang="fa" dir="rtl"`; Jalali/toman/rial template filters wired into catalog/admin templates; `TIME_ZONE='Asia/Tehran'`; no raw datetimes found in templates |
 | NFR-02 phone width | **PARTIAL** | media-query markers exist; never tested in a real browser. No Playwright/Selenium installed |
@@ -441,7 +443,7 @@ G3). Re-checked 2026-12-02.
 | **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Met 2026-12-13.** T-04 (incl. its ledger half), T-05, T-06, T-07, T-18, T-32 and T-34 (incl. S4 TTL release) pass; the paid event posts the PRD 5.4 entries in the same DB transaction and every transaction sums to zero (`ledger/tests.py`, `payments/tests_jobs.py`) |
 | **G4 Demo** (week 10) | Demo script end to end | **Not met** — only login, catalog and seller approval can be shown. **BLOCKED BY Phase 9** |
 
-**Updated 2026-12-13:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 (`feat/phase5-jobs-ledger`) adds the double-entry ledger, the paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. The suite is **255 tests**. G4 still needs the later phases and demo tooling.
+**Updated 2026-12-15:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 (`feat/phase5-jobs-ledger`) added the double-entry ledger, the paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 (`feat/phase6-fulfilment`) adds the full order machine, history, completion posting, seller dashboard, delivery info/timeline and the SLA/auto-complete jobs: **276 tests**. G4 still needs the later phases and demo tooling.
 
 ---
 
@@ -463,7 +465,7 @@ python -m venv .venv
 # run the app
 .venv\Scripts\python.exe manage.py runserver
 
-# background jobs (separate terminal) — currently registers 0 jobs (JOBS is empty)
+# background jobs (separate terminal) — registers four real jobs
 .venv\Scripts\python.exe manage.py run_scheduler
 ```
 
@@ -553,12 +555,13 @@ push/PR **to `main`**, but no CI run has actually happened because the repo has 
 - **Catalog F-03–F-05:** store image field does not exist (documented as out of scope);
   no concurrency test on the stock floor; `escape_like` is only tested through
   `test_search_rules`.
-- **Phase 0:** no standalone test asserting environment-based DB config; scheduler has a
-  registry test but no job can be exercised because `JOBS` is empty.
-- **All later phases:** every P0 gate test that needs money/orders is missing because the
-  features are missing (T-01…T-07, T-13…T-18, T-20…T-22, T-27, T-28, T-32, T-34).
-  T-36 is still partial (Dev Inbox 404 + startup guard + the five mock payment
-  endpoints 404 in live mode now exist; the named T-36 test itself is step 7).
+- **Phase 0:** no standalone test asserting environment-based DB config; scheduler
+  registration now has real jobs behind it (Phase 5/6) and each is exercised by its
+  service tests.
+- **All later phases (corrected 2026-12-15):** the money/order tests now exist for
+  T-03…T-07, T-14, T-18, T-20, T-27, T-32, T-34, AC-03…AC-06 and AC-08; T-01, T-13,
+  T-15…T-17, T-21/T-22, T-28 and the report tests stay open until Phases 7–9.
+  T-36's named test was added in Phase 4 step 7.
 
 ### 3.5 Bugs found (ranked)
 
@@ -601,10 +604,10 @@ push/PR **to `main`**, but no CI run has actually happened because the repo has 
    but no migration created either. `payments/0001_create_mock_gateway.py` now creates both
    (mock mode only, `CREATE TABLE IF NOT EXISTS` with the same DDL) and the table exists on
    the dev DB. See the checkout section above for evidence.
-3. **LOW — no real background jobs yet.** `core/management/commands/run_scheduler.py:30`
-   has `JOBS: tuple[JobSpec, ...] = ()`, so the scheduler starts with 0 jobs. This is now
-   honest (the fake heartbeat was removed), but every job-dependent feature remains
-   **BLOCKED BY Phase 3–5**.
+3. **LOW — no real background jobs yet. — RESOLVED 2026-12-15 (Phases 5–6).**
+   `JOBS` now registers `expire_reservations`, `reconcile_payments`,
+   `enforce_seller_sla` and `auto_complete_orders`, each with a real service and tests;
+   `poll_refunds` remains Phase 7 and is not registered.
 4. **LOW — `accounts` app has no migrations** while being in `INSTALLED_APPS` (only
    `accounts/migrations/__init__.py`). It works because `AUTH_USER_MODEL` lives in `core`.
    Confusing, not broken.
@@ -824,37 +827,36 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 | 0 | Setup (week 1) | **PARTIAL** — DB, config, settings reader, seed, structured logging and Jalali/toman filters work; team roles, remote/CI, real jobs and phone-width browser test remain |
 | 1 | Auth, roles, audit log (F-01, F-02) | **PARTIAL** — OTP login, rate limits, roles, CSRF, session revocation, audit log + append-only triggers and T-37/AC-01 role matrix are real; financial/role-change audit and AC-01 security-event row remain |
 | 2 | Seller application, catalog, store, products (F-03–F-05) | **DONE** — with one correctly-unticked blocked item (price-change/order snapshots) |
-| 3 | Inventory reservation + cart (F-06, F-07) | **DONE (2026-12-03)** — reservation/release/commit services, expiry, T-02 (100/100), AC-03 (20/20) and the single-store cart are built and tested; checkout-side AC-04 items and the paid-order commit caller are correctly deferred to Phase 4, scheduler wiring to Phase 5 |
-| 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **IN PROGRESS (2026-12-05, step 3/7)** — `orders` app with `Order`/`OrderItem`/`Payment` unmanaged models, the two-transition `transition_order` allowlist, the shared PRD 3.2 money math (`core/money.py`), and the `PaymentGateway` interface + `get_gateway()` mode selection are built and tested; the mock adapter, checkout, callback/verify and T-04/T-05/T-06/T-34/T-36 remain |
-| 5 | Background jobs + double-entry ledger (F-10, F-14) | **NOT STARTED** — tables + triggers exist, zero job/posting code (`JOBS` empty) |
-| 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **NOT STARTED** |
+| 3 | Inventory reservation + cart (F-06, F-07) | **DONE (2026-12-03)** — reservation/release/commit services, expiry, T-02 (100/100), AC-03 (20/20) and the single-store cart are built and tested; checkout arrived in Phase 4 and scheduler wiring in Phase 5 |
+| 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **DONE (Phase 4, steps 1–7; corrected 2026-12-15)** — checkout, mock/live gateway selection, callback/verify, retry and the PRD-named tests are built |
+| 5 | Background jobs + double-entry ledger (F-10, F-14) | **DONE (2026-12-15)** — ledger postings (paid, completed), four real jobs, zero-sum and append-only proven |
+| 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **DONE (2026-12-15)** — full state machine, history, seller dashboard/SLA, delivery info, timeline, jobs; refund money is Phase 7 |
 | 7 | Cancellation and refunds (F-13) | **NOT STARTED** |
 | 8 | Seller wallet and payouts (F-15) | **NOT STARTED** — schema/view only |
 | 9 | Reports and demo tooling (F-16, F-17) | **PARTLY DONE (changed)** — demo seed data exists; reports, Demo Controls and reset still NOT STARTED |
 | 10 | Cross-cutting security/privacy/NFR | **PARTIAL** — HTTPS/HSTS, backups, rules page, logging, Jalali filters and accessibility markers added; real-browser/keyboard pass and IBAN encryption remain |
-| 11 | P0 test gate (T-01…T-37) | **PARTIAL (changed)** — T-37 fully covered, T-23/T-36 partial, AC-01 role matrix covered; all money-flow tests missing |
+| 11 | P0 test gate (T-01…T-37) | **PARTIAL (corrected 2026-12-15)** — T-37, AC-01, T-02…T-07, T-14, T-18, T-20 (release), T-27, T-32, T-34, AC-03…AC-06 and AC-08 covered; payout/refund/report tests remain |
 | 12 | Demo rehearsal / definition of done | **NOT STARTED** — backup/restore only |
 | 13 | P1 backlog | **NOT STARTED** (correctly gated on G3) |
 
-**Gates:** **G1 Login — MET for all three roles** on a fresh database (admin, seller and
-buyer each completed the real OTP flow and reached their role pages). **G2, G3 and G4 —
-not met** because cart, payments, ledger, jobs and demo tooling do not exist.
+**Gates (corrected 2026-12-15):** **G1, G2 and G3 are MET**; G4 is not, because refunds,
+payouts, reports and the demo tooling are still Phases 7–9.
 
 ### Top 5 problems
 
-1. **The money flow still does not exist** — cart, checkout, payments, ledger postings,
-   jobs, fulfilment, refunds, wallet/payouts and reports are Phases 3–9 and have no
-   application code. This is schedule risk #1 and the reason G2–G4 are not met.
+1. **The money flow is built through fulfilment — corrected 2026-12-15.** Cart,
+   checkout, payments, ledger postings, jobs and fulfilment exist and are tested;
+   refunds, wallet/payouts and reports (Phases 7–9) remain the schedule risk.
 2. **No git remote, so CI has never run and no PR can be opened or merged** — at the start
    of this pass `main` was 38 commits behind this branch (36 behind the inherited tip) and
    lacked `AUDIT.md`, `PROGRESS.md` and `PRESENTATION_NOTES.md`. The branching rule is only
    partly followed: feature branches exist, but there is no hosting/PR/CI step.
-3. **The demo cannot run end to end** — only login, catalog browsing, seller approval,
-   admin session pages and the seed data are demonstrable. Steps 2–11 of the demo script
-   are **BLOCKED BY Phase 3–9**.
-4. **No background jobs and no ledger posting** — `run_scheduler.py` honours `JOBS`, but
-   `JOBS` is empty, so the scheduler starts with 0 jobs. Reservation expiry, SLA,
-   auto-complete and reconciliation — and the whole payment-recovery story — are absent.
+3. **The demo cannot run end to end — corrected 2026-12-15.** Steps through payment,
+   seller acceptance, handover and completion are demonstrable; the payout, reports and
+   reset steps are still **BLOCKED BY Phase 7–9**.
+4. **No background jobs and no ledger posting — RESOLVED 2026-12-15.** The scheduler
+   runs four real jobs and the ledger posts paid and completion events; refunds,
+   payouts and reports remain absent (Phases 7–9).
 5. **Remaining correctness/documentation gaps** — role mismatch returns 404 while AC-01
    asks for 403 (`accounts/permissions.py:13`); `core/sql/schema.sql` declares a
    `mock_gateway` table that no migration creates; T-23 only covers today's endpoints;

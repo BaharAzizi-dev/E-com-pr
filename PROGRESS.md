@@ -1,5 +1,79 @@
 # PROGRESS
 
+## Phase 6 — fulfilment, delivery info and order timeline — 2026-12-15
+
+Branch `feat/phase6-fulfilment`, created from `feat/phase5-jobs-ledger` at
+`78fa973` (Job A's concurrency proof). Working tree was clean; `git branch -a`
+listed the nine local branches and no `feat/phase6-*` before this one.
+`git log --oneline -n 20` still ended at `78fa973`.
+
+**STEP 0 checks (run one after the other, before writing code):**
+
+| Command | Result |
+|---|---|
+| `.venv\Scripts\python.exe manage.py test` | **Found 257 test(s); Ran 257 tests … OK**; printed `T-02 result: 100/100 …` and `AC-03 result: 20/20 …` |
+| `.venv\Scripts\python.exe -m pytest -q -s` | **257 passed**, 338 subtests; same T-02/AC-03 prints |
+| `.venv\Scripts\python.exe -m ruff check .` | **All checks passed!** |
+| `.venv\Scripts\python.exe manage.py check` | **System check identified no issues (0 silenced).** |
+| `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` | **No changes detected** |
+
+The 257 matched Job A's report (255 + 2 concurrency tests), so STEP 0 did not stop.
+
+**Built:**
+
+1. **Full server order state machine (PRD 5.2, BR-12).**
+   `orders/services.py::transition_order` now owns every PRD edge: payment,
+   seller accept/reject, ready-for-handover, buyer Received, system/admin/buyer
+   cancellation. It locks the order row, rejects any edge or actor outside the
+   table before writing, checks the three-axis and SLA/payment preconditions,
+   applies timestamps and axes in the same transaction, writes exactly one
+   `order_status_history` row (actor, time, reason) and logs/audits a refused
+   attempt. Views map `OrderTransitionError` to HTTP 409 with no state change.
+   Disputes (P1) stay absent. A paid order rejected/cancelled before handover
+   returns stock and stops at `refund_pending`; refund money is Phase 7 and is
+   not faked.
+2. **Completion posting and jobs.** `ledger.services.post_order_completed` posts
+   the PRD 5.4 completion entries (seller pending → available, fees earned) once
+   by business key. `orders/jobs.py::{enforce_seller_sla, auto_complete_orders}`
+   drive overdue orders through the same locked machine, so each order changes
+   exactly once. Both are registered in `JOBS` at 1 min / 15 s.
+3. **Seller side (BR-13).** `/sell/orders/` lists only `payment_status='paid'`
+   orders of the signed-in seller, with the SLA deadline and a server-rendered
+   countdown plus a live JS countdown; accept, reject-with-mandatory-reason and
+   ready-for-handover actions are POST-only.
+4. **Buyer side (F-12, AC-06, PRV-02).** `/orders/` and `/orders/<id>/` show the
+   order, payment, settlement and status timeline. Delivery instructions/contact
+   appear only to the owning buyer and only from `accepted`; the buyer note
+   appears only to that order's seller. A `ready_for_handover` order exposes
+   “Received”, which completes it and releases the wallet exactly once.
+
+**Tests:** `orders/tests_fulfilment.py` (18 tests) covers AC-06, T-14, T-20,
+T-27, illegal 409s + audit rows, SLA-late acceptance, seller/buyer isolation,
+stock return, idempotent completion and the jobs. `orders/tests.py` now checks
+the full chain and terminal states; `core/tests_scheduler.py` expects four jobs.
+
+**Full checks after the build (in order):**
+
+- `.venv\Scripts\python.exe manage.py test` → **Found 276 test(s); Ran 276 tests … OK**
+- `.venv\Scripts\python.exe -m pytest -q -s` → **276 passed, 1 warning, 341 subtests passed**
+- `.venv\Scripts\python.exe -m ruff check .` → **All checks passed!**
+- `.venv\Scripts\python.exe manage.py check` → **System check identified no issues (0 silenced).**
+- `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` → **No changes detected**
+
+`orders/migrations/0002_orderstatushistory.py` records the already-existing
+`order_status_history` table as unmanaged, like the other raw-schema models.
+
+**Documents corrected (only contradictory statements):** `Checklist.md`'s
+“JOBS is empty / 0 jobs”, “seller SLA and auto-complete BLOCKED”, the whole
+“Phase 6 NOT STARTED — no order code” block, PRV-02 “no orders exist”, T-01/T-13/
+T-15 wording, and demo steps 2/9 “no cart” were stale. `AUDIT.md`'s same
+statements were corrected with 2026-12-15 dates, and `PROGRESS.md` gains this
+section. Historical dated snapshots were left as history.
+
+**Still honestly open:** T-01 needs Phase 8 payout; T-13/T-14's refund *money*
+and buyer cancellation after acceptance are Phase 7; T-15 has no buyer cancel
+page yet; notifications and disputes are P1. There is still no git remote/CI.
+
 ## Phase 5 STEP 0 verification — 2026-12-13 (change nothing yet)
 
 Branch `feat/phase4-checkout-payment`, working tree clean. `git branch -a` lists the

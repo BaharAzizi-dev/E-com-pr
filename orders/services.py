@@ -22,7 +22,7 @@ from core.audit import write_audit
 from core.settings_reader import get_system_setting
 from inventory.services import release_reservation, return_committed_reservation
 from ledger.services import post_order_completed
-from orders.models import Order
+from orders.models import Order, Payment
 
 logger = logging.getLogger(__name__)
 
@@ -219,9 +219,15 @@ def transition_order(order, to_status, *, actor_type, actor_user_id=None, reason
         )
 
     now = timezone.now()
+    # PRD 5.2: only a verified paid payment may advance the order. The real
+    # caller marks the payment row paid in the same transaction before calling;
+    # the order's own axis is still ``initiated`` then.
     if (
         to_status == 'awaiting_seller'
-        and order.payment_status not in ('initiated', 'verifying', 'paid')
+        and order.payment_status != 'paid'
+        and not Payment.objects.filter(
+            order_id=order.id, status='paid'
+        ).exists()
     ):
         _reject(
             order, to_status, actor_type,

@@ -17,7 +17,7 @@ from core.models import Product, Store, User
 from inventory.models import StockReservation
 from inventory.services import commit_reservation, reserve_order_lines
 from ledger.models import LedgerEntry, LedgerTransaction
-from ledger.services import post_payment_paid, seller_wallet
+from ledger.services import post_payment_paid, seller_wallet, wallet_matches_ledger
 from orders.jobs import auto_complete_orders, enforce_seller_sla
 from orders.models import Order, OrderItem, Payment
 from orders.services import transition_order
@@ -440,6 +440,15 @@ class FulfilmentJobTests(FulfilmentTestBase):
             [('awaiting_seller', 'cancelled', 'system', None, 'sla_expired')],
         )
         self.assertEqual(StockMovement.objects.filter(movement_type='return').count(), 1)
+        # Phase 7 owns refund money: nothing fakes a Refund row or ledger entry.
+        with connection.cursor() as cur:
+            cur.execute('SELECT COUNT(*) FROM refund WHERE order_id=%s', [order.id])
+            self.assertEqual(cur.fetchone()[0], 0)
+        self.assertFalse(
+            LedgerTransaction.objects.filter(
+                event_type='refund_before_completion', ref_id=order.id
+            ).exists()
+        )
 
         self.assertEqual(enforce_seller_sla(), [])
         self.assertEqual(
@@ -459,6 +468,9 @@ class FulfilmentJobTests(FulfilmentTestBase):
             self.history(order),
             [('ready_for_handover', 'completed', 'system', None, 'auto_complete')],
         )
+        wallet = seller_wallet(self.seller.id)
+        self.assertEqual((wallet['pending'], wallet['available']), (0, 95000))
+        self.assertTrue(wallet_matches_ledger(self.seller.id))
         self.assertEqual(
             LedgerTransaction.objects.filter(
                 event_type='order_completed', ref_id=order.id
@@ -482,3 +494,145 @@ class FulfilmentJobTests(FulfilmentTestBase):
         ready.refresh_from_db()
         self.assertEqual(awaiting.order_status, 'awaiting_seller')
         self.assertEqual(ready.order_status, 'ready_for_handover')
+
+
+class T01PurchaseChainTests(FulfilmentTestBase):
+    """T-01 up to Received; payout steps are BLOCKED BY Phase 8."""
+
+    def test_t01_chain_from_pending_payment_to_received_releases_wallet_once(self):
+        order = self.make_order(status='pending_payment')
+        token = uuid.uuid4().hex
+        payment = Payment.objects.create(
+            order_id=order.id,
+            provider='mock',
+            authority=f'T01-A-{token}',
+            ref_id=f'T01-R-{token}',
+            amount=order.amount_a,
+            gateway_fee=1000,
+            status='paid',
+            idempotency_key=f't01-pay-{token}',
+            paid_at=timezone.now(),
+        )
+        post_payment_paid(payment=payment, order=order)
+        transition_order(
+            order, 'awaiting_seller', actor_type='system',
+            reason='payment_verified',
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, 'awaiting_seller')
+        self.assertEqual(order.payment_status, 'paid')
+        self.assertEqual(order.settlement_status, 'held')
+        self.assertEqual(seller_wallet(self.seller.id)['pending'], 95000)
+
+        seller = login_client(self.seller)
+        self.assertEqual(
+            seller.post(f'/sell/orders/{order.id}/accept/').status_code, 302
+        )
+        self.assertEqual(
+            seller.post(f'/sell/orders/{order.id}/ready/').status_code, 302
+        )
+        buyer = login_client(self.buyer)
+        self.assertEqual(
+            buyer.post(f'/orders/{order.id}/received/').status_code, 302
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, 'completed')
+        self.assertEqual(order.settlement_status, 'credited')
+        self.assertEqual(
+            [row[1] for row in self.history(order)],
+            ['awaiting_seller', 'accepted', 'ready_for_handover', 'completed'],
+        )
+        wallet = seller_wallet(self.seller.id)
+        self.assertEqual((wallet['pending'], wallet['available']), (0, 95000))
+        self.assertTrue(wallet_matches_ledger(self.seller.id))
+
+    def test_a_seller_with_several_orders_matches_the_ledger_every_time(self):
+        by_click = self.make_order(status='ready_for_handover')
+        by_job = self.make_order(
+            status='ready_for_handover',
+            auto_complete_at=timezone.now() - timedelta(seconds=1),
+        )
+        self.assertEqual(
+            login_client(self.buyer)
+            .post(f'/orders/{by_click.id}/received/')
+            .status_code,
+            302,
+        )
+        self.assertEqual(auto_complete_orders(), [by_job.id])
+
+        wallet = seller_wallet(self.seller.id)
+        self.assertEqual((wallet['pending'], wallet['available']), (0, 190000))
+        self.assertTrue(wallet_matches_ledger(self.seller.id))
+        for order in (by_click, by_job):
+            tx = LedgerTransaction.objects.get(
+                event_type='order_completed', ref_type='order', ref_id=order.id
+            )
+            entries = LedgerEntry.objects.filter(tx_id=tx.id)
+            self.assertEqual(entries.count(), 4)
+            self.assertEqual(sum(entries.values_list('amount', flat=True)), 0)
+
+
+class EndpointIsolationTests(FulfilmentTestBase):
+    """T-23/BR-43/SEC-12: seller A cannot read or change seller B's order."""
+
+    def test_t23_seller_a_cannot_read_or_change_seller_bs_order(self):
+        other_product = Product.objects.create(
+            store_id=self.other_store.id,
+            category_id=self.category.id,
+            name='Isolation Product',
+            description='',
+            price=100000,
+            stock_on_hand=2,
+            stock_reserved=0,
+            is_active=True,
+        )
+        order = self.make_order(
+            seller=self.other_seller, store=self.other_store, product=other_product,
+        )
+        client = login_client(self.seller)
+        dashboard = client.get('/sell/orders/')
+        self.assertNotContains(dashboard, order.order_number)
+        for action in ('accept', 'reject', 'ready'):
+            with self.subTest(action=action):
+                response = client.post(
+                    f'/sell/orders/{order.id}/{action}/', {'reason': 'x'}
+                )
+                self.assertEqual(response.status_code, 404)
+        # Seller A also cannot open seller B's order as a buyer.
+        self.assertEqual(client.get(f'/orders/{order.id}/').status_code, 404)
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, 'awaiting_seller')
+        self.assertEqual(self.history(order), [])
+
+    def test_t23_buyers_and_anonymous_users_cannot_use_seller_endpoints(self):
+        order = self.make_order()
+        buyer = login_client(self.buyer)
+        self.assertEqual(buyer.get('/sell/orders/').status_code, 404)
+        for action in ('accept', 'reject', 'ready'):
+            with self.subTest(action=action):
+                response = buyer.post(
+                    f'/sell/orders/{order.id}/{action}/', {'reason': 'x'}
+                )
+                self.assertEqual(response.status_code, 404)
+        anonymous = Client()
+        self.assertEqual(anonymous.get('/sell/orders/').status_code, 302)
+        self.assertEqual(
+            anonymous.post(f'/sell/orders/{order.id}/accept/').status_code, 302
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.order_status, 'awaiting_seller')
+        self.assertEqual(self.history(order), [])
+
+    def test_delivery_info_is_not_leaked_to_admin_or_unrelated_seller(self):
+        order = self.make_order(status='accepted')
+        admin = make_user('09190000009', roles=('admin',))
+        for client in (login_client(admin), login_client(self.other_seller)):
+            with self.subTest(user=client):
+                response = client.get(f'/orders/{order.id}/')
+                self.assertEqual(response.status_code, 404)
+                self.assertNotIn(
+                    self.store.delivery_instructions, response.content.decode()
+                )
+                self.assertNotIn(
+                    self.store.delivery_contact, response.content.decode()
+                )

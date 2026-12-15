@@ -155,8 +155,24 @@ class OrderTransitionTests(TestCase):
             )
             return cur.fetchall()
 
+    def mark_payment_paid(self, order):
+        """Simulate a verified payment row, which is what the real path saves."""
+        token = uuid.uuid4().hex
+        return Payment.objects.create(
+            order_id=order.id,
+            provider='mock',
+            authority=f'AUTH-{token}',
+            ref_id=f'REF-{token}',
+            amount=order.amount_a,
+            gateway_fee=1000,
+            status='paid',
+            idempotency_key=f'pay-{token}',
+            paid_at=timezone.now(),
+        )
+
     def test_pending_payment_to_awaiting_seller_is_allowed(self):
         order = self.make_order(payment_status='initiated')
+        self.mark_payment_paid(order)
         moved = transition_order(order, 'awaiting_seller', actor_type='system')
         moved.refresh_from_db()
         self.assertEqual(moved.order_status, 'awaiting_seller')
@@ -202,14 +218,20 @@ class OrderTransitionTests(TestCase):
         self.assertEqual(order.order_status, 'pending_payment')
 
     def test_paid_transition_requires_a_verified_payment_state(self):
-        order = self.make_order(payment_status='none')
+        order = self.make_order(payment_status='initiated')
+        # A merely initiated payment is not enough.
         with self.assertRaises(OrderTransitionError):
             transition_order(order, 'awaiting_seller', actor_type='system')
         order.refresh_from_db()
         self.assertEqual(order.order_status, 'pending_payment')
+        # A verified paid payment row is what the real path writes first.
+        self.mark_payment_paid(order)
+        moved = transition_order(order, 'awaiting_seller', actor_type='system')
+        self.assertEqual(moved.order_status, 'awaiting_seller')
 
     def test_the_full_prd_chain_is_allowed_and_terminal_states_are_final(self):
         order = self.make_order(payment_status='initiated')
+        self.mark_payment_paid(order)
         moved = transition_order(order, 'awaiting_seller', actor_type='system')
         self.assertEqual(moved.order_status, 'awaiting_seller')
 

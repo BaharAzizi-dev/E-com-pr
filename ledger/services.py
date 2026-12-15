@@ -132,6 +132,31 @@ def post_payment_paid(*, payment, order):
     )
 
 
+def post_order_completed(*, order):
+    """Post the PRD 5.4 "Order completed" entries for one order (T-20).
+
+    ``seller_pending`` +S, ``seller_available`` -S, ``platform_fees_pending``
+    +(C+B), ``platform_fees_earned`` -(C+B). The seller's liability moves from
+    pending to available; the platform's fee liability becomes earned. The
+    unique business key makes a repeated completion a no-op.
+    """
+    _validate_order_snapshot(order)
+    seller_id = int(order.seller_id)
+    fees = int(order.commission_c) + int(order.buyer_fee_b)
+    return _write_transaction(
+        event_type='order_completed',
+        ref_type='order',
+        ref_id=int(order.id),
+        description=f'order {order.order_number} completed',
+        entries=[
+            ('seller_pending', seller_id, int(order.seller_net_s)),
+            ('seller_available', seller_id, -int(order.seller_net_s)),
+            ('platform_fees_pending', None, fees),
+            ('platform_fees_earned', None, -fees),
+        ],
+    )
+
+
 def seller_wallet(seller_id):
     """Read the ledger-backed wallet view for one seller (PRD 5.5)."""
     with connection.cursor() as cur:

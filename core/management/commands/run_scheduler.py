@@ -2,10 +2,9 @@
 
 Every job is described once in ``JOBS`` and registered by ``register_jobs``.
 There are deliberately no placeholder/heartbeat jobs: a job is added here only
-when its real service function exists. Phase 5 registers the two jobs whose
-services exist (reservation expiry and payment reconciliation); the seller-SLA
-and auto-complete job is **BLOCKED BY Phase 6** because those services do not
-exist yet.
+when its real service function exists: reservation expiry, payment
+reconciliation, seller SLA and auto-complete. The last two were added with
+Phase 6's order state machine.
 """
 import logging
 from collections.abc import Callable
@@ -17,6 +16,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from inventory.services import expire_reservations
+from orders.jobs import auto_complete_orders, enforce_seller_sla
 from payments.reconciliation import reconcile_payments
 
 logger = logging.getLogger(__name__)
@@ -39,11 +39,12 @@ def _interval(live_seconds, demo_seconds):
 
 
 # One list is the only place jobs are declared. Intervals are the PRD 5.3.4
-# live/demo values. The seller SLA + auto-complete job is deliberately absent
-# until Phase 6 provides those services.
+# live/demo values. Seller SLA and auto-complete share the 1 min / 15 s slot.
 JOBS: tuple[JobSpec, ...] = (
     JobSpec('expire_reservations', expire_reservations, _interval(60, 15)),
     JobSpec('reconcile_payments', reconcile_payments, _interval(300, 30)),
+    JobSpec('enforce_seller_sla', enforce_seller_sla, _interval(60, 15)),
+    JobSpec('auto_complete_orders', auto_complete_orders, _interval(60, 15)),
 )
 
 

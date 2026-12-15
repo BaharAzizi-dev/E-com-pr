@@ -1,40 +1,67 @@
-"""Order status transitions owned by Phase 4 (PRD 5.2, BR-12).
+"""Order state machine and fulfilment transitions (PRD 5.2, BR-12, F-11/F-12).
 
-Only two transitions exist in this phase:
+Every accepted transition is applied in one row-locked transaction, updates all
+three status axes in one statement where they change, and writes exactly one
+``order_status_history`` row with actor, time and reason. Anything outside the
+PRD 5.2 table raises :class:`OrderTransitionError` before touching the order;
+callers turn that into HTTP 409 and the attempt is logged (BR-12).
 
-* ``pending_payment -> awaiting_seller``: the payment was verified ``paid``
-  (system actor only). Effect on stock/ledger is applied by the caller in the
-  same database transaction.
-* ``pending_payment -> cancelled``: gateway unavailable at checkout, the buyer
-  gave up before paying, or the TTL job (Phase 5) expires the order.
-
-Everything else (fulfilment, rejection, dispute, terminal immutability) is
-Phase 6 and deliberately raises ``OrderTransitionError``. Every accepted
-transition writes one ``order_status_history`` row with actor, time and reason
-(BR-12); financial/security audit rows are written by the calling service.
+Disputes (P1, F-21) are deliberately absent from the allowlist. Refund *money*
+belongs to Phase 7; a paid order cancelled or rejected here moves to
+``refund_pending`` and returns its stock, but no Refund row or refund ledger
+posting is faked.
 """
+import logging
 import os
 from datetime import timedelta
 
 from django.db import connection, transaction
 from django.utils import timezone
 
+from core.audit import write_audit
 from core.settings_reader import get_system_setting
+from inventory.services import release_reservation, return_committed_reservation
+from ledger.services import post_order_completed
 from orders.models import Order
+
+logger = logging.getLogger(__name__)
 
 
 class OrderTransitionError(Exception):
-    """A transition this phase does not allow."""
+    """A transition outside PRD 5.2, or one whose conditions are not met."""
 
 
-ALLOWED_TRANSITIONS = frozenset({
-    ('pending_payment', 'awaiting_seller'),
-    ('pending_payment', 'cancelled'),
-})
+# PRD 5.2 transition table. ``actors`` is the complete set allowed for that
+# edge; ``reason_required`` is enforced on top of the database CHECK.
+ALLOWED_TRANSITIONS = {
+    ('pending_payment', 'awaiting_seller'): {'actors': {'system'}},
+    ('pending_payment', 'cancelled'): {
+        'actors': {'buyer', 'system', 'admin'}, 'reason_required': True,
+    },
+    ('awaiting_seller', 'accepted'): {'actors': {'seller'}},
+    ('awaiting_seller', 'rejected'): {
+        'actors': {'seller'}, 'reason_required': True,
+    },
+    ('awaiting_seller', 'cancelled'): {
+        'actors': {'buyer', 'system', 'admin'}, 'reason_required': True,
+    },
+    ('accepted', 'ready_for_handover'): {'actors': {'seller'}},
+    ('accepted', 'cancelled'): {
+        'actors': {'seller', 'admin'}, 'reason_required': True,
+    },
+    # Admin may cancel any non-terminal order (PRD 5.2 last rows).
+    ('ready_for_handover', 'cancelled'): {
+        'actors': {'admin'}, 'reason_required': True,
+    },
+    ('ready_for_handover', 'completed'): {'actors': {'buyer', 'system'}},
+}
 
-# The three status axes must stay consistent (PRD 5.2); a cancelled order may
-# only carry these payment statuses.
+TERMINAL_STATUSES = frozenset({'completed', 'cancelled', 'rejected'})
+
+# A cancelled/rejected order may carry these payment statuses (PRD 5.2 axes).
 CANCELABLE_PAYMENT_STATUSES = frozenset({'none', 'failed'})
+PAID_LIKE_STATUSES = frozenset({'paid'})
+IN_FLIGHT_PAYMENT_STATUSES = frozenset({'initiated', 'verifying', 'unknown'})
 
 
 def _seller_sla_deadline(now):
@@ -53,6 +80,18 @@ def _seller_sla_deadline(now):
     return now + timedelta(hours=int(hours))
 
 
+def _auto_complete_deadline(now):
+    """Deadline for auto-completion after ``ready_for_handover`` (PRD 5.5)."""
+    env_minutes = os.getenv('DEMO_AUTO_COMPLETE_MIN')
+    if env_minutes:
+        try:
+            return now + timedelta(minutes=int(env_minutes))
+        except ValueError:
+            pass
+    hours = get_system_setting('auto_complete_hours', 48)
+    return now + timedelta(hours=int(hours))
+
+
 def _write_history(order_id, from_status, to_status, *, actor_type, actor_user_id, reason):
     with connection.cursor() as cur:
         cur.execute(
@@ -63,37 +102,171 @@ def _write_history(order_id, from_status, to_status, *, actor_type, actor_user_i
         )
 
 
+def _log_rejection(order, to_status, actor_type, reason):
+    """Log and audit a refused transition; the order itself stays untouched."""
+    logger.warning(
+        'order_transition_rejected order=%s from=%s to=%s actor=%s reason=%s',
+        order.id, order.order_status, to_status, actor_type, reason,
+    )
+    write_audit(
+        None,
+        'order.transition_rejected',
+        target_type='order',
+        target_id=order.id,
+        reason=reason,
+        after_state={
+            'from_status': order.order_status,
+            'to_status': to_status,
+            'actor_type': actor_type,
+        },
+    )
+
+
+def _reject(order, to_status, actor_type, message, reason=None):
+    _log_rejection(order, to_status, actor_type, reason or message)
+    raise OrderTransitionError(message)
+
+
+def _check_actor(order, to_status, actor_type, actor_user_id):
+    rule = ALLOWED_TRANSITIONS.get((order.order_status, to_status))
+    if rule is None:
+        _reject(
+            order, to_status, actor_type,
+            f'انتقال {order.order_status} به {to_status} مجاز نیست.',
+            reason='illegal_transition',
+        )
+    if actor_type not in rule['actors']:
+        _reject(
+            order, to_status, actor_type,
+            'این نقش اجازهٔ این تغییر وضعیت را ندارد.',
+            reason='actor_not_allowed',
+        )
+    if (
+        actor_type == 'seller' and actor_user_id is not None
+        and str(actor_user_id) != str(order.seller_id)
+    ):
+        _reject(
+            order, to_status, actor_type,
+            'این سفارش به فروشگاه شما تعلق ندارد.',
+            reason='not_order_seller',
+        )
+    if (
+        actor_type == 'buyer' and actor_user_id is not None
+        and str(actor_user_id) != str(order.buyer_id)
+    ):
+        _reject(
+            order, to_status, actor_type,
+            'این سفارش به شما تعلق ندارد.',
+            reason='not_order_buyer',
+        )
+
+
+def _return_stock(order, *, reason, actor_user_id):
+    """Return stock for a paid order cancelled before handover (BR-06).
+
+    Active reservations are released; committed reservations (paid orders) are
+    returned by increasing ``on_hand`` exactly once. Both helpers lock the row
+    and are no-ops for an already resolved reservation.
+    """
+    item_ids = list(order.items.values_list('id', flat=True))
+    if not item_ids:
+        return
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT id FROM stock_reservation "
+            "WHERE order_item_id = ANY(%s) AND status IN ('active','committed') "
+            "ORDER BY id",
+            [item_ids],
+        )
+        reservation_ids = [row[0] for row in cur.fetchall()]
+    for reservation_id in reservation_ids:
+        with connection.cursor() as cur:
+            cur.execute(
+                'SELECT status FROM stock_reservation WHERE id = %s',
+                [reservation_id],
+            )
+            row = cur.fetchone()
+        if row is None:
+            continue
+        if row[0] == 'active':
+            release_reservation(
+                reservation_id, reason=reason, actor_user_id=actor_user_id
+            )
+        elif row[0] == 'committed':
+            return_committed_reservation(
+                reservation_id, reason=reason, actor_user_id=actor_user_id
+            )
+
+
 def transition_order(order, to_status, *, actor_type, actor_user_id=None, reason=None):
-    """Move ``order`` to ``to_status`` if Phase 4 allows it.
+    """Apply one PRD 5.2 transition to ``order``; return the updated order.
 
     The row is locked with ``SELECT ... FOR UPDATE`` so two concurrent callers
-    cannot both apply the transition. Returns the updated order. Raises
-    ``OrderTransitionError`` when the transition is outside the Phase 4
-    allowlist, the row changed underneath the caller, or a cancellation is
-    missing its reason or has a payment in flight.
+    cannot both apply the transition, and the caller's in-memory status must
+    still match the database row. Effects that belong to the transition
+    (timestamps, axes, stock return, completion ledger) are written in the same
+    transaction as the status change and its history row.
     """
     from_status = order.order_status
-    if (from_status, to_status) not in ALLOWED_TRANSITIONS:
-        raise OrderTransitionError(f'انتقال {from_status} به {to_status} مجاز نیست.')
+    reason = (reason or '').strip() or None
+    _check_actor(order, to_status, actor_type, actor_user_id)
+
+    rule = ALLOWED_TRANSITIONS[(from_status, to_status)]
+    if rule.get('reason_required') and not reason:
+        _reject(
+            order, to_status, actor_type,
+            'این تغییر وضعیت دلیل می‌خواهد.', reason='reason_required',
+        )
 
     now = timezone.now()
-    if to_status == 'cancelled':
-        if not (reason or '').strip():
-            raise OrderTransitionError('لغو سفارش دلیل می‌خواهد.')
-        if order.payment_status not in CANCELABLE_PAYMENT_STATUSES:
-            raise OrderTransitionError('سفارش با پرداخت در جریان قابل لغو نیست.')
-    if to_status == 'awaiting_seller' and order.payment_status not in (
-        'initiated', 'verifying', 'paid'
+    if (
+        to_status == 'awaiting_seller'
+        and order.payment_status not in ('initiated', 'verifying', 'paid')
     ):
-        raise OrderTransitionError('پرداخت هنوز تایید نشده است.')
+        _reject(
+            order, to_status, actor_type,
+            'پرداخت هنوز تایید نشده است.', reason='payment_not_verified',
+        )
+    if to_status in ('cancelled', 'rejected'):
+        if order.payment_status in IN_FLIGHT_PAYMENT_STATUSES:
+            _reject(
+                order, to_status, actor_type,
+                'سفارش با پرداخت در جریان قابل لغو نیست.',
+                reason='payment_in_flight',
+            )
+        if order.payment_status not in (
+            CANCELABLE_PAYMENT_STATUSES | PAID_LIKE_STATUSES
+        ):
+            _reject(
+                order, to_status, actor_type,
+                'وضعیت پرداخت اجازهٔ این تغییر را نمی‌دهد.',
+                reason='payment_not_cancelable',
+            )
+    if (
+        to_status == 'accepted'
+        and order.sla_deadline_at is not None and now > order.sla_deadline_at
+    ):
+        _reject(
+            order, to_status, actor_type,
+            'مهلت پذیرش سفارش گذشته است.', reason='sla_expired',
+        )
+    if to_status == 'completed' and order.payment_status != 'paid':
+        _reject(
+            order, to_status, actor_type,
+            'سفارش پرداخت‌شده نیست.', reason='payment_not_paid',
+        )
 
     with transaction.atomic():
         locked = Order.objects.select_for_update().get(pk=order.pk)
         if locked.order_status != from_status:
-            raise OrderTransitionError('وضعیت سفارش همزمان تغییر کرده است.')
+            _reject(
+                locked, to_status, actor_type,
+                'وضعیت سفارش همزمان تغییر کرده است.', reason='status_changed',
+            )
 
         fields = ['order_status']
         locked.order_status = to_status
+
         if to_status == 'awaiting_seller':
             # One statement updates all three axes so the DB CHECK
             # ``axes_consistent`` always sees a valid combination.
@@ -102,14 +275,40 @@ def transition_order(order, to_status, *, actor_type, actor_user_id=None, reason
             locked.paid_at = now
             locked.sla_deadline_at = _seller_sla_deadline(now)
             fields += ['payment_status', 'settlement_status', 'paid_at', 'sla_deadline_at']
-        elif to_status == 'cancelled':
+        elif to_status == 'accepted':
+            locked.accepted_at = now
+            fields += ['accepted_at']
+        elif to_status == 'ready_for_handover':
+            locked.ready_at = now
+            locked.auto_complete_at = _auto_complete_deadline(now)
+            fields += ['ready_at', 'auto_complete_at']
+        elif to_status == 'completed':
+            locked.settlement_status = 'credited'
+            locked.completed_at = now
+            fields += ['settlement_status', 'completed_at']
+        elif to_status in ('cancelled', 'rejected'):
             locked.cancel_reason = reason
             locked.cancelled_by = actor_type
             locked.cancelled_at = now
-            fields += ['cancel_reason', 'cancelled_by', 'cancelled_at']
+            locked.settlement_status = 'not_applicable'
+            fields += [
+                'cancel_reason', 'cancelled_by', 'cancelled_at', 'settlement_status',
+            ]
+            if locked.payment_status == 'paid':
+                locked.payment_status = 'refund_pending'
+                fields.append('payment_status')
+
         locked.save(update_fields=fields)
         _write_history(
             locked.id, from_status, to_status,
             actor_type=actor_type, actor_user_id=actor_user_id, reason=reason,
         )
+
+        if to_status in ('cancelled', 'rejected'):
+            _return_stock(
+                locked, reason=reason or to_status, actor_user_id=actor_user_id
+            )
+        elif to_status == 'completed':
+            post_order_completed(order=locked)
+
     return locked

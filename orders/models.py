@@ -87,6 +87,35 @@ class OrderItem(models.Model):
         return f'{self.quantity} x {self.product_name}'
 
 
+class OrderStatusHistory(models.Model):
+    """One server-written row per accepted order transition (BR-12, F-12).
+
+    ``from_status`` is null only for a first row, which this project never
+    writes: every order starts in ``pending_payment``. ``actor_type`` is one of
+    buyer/seller/admin/system; ``actor_user_id`` is set for the three human
+    actors and null for the system.
+    """
+
+    order = models.ForeignKey(
+        Order, on_delete=models.CASCADE, db_column='order_id',
+        related_name='status_history',
+    )
+    from_status = models.CharField(max_length=30, null=True, blank=True)
+    to_status = models.CharField(max_length=30)
+    actor_type = models.CharField(max_length=16)
+    actor_user_id = models.BigIntegerField(null=True, blank=True)
+    reason = models.TextField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'order_status_history'
+        managed = False
+        ordering = ['created_at', 'id']  # noqa: RUF012
+
+    def __str__(self):
+        return f'{self.from_status} -> {self.to_status} ({self.actor_type})'
+
+
 class Payment(models.Model):
     """One payment attempt over the pre-created ``payment`` table (PRD 5.3).
 

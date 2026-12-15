@@ -208,7 +208,45 @@ class OrderTransitionTests(TestCase):
         order.refresh_from_db()
         self.assertEqual(order.order_status, 'pending_payment')
 
-    def test_every_other_transition_is_rejected(self):
+    def test_the_full_prd_chain_is_allowed_and_terminal_states_are_final(self):
+        order = self.make_order(payment_status='initiated')
+        moved = transition_order(order, 'awaiting_seller', actor_type='system')
+        self.assertEqual(moved.order_status, 'awaiting_seller')
+
+        accepted = transition_order(
+            moved, 'accepted', actor_type='seller', actor_user_id=self.seller.id
+        )
+        self.assertEqual(accepted.order_status, 'accepted')
+        self.assertIsNotNone(accepted.accepted_at)
+
+        ready = transition_order(
+            accepted, 'ready_for_handover',
+            actor_type='seller', actor_user_id=self.seller.id,
+        )
+        self.assertEqual(ready.order_status, 'ready_for_handover')
+        self.assertIsNotNone(ready.auto_complete_at)
+
+        completed = transition_order(
+            ready, 'completed', actor_type='buyer', actor_user_id=self.buyer.id,
+        )
+        self.assertEqual(completed.order_status, 'completed')
+        self.assertEqual(completed.settlement_status, 'credited')
+        self.assertIsNotNone(completed.completed_at)
+
+        # Terminal: nothing may leave completed.
+        for to_status in ('cancelled', 'rejected', 'accepted'):
+            with (
+                self.subTest(transition=f'completed->{to_status}'),
+                self.assertRaises(OrderTransitionError),
+            ):
+                transition_order(
+                    completed, to_status, actor_type='admin', reason='x'
+                )
+        completed.refresh_from_db()
+        self.assertEqual(completed.order_status, 'completed')
+        self.assertEqual(len(self.history_rows(order)), 4)
+
+    def test_illegal_transitions_change_nothing_and_are_logged(self):
         illegal = [
             ('pending_payment', 'accepted'),
             ('pending_payment', 'ready_for_handover'),
@@ -223,14 +261,8 @@ class OrderTransitionTests(TestCase):
                     transition_order(order, to_status, actor_type='admin', reason='x')
                 order.refresh_from_db()
                 self.assertEqual(order.order_status, from_status)
-        # The Phase 6 machine is not built: even a legal next step of that
-        # machine is rejected while Phase 4 owns the allowlist.
-        order = self.make_order(payment_status='initiated')
-        moved = transition_order(order, 'awaiting_seller', actor_type='system')
-        with self.assertRaises(OrderTransitionError):
-            transition_order(moved, 'accepted', actor_type='seller')
-        with self.assertRaises(OrderTransitionError):
-            transition_order(moved, 'cancelled', actor_type='buyer', reason='free cancel')
-        moved.refresh_from_db()
-        self.assertEqual(moved.order_status, 'awaiting_seller')
-        self.assertEqual(len(self.history_rows(order)), 1)
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM audit_log WHERE action = 'order.transition_rejected'"
+            )
+            self.assertEqual(cur.fetchone()[0], len(illegal))

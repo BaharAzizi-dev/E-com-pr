@@ -36,20 +36,27 @@ class OrderTransitionError(Exception):
 ALLOWED_TRANSITIONS = {
     ('pending_payment', 'awaiting_seller'): {'actors': {'system'}},
     ('pending_payment', 'cancelled'): {
-        'actors': {'buyer', 'system', 'admin'}, 'reason_required': True,
+        'actors': {'buyer', 'system', 'admin'},
+        'reason_required': True,
+        # PRD 7.5: the buyer cancels free; seller/admin cancellations need a
+        # reason. The system always supplies one (gateway_unavailable, TTL).
+        'reason_exempt_actors': {'buyer'},
     },
     ('awaiting_seller', 'accepted'): {'actors': {'seller'}},
     ('awaiting_seller', 'rejected'): {
         'actors': {'seller'}, 'reason_required': True,
     },
     ('awaiting_seller', 'cancelled'): {
-        'actors': {'buyer', 'system', 'admin'}, 'reason_required': True,
+        'actors': {'buyer', 'system', 'admin'},
+        'reason_required': True,
+        'reason_exempt_actors': {'buyer'},
     },
     ('accepted', 'ready_for_handover'): {'actors': {'seller'}},
     ('accepted', 'cancelled'): {
         'actors': {'seller', 'admin'}, 'reason_required': True,
     },
-    # Admin may cancel any non-terminal order (PRD 5.2 last rows).
+    # Admin may cancel any non-terminal order (PRD 5.2 last rows). Nobody
+    # cancels ready_for_handover directly except admin with a reason.
     ('ready_for_handover', 'cancelled'): {
         'actors': {'admin'}, 'reason_required': True,
     },
@@ -212,11 +219,18 @@ def transition_order(order, to_status, *, actor_type, actor_user_id=None, reason
     _check_actor(order, to_status, actor_type, actor_user_id)
 
     rule = ALLOWED_TRANSITIONS[(from_status, to_status)]
-    if rule.get('reason_required') and not reason:
+    if (
+        rule.get('reason_required') and not reason
+        and actor_type not in rule.get('reason_exempt_actors', frozenset())
+    ):
         _reject(
             order, to_status, actor_type,
             'این تغییر وضعیت دلیل می‌خواهد.', reason='reason_required',
         )
+    if to_status in ('cancelled', 'rejected') and not reason:
+        # PRD 7.5: the buyer's cancellation reason is optional, while the DB
+        # CHECK ``cancel_needs_reason`` still needs a non-null stored value.
+        reason = 'buyer_cancelled' if actor_type == 'buyer' else 'cancelled'
 
     now = timezone.now()
     # PRD 5.2: only a verified paid payment may advance the order. The real
@@ -314,7 +328,41 @@ def transition_order(order, to_status, *, actor_type, actor_user_id=None, reason
             _return_stock(
                 locked, reason=reason or to_status, actor_user_id=actor_user_id
             )
+            # PRD 7.5/BR-12: every cancellation or rejection is auditable, with
+            # who did it and why (admins must give a reason).
+            write_audit(
+                actor_user_id if actor_type != 'system' else None,
+                'order.rejected' if to_status == 'rejected' else 'order.cancelled',
+                target_type='order',
+                target_id=locked.id,
+                before_state={
+                    'order_status': from_status,
+                    'payment_status': order.payment_status,
+                },
+                after_state={
+                    'order_status': to_status,
+                    'payment_status': locked.payment_status,
+                    'settlement_status': locked.settlement_status,
+                    'cancelled_by': actor_type,
+                },
+                reason=reason,
+            )
         elif to_status == 'completed':
             post_order_completed(order=locked)
 
     return locked
+
+
+def buyer_can_cancel(order):
+    """PRD 7.5: free before payment and in ``awaiting_seller`` (no other stage)."""
+    return order.order_status in ('pending_payment', 'awaiting_seller')
+
+
+def seller_can_cancel(order):
+    """PRD 7.5: a seller may cancel only after accepting, with a reason."""
+    return order.order_status == 'accepted'
+
+
+def admin_can_cancel(order):
+    """PRD 7.5: admin may cancel any non-terminal order with a reason."""
+    return order.order_status not in TERMINAL_STATUSES

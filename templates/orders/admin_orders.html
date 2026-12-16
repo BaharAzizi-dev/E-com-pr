@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}سفارش‌های سیستم{% endblock %}
+{% block content %}
+<h1>سفارش‌های سیستم</h1>
+<p>
+  <a href="{% url 'admin_refund_failed' %}">صف بازپرداخت‌های ناموفق{% if failed_count %} ({{ failed_count }}){% endif %}</a>
+  ·
+  <a href="{% url 'admin_seller_applications' %}">درخواست‌های فروشندگی</a>
+</p>
+<div class="table-wrap">
+<table border="1" cellpadding="4">
+  <tr>
+    <th scope="col">شماره</th>
+    <th scope="col">خریدار</th>
+    <th scope="col">فروشگاه</th>
+    <th scope="col">وضعیت سفارش</th>
+    <th scope="col">وضعیت پرداخت</th>
+    <th scope="col">وضعیت تسویه</th>
+    <th scope="col">مبلغ</th>
+    <th scope="col">اقدام</th>
+  </tr>
+  {% for order in orders %}
+  <tr>
+    <td>{{ order.order_number }}</td>
+    <td>{{ order.buyer.display_name|default:order.buyer.phone }}</td>
+    <td>{{ order.store.name|escape }}</td>
+    <td>{{ order.order_status_label }}</td>
+    <td>{{ order.payment_status_label }}</td>
+    <td>{{ order.settlement_status_label }}</td>
+    <td>{{ order.amount_a|toman }} تومان</td>
+    <td>
+      {% if order.can_cancel %}
+      <form method="post" action="{% url 'admin_order_cancel' order.id %}">
+        {% csrf_token %}
+        <input type="text" name="reason" placeholder="دلیل لغو (الزامی)" aria-label="دلیل لغو" required>
+        <button type="submit">لغو سفارش</button>
+      </form>
+      {% else %}-{% endif %}
+    </td>
+  </tr>
+  {% empty %}<tr><td colspan="8">موردی نیست.</td></tr>{% endfor %}
+</table>
+</div>
+{% endblock %}

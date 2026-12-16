@@ -24,7 +24,32 @@ from orders.checkout import (
     retry_payment,
 )
 from orders.models import Order
-from orders.services import OrderTransitionError, transition_order
+from orders.services import (
+    OrderTransitionError,
+    admin_can_cancel,
+    buyer_can_cancel,
+    transition_order,
+)
+from refunds.models import STATUS_FAILED, Refund
+
+
+def _start_refund_if_pending(request, order, *, actor_user_id=None):
+    """Finish a paid cancellation through the refund service when possible.
+
+    A refund is never assumed: the service records only the adapter's answer.
+    If the adapter cannot be reached, the order stays at ``refund_pending`` and
+    ``poll_refunds`` retries, so no money state is invented here.
+    """
+    if order.payment_status != 'refund_pending':
+        return
+    from refunds.services import RefundError, request_refund
+    try:
+        request_refund(
+            order, reason=order.cancel_reason or 'order_cancelled',
+            actor_user_id=actor_user_id,
+        )
+    except RefundError as exc:
+        messages.warning(request, f'بازپرداخت در صف بررسی است: {exc}')
 
 
 def _context(summary, *, idempotency_key, delivery_note='', price_warning=False):
@@ -258,15 +283,27 @@ def seller_order_action(request, order_id, action):
         to_status = 'rejected'
     elif action == 'ready':
         to_status, reason = 'ready_for_handover', None
+    elif action == 'cancel':
+        if not reason:
+            return HttpResponse(
+                'برای لغو سفارش نوشتن دلیل الزامی است.',
+                status=400, content_type='text/plain; charset=utf-8',
+            )
+        to_status = 'cancelled'
     else:
         raise Http404()
     try:
-        transition_order(
+        order = transition_order(
             order, to_status,
             actor_type='seller', actor_user_id=request.user.id, reason=reason,
         )
     except OrderTransitionError as exc:
         return _conflict(str(exc))
+    if action == 'cancel':
+        # PRD 7.5: seller cancels after accepting -> full refund. Rejection is
+        # picked up by poll_refunds (T-13/T-14) so the Phase 6 contract that a
+        # rejected order stops at refund_pending until the refund job runs holds.
+        _start_refund_if_pending(request, order, actor_user_id=request.user.id)
     messages.success(request, 'وضعیت سفارش به‌روزرسانی شد.')
     return redirect('seller_orders')
 
@@ -314,8 +351,37 @@ def buyer_order_detail(request, order_id):
         ),
         'show_delivery': show_delivery,
         'can_receive': order.order_status == 'ready_for_handover',
+        'can_cancel': buyer_can_cancel(order),
+        'must_ask_seller': order.order_status == 'accepted',
+        'handover_locked': order.order_status == 'ready_for_handover',
+        'refund': order.refunds.order_by('-id').first(),
     }
     return render(request, 'orders/buyer_order_detail.html', context)
+
+
+@role_required('buyer', 'seller')
+@csrf_protect
+def buyer_order_cancel(request, order_id):
+    """PRD 7.5 / T-15: buyer cancels free before payment and in awaiting_seller.
+
+    After ``accepted`` the page only points at the seller's delivery contact;
+    the state machine refuses any other stage with 409, so nothing changes and
+    the refused attempt is audited.
+    """
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    order = _buyer_order_or_404(request.user.id, order_id)
+    reason = (request.POST.get('reason') or '').strip() or None
+    try:
+        order = transition_order(
+            order, 'cancelled',
+            actor_type='buyer', actor_user_id=request.user.id, reason=reason,
+        )
+    except OrderTransitionError as exc:
+        return _conflict(str(exc))
+    _start_refund_if_pending(request, order, actor_user_id=request.user.id)
+    messages.success(request, 'سفارش لغو شد.')
+    return redirect('buyer_order_detail', order_id=order.id)
 
 
 @role_required('buyer', 'seller')
@@ -326,7 +392,7 @@ def buyer_order_received(request, order_id):
         return HttpResponseNotAllowed(['POST'])
     order = _buyer_order_or_404(request.user.id, order_id)
     try:
-        transition_order(
+        order = transition_order(
             order, 'completed',
             actor_type='buyer', actor_user_id=request.user.id,
             reason='buyer_received',
@@ -335,3 +401,105 @@ def buyer_order_received(request, order_id):
         return _conflict(str(exc))
     messages.success(request, 'دریافت سفارش تایید شد.')
     return redirect('buyer_order_detail', order_id=order.id)
+
+
+# ---------------------------------------------------------------------------
+# Admin orders and refund_failed queue (PRD 7.5, T-16)
+# ---------------------------------------------------------------------------
+
+@role_required('admin')
+def admin_orders(request):
+    """Admin order list with the three axes and a reasoned cancel action."""
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    now = timezone.now()
+    orders = list(
+        Order.objects.select_related('store', 'buyer')
+        .order_by('-created_at', '-id')
+    )
+    for order in orders:
+        _decorate_order(order, now=now)
+        order.can_cancel = admin_can_cancel(order)
+        order.latest_refund = order.refunds.order_by('-id').first()
+    failed_count = Refund.objects.filter(status=STATUS_FAILED).count()
+    return render(
+        request,
+        'orders/admin_orders.html',
+        {'orders': orders, 'failed_count': failed_count},
+    )
+
+
+@role_required('admin')
+@csrf_protect
+def admin_order_cancel(request, order_id):
+    """PRD 7.5: admin cancels any non-terminal order with a mandatory reason."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    order = Order.objects.select_related('store', 'buyer').filter(pk=order_id).first()
+    if order is None:
+        raise Http404()
+    reason = (request.POST.get('reason') or '').strip()
+    if not reason:
+        return HttpResponse(
+            'برای لغو سفارش توسط مدیر نوشتن دلیل الزامی است.',
+            status=400, content_type='text/plain; charset=utf-8',
+        )
+    try:
+        order = transition_order(
+            order, 'cancelled',
+            actor_type='admin', actor_user_id=request.user.id, reason=reason,
+        )
+    except OrderTransitionError as exc:
+        return _conflict(str(exc))
+    _start_refund_if_pending(request, order, actor_user_id=request.user.id)
+    messages.success(request, 'سفارش توسط مدیر لغو شد.')
+    return redirect('admin_orders')
+
+
+@role_required('admin')
+def admin_refund_failed(request):
+    """T-16: the queue of failed refunds that never reached ``refunded``."""
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    refunds = list(
+        Refund.objects.filter(status=STATUS_FAILED)
+        .select_related('order', 'order__buyer', 'order__store')
+        .order_by('-updated_at', '-id')
+    )
+    for refund in refunds:
+        refund.payment_status_label = PAYMENT_STATUS_LABELS.get(
+            refund.order.payment_status, refund.order.payment_status
+        )
+    return render(
+        request, 'orders/admin_refund_failed.html', {'refunds': refunds}
+    )
+
+
+@role_required('admin')
+@csrf_protect
+def admin_refund_retry(request, refund_id):
+    """Retry one failed refund through the adapter with a mandatory reason.
+
+    Still never assumes success: whatever the adapter answers is applied by the
+    refund service, so a repeated failure stays in the queue.
+    """
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    refund = Refund.objects.select_related('order').filter(pk=refund_id).first()
+    if refund is None:
+        raise Http404()
+    reason = (request.POST.get('reason') or '').strip()
+    if not reason:
+        return HttpResponse(
+            'برای تلاش دوبارهٔ بازپرداخت نوشتن دلیل الزامی است.',
+            status=400, content_type='text/plain; charset=utf-8',
+        )
+    from refunds.services import RefundError, request_refund
+    try:
+        request_refund(
+            refund.order, reason=reason, actor_user_id=request.user.id
+        )
+    except RefundError as exc:
+        return _conflict(str(exc))
+    messages.success(request, 'نتیجهٔ تلاش دوبارهٔ بازپرداخت ثبت شد.')
+    return redirect('admin_refund_failed')

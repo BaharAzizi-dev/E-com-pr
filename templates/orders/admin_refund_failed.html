@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}صف بازپرداخت‌های ناموفق{% endblock %}
+{% block content %}
+<h1>صف بازپرداخت‌های ناموفق</h1>
+<p><a href="{% url 'admin_orders' %}">سفارش‌های سیستم</a></p>
+<p>سفارش‌هایی که بازپرداخت درگاهشان ناموفق بوده است؛ وضعیت آن‌ها «بازپرداخت‌شده» نیست.</p>
+<div class="table-wrap">
+<table border="1" cellpadding="4">
+  <tr>
+    <th scope="col">سفارش</th>
+    <th scope="col">خریدار</th>
+    <th scope="col">فروشگاه</th>
+    <th scope="col">مبلغ</th>
+    <th scope="col">وضعیت بازپرداخت</th>
+    <th scope="col">دلیل</th>
+    <th scope="col">اقدام</th>
+  </tr>
+  {% for refund in refunds %}
+  <tr>
+    <td>{{ refund.order.order_number }}</td>
+    <td>{{ refund.order.buyer.display_name|default:refund.order.buyer.phone }}</td>
+    <td>{{ refund.order.store.name|escape }}</td>
+    <td>{{ refund.amount|toman }} تومان</td>
+    <td>{{ refund.payment_status_label }}</td>
+    <td>{{ refund.reason|escape }}</td>
+    <td>
+      <form method="post" action="{% url 'admin_refund_retry' refund.id %}">
+        {% csrf_token %}
+        <input type="text" name="reason" placeholder="دلیل تلاش دوباره (الزامی)" aria-label="دلیل تلاش دوباره" required>
+        <button type="submit">تلاش دوبارهٔ بازپرداخت</button>
+      </form>
+    </td>
+  </tr>
+  {% empty %}<tr><td colspan="7">موردی در صف نیست.</td></tr>{% endfor %}
+</table>
+</div>
+{% endblock %}

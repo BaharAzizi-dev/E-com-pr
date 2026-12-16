@@ -59,10 +59,18 @@
     </form>
   </div>
   {% elif order.order_status == 'accepted' %}
-  <form method="post" action="{% url 'seller_order_action' order.id 'ready' %}">
-    {% csrf_token %}
-    <button type="submit">آمادهٔ تحویل شد</button>
-  </form>
+  <div class="row">
+    <form method="post" action="{% url 'seller_order_action' order.id 'ready' %}" class="col">
+      {% csrf_token %}
+      <button type="submit">آمادهٔ تحویل شد</button>
+    </form>
+    <form method="post" action="{% url 'seller_order_action' order.id 'cancel' %}" class="col">
+      {% csrf_token %}
+      <label for="cancel-reason-{{ order.id }}">دلیل لغو (الزامی)</label>
+      <input id="cancel-reason-{{ order.id }}" name="reason" type="text" required>
+      <button type="submit">لغو سفارش</button>
+    </form>
+  </div>
   {% endif %}
 
   <h3>تاریخچهٔ وضعیت</h3>

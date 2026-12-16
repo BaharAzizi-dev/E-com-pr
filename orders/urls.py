@@ -19,6 +19,23 @@ urlpatterns = [
         'orders/<int:order_id>/received/', views.buyer_order_received,
         name='buyer_order_received',
     ),
+    path(
+        'orders/<int:order_id>/cancel/', views.buyer_order_cancel,
+        name='buyer_order_cancel',
+    ),
+    # Phase 7 admin cancellation and refund_failed queue (PRD 7.5, T-16).
+    path('manage/orders/', views.admin_orders, name='admin_orders'),
+    path(
+        'manage/orders/<int:order_id>/cancel/', views.admin_order_cancel,
+        name='admin_order_cancel',
+    ),
+    path(
+        'manage/refunds/', views.admin_refund_failed, name='admin_refund_failed',
+    ),
+    path(
+        'manage/refunds/<int:refund_id>/retry/', views.admin_refund_retry,
+        name='admin_refund_retry',
+    ),
     path('sell/orders/', views.seller_orders, name='seller_orders'),
     path(
         'sell/orders/<int:order_id>/<str:action>/',

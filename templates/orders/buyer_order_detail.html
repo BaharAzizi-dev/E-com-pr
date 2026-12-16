@@ -46,6 +46,37 @@
 {% endif %}
 {% endif %}
 
+{% if can_cancel %}
+<h2>لغو سفارش</h2>
+<form method="post" action="{% url 'buyer_order_cancel' order.id %}">
+  {% csrf_token %}
+  <label for="cancel-reason-{{ order.id }}">دلیل لغو (اختیاری)</label>
+  <input id="cancel-reason-{{ order.id }}" name="reason" type="text">
+  <button type="submit">لغو سفارش</button>
+</form>
+{% endif %}
+{% if must_ask_seller %}
+<p>برای لغو سفارش پس از پذیرش فروشنده، لطفاً از طریق اطلاعات تماس فروشنده در بخش «اطلاعات تحویل» با فروشنده هماهنگ کنید؛ خریدار پس از پذیرش نمی‌تواند مستقیماً سفارش را لغو کند.</p>
+{% endif %}
+
+{% if refund or order.payment_status == 'refund_pending' %}
+<h2>وضعیت بازپرداخت</h2>
+<div class="table-wrap">
+<table>
+  <tr><th scope="col">وضعیت بازپرداخت</th><td>{{ payment_status_label }}</td></tr>
+  {% if refund %}
+  <tr><th scope="col">مبلغ</th><td>{{ refund.amount|toman }} تومان</td></tr>
+  {% if refund.provider_ref %}<tr><th scope="col">کد پیگیری بازپرداخت</th><td>{{ refund.provider_ref }}</td></tr>{% endif %}
+  {% endif %}
+</table>
+</div>
+{% if order.payment_status == 'refund_failed' %}
+<p>بازپرداخت انجام نشد و برای بررسی به مدیر ارجاع شد؛ وجه شما هنوز بازنگشته است.</p>
+{% elif order.payment_status == 'refund_pending' %}
+<p>بازپرداخت در حال پردازش است و پس از تأیید درگاه ثبت می‌شود.</p>
+{% endif %}
+{% endif %}
+
 {% if can_receive %}
 <form method="post" action="{% url 'buyer_order_received' order.id %}">
   {% csrf_token %}

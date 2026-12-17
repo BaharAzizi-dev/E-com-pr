@@ -301,6 +301,12 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 ## Seller wallet and payouts (F-15)
 
 > **Status 2026-12-02: NOT STARTED — this is Phase 8; the wallet is only a database view.**
+> **STEP 0 re-verified 2026-12-17** on `feat/phase7-refunds` tip `e9f1d89`: 312 tests in
+> both runners, T-02 100/100, AC-03 20/20, ruff/check/migrations clean; T-13..T-17,
+> T-35 and AC-07 named tests 20 passed. Gap noted for step 7: no test yet has a seller
+> with several transactions including one refunded. `transition_order` stores fallback
+> `'buyer_cancelled'` when the buyer leaves the optional cancel reason blank (DB
+> `cancel_needs_reason` CHECK).
 > `v_seller_wallet`, `v_wallet_transaction` and `payout_request` exist in the database,
 > but there are no wallet/payout pages, services, IBAN validation or encryption code
 > (`cryptography` is not in `requirements.txt`). Every item below stays unticked.

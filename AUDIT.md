@@ -403,13 +403,19 @@ refunded. `poll_refunds` is registered live 60 s / demo 15 s and safe twice or
 concurrently. Evidence: `refunds/tests.py`, `refunds/tests_flow.py` (19 tests),
 `refunds/tests_concurrency.py` (2 PostgreSQL tests); suite **312 tests**.
 
-### Seller wallet and payouts (F-15) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
+### Seller wallet and payouts (F-15) — **NOT STARTED** (STEP 0 re-verified 2026-12-17)
 
 No wallet views, no payout request flow, no IBAN validation, no encryption code.
 (`cryptography` is not in `requirements.txt`.) `payout_request` table exists with
 `one_open_payout_per_seller` and `paid_is_recorded` CHECKs (verified), and
 `seller_profile` has the encrypted `national_id_enc` / `iban_enc` columns — schema only.
-**BLOCKED BY Phase 8.**
+**BLOCKED BY Phase 8.** STEP 0 (2026-12-17) re-ran all five checks on
+`feat/phase7-refunds` tip `e9f1d89`: 312 tests both runners, T-02 100/100, AC-03 20/20,
+ruff/check/migrations clean; T-13..T-17/T-35/AC-07 named tests 20 passed. One gap was
+recorded for Phase 8 step 7: no existing test has a seller with several ledger
+transactions including a refunded order (the multi-order test covers two completed
+orders only). `transition_order` stores the non-null fallback reason `'buyer_cancelled'`
+for an optional buyer cancel because of the `cancel_needs_reason` DB CHECK.
 
 ### Reports and demo tooling (F-16, F-17) — **PARTLY DONE** (was NOT STARTED; seed data now exists, re-verified 2026-12-02)
 

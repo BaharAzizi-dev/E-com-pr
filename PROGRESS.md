@@ -1,5 +1,47 @@
 # PROGRESS
 
+## Phase 8 — seller wallet and payouts (F-15) — STEP 0 verification, 2026-12-17
+
+Branch `feat/phase7-refunds`, working tree clean at `e9f1d89`; no Phase 8 branch existed.
+All five checks were run sequentially and matched the Phase 7 report exactly:
+`pytest -q -s` → **312 passed, 1 warning, 349 subtests passed** with `T-02 result: 100/100`
+and `AC-03 result: 20/20`; `manage.py test` → **Found 312 test(s); Ran 312 tests; OK**;
+`ruff check .` → **All checks passed!**; `manage.py check` → **no issues (0 silenced)**;
+`makemigrations --check --dry-run` → **No changes detected**.
+
+**Named-test re-runs (each test file/test class run individually from the Phase 7
+suite):** T-13 (`refunds/tests_flow.py::SellerAndAdminCancellationTests::test_seller_reject_returns_stock_then_poll_refunds_and_reverses_commission`),
+T-14 end to end (`orders/tests_fulfilment.py::FulfilmentJobTests::test_t14_sla_expiry_cancels_and_returns_stock_exactly_once`
+plus `refunds/tests_flow.py::SellerAndAdminCancellationTests::test_sla_expiry_cancels_and_poll_refunds_exactly_once`),
+T-15 (`refunds/tests_flow.py::BuyerCancellationRuleTests`), T-16
+(`refunds/tests_flow.py::FailedRefundQueueTests::test_failed_refund_lands_in_the_admin_queue_and_the_ui_never_says_refunded`),
+T-17 (`refunds/tests.py::RefundSuccessTests` and `refunds/tests_concurrency.py`),
+T-35 success/delayed (`refunds/tests.py::RefundModesTests`,
+`refunds/tests_flow.py::FailedRefundQueueTests::test_delayed_refund_stays_pending_until_inquiry_confirms_it`),
+AC-07, plus `orders/tests_fulfilment.py::T01PurchaseChainTests`: **20 passed in 5.19 s**
+(previous targeted batch: 9 passed in 4.04 s). AC-08's "cancelled/refunded order means
+zero earned commission" is asserted in the buyer-cancel (zero commission) and seller-reject
+tests (`platform_fees_earned` sum 0, `platform_fees_pending` net 0, wallet matches ledger).
+
+**Partial gap found and reported honestly:** the existing multi-order ledger test
+`orders/tests_fulfilment.py::T01PurchaseChainTests::test_a_seller_with_several_orders_matches_the_ledger_every_time`
+uses two completed orders for one seller and no refunded order; the refund tests use
+one order per seller. A seller holding several ledger transactions **including one
+refunded** is therefore not yet proven and is added in Phase 8 step 7.
+
+**History check:** `git diff 7337938..e9f1d89` over all test files shows no deleted test
+other than one expanded rename in `core/tests_scheduler.py`
+(`test_phase5_and_phase6_jobs_are_registered_with_real_functions` →
+`test_phase5_phase6_and_phase7_jobs_are_registered_with_real_functions`, assertions
+extended) and only added tests in `refunds/`. No skip/xfail/weakened assertion was found.
+
+**Doc corrections:** `AUDIT.md` now states the exact fallback stored by
+`transition_order` for an optional buyer cancel reason (`'buyer_cancelled'`, because the
+`cancel_needs_reason` CHECK requires a non-null reason) and records this STEP 0
+verification. `Checklist.md` Phase 8 status notes the STEP 0 result and the multi-transaction
+gap; remaining status statements matched the code/history (nothing else contradicted).
+Repository still has no git remote and no `gh`.
+
 ## Phase 7 — cancellation and full refunds (F-13) — STEP 0 verification, 2026-12-15
 
 Branch `feat/phase6-fulfilment`, working tree clean at `7337938`; `git branch -a`

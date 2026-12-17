@@ -6,6 +6,10 @@ from django.test import TestCase, override_settings
 
 from catalog.models import Category, SellerProfile
 from core.models import AuditLog, Product, Store, User, UserRole
+from ledger.models import LedgerEntry, LedgerTransaction
+from ledger.services import ledger_is_balanced, wallet_matches_ledger
+from orders.models import Order
+from wallet.services import get_payout_details_masked, get_wallet
 
 ADMIN_PHONES = ('09000000000', '09000000009')
 BUYER_PHONES = ('09000000001', '09000000002', '09000000003')
@@ -82,6 +86,82 @@ class SeedDemoTests(TestCase):
         self.assertIn('09000000000', output)
         self.assertIn('09000000011', output)
         self.assertIn('09000000001', output)
+
+    def test_demo_wallet_balance_comes_from_a_real_completed_order(self):
+        output = self.seed()
+        seller = User.objects.get(phone='09000000011')
+        wallet = get_wallet(seller.id)
+        self.assertGreater(wallet['available'], 500000)
+        self.assertEqual(wallet['pending'], 0)
+        self.assertEqual(wallet['payout_hold'], 0)
+        self.assertEqual(wallet['lifetime_paid_out'], 0)
+        self.assertTrue(wallet_matches_ledger(seller.id))
+        self.assertTrue(ledger_is_balanced())
+
+        # The available balance was produced by a real order that ran through
+        # the cart, checkout, mock payment callback, seller fulfilment and
+        # buyer completion services; no ledger row was hand-inserted.
+        order = Order.objects.get(buyer__phone='09000000001', seller_id=seller.id)
+        self.assertEqual(order.order_status, 'completed')
+        self.assertEqual(order.payment_status, 'paid')
+        self.assertEqual(order.settlement_status, 'credited')
+        self.assertEqual(order.subtotal_p, 900000)
+        self.assertGreater(order.seller_net_s, 500000)
+        self.assertEqual(
+            order.subtotal_p, order.commission_c + order.seller_net_s
+        )
+        self.assertEqual(
+            set(
+                Order.objects.get(pk=order.id).status_history.values_list(
+                    'to_status', flat=True
+                )
+            ),
+            {'awaiting_seller', 'accepted', 'ready_for_handover', 'completed'},
+        )
+        self.assertEqual(
+            LedgerTransaction.objects.filter(
+                event_type='order_completed', ref_type='order', ref_id=order.id
+            ).count(),
+            1,
+        )
+        self.assertEqual(
+            LedgerTransaction.objects.filter(
+                event_type='payment_paid', ref_type='order', ref_id=order.id
+            ).count(),
+            1,
+        )
+        for tx in LedgerTransaction.objects.all():
+            self.assertEqual(
+                sum(LedgerEntry.objects.filter(tx_id=tx.id).values_list('amount', flat=True)),
+                0,
+                f'transaction {tx.id} unbalanced',
+            )
+        self.assertIn('demo_wallet_order=1', output)
+        # No payout details or request were faked by the seed.
+        self.assertEqual(get_payout_details_masked(seller.id)['status'], 'none')
+
+    def test_second_run_does_not_recreate_or_move_wallet_money(self):
+        self.seed()
+        seller = User.objects.get(phone='09000000011')
+        first_wallet = get_wallet(seller.id)
+        first_tx = LedgerTransaction.objects.count()
+        first_entries = LedgerEntry.objects.count()
+        first_orders = Order.objects.count()
+        first_stock = dict(
+            Product.objects.values_list('id', 'stock_on_hand')
+        )
+
+        second_output = self.seed()
+        self.assertIn('created this run: none', second_output)
+        self.assertIn('demo_wallet=1', second_output)
+        self.assertEqual(get_wallet(seller.id), first_wallet)
+        self.assertEqual(LedgerTransaction.objects.count(), first_tx)
+        self.assertEqual(LedgerEntry.objects.count(), first_entries)
+        self.assertEqual(Order.objects.count(), first_orders)
+        self.assertEqual(
+            dict(Product.objects.values_list('id', 'stock_on_hand')),
+            first_stock,
+        )
 
     def test_is_idempotent(self):
         self.seed()

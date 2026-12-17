@@ -1,0 +1,167 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}کیف پول فروشنده{% endblock %}
+{% block content %}
+<h1>کیف پول فروشنده</h1>
+
+<section>
+  <h2>موجودی‌ها (بر پایه دفتر کل)</h2>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <tr><th scope="col">در انتظار تسویه</th><td>{{ wallet.pending|toman }} تومان</td></tr>
+      <tr><th scope="col">قابل برداشت</th><td>{{ wallet.available|toman }} تومان</td></tr>
+      <tr><th scope="col">در حساب امانی پرداخت</th><td>{{ wallet.payout_hold|toman }} تومان</td></tr>
+      <tr><th scope="col">مجموع پرداخت‌شده تا امروز</th><td>{{ wallet.lifetime_paid_out|toman }} تومان</td></tr>
+    </table>
+  </div>
+  <p>حداقل مبلغ هر درخواست پرداخت: {{ minimum_payout|toman }} تومان.</p>
+</section>
+
+<section>
+  <h2>اطلاعات هویتی و شماره شبا</h2>
+  <p>وضعیت: {{ details.status_label }}</p>
+  {% if details.legal_name %}
+  <p>نام قانونی ثبت‌شده: {{ details.legal_name|escape }}</p>
+  <p>شماره ملی (پوشیده): {{ details.national_id_masked }}</p>
+  <p>شماره شبا (پوشیده): {{ details.iban_masked }}</p>
+  {% endif %}
+  {% if open_payout %}
+  <p>تا زمانی که درخواست پرداخت باز دارید، تغییر اطلاعات هویتی و شبا مسدود است.</p>
+  {% else %}
+  <form method="post" action="{% url 'wallet_payout_details' %}">
+    {% csrf_token %}
+    <p>
+      <label for="legal_name">نام و نام خانوادگی قانونی</label><br>
+      <input id="legal_name" name="legal_name" type="text" maxlength="200" required value="{{ details.legal_name|escape }}">
+    </p>
+    <p>
+      <label for="national_id">شماره ملی (۱۰ رقم)</label><br>
+      <input id="national_id" name="national_id" type="text" inputmode="numeric" required autocomplete="off">
+    </p>
+    <p>
+      <label for="iban">شماره شبا (IR و ۲۴ رقم)</label><br>
+      <input id="iban" name="iban" type="text" required autocomplete="off">
+    </p>
+    <p>اطلاعات هویتی و شبا رمزنگاری‌شده ذخیره می‌شود و در صفحه به‌صورت پوشیده نمایش داده می‌شود.</p>
+    <button type="submit">ثبت اطلاعات برای تأیید مدیر</button>
+  </form>
+  {% endif %}
+</section>
+
+<section>
+  <h2>درخواست پرداخت</h2>
+  {% if open_payout %}
+  <p>شما یک درخواست پرداخت باز دارید: {{ open_payout.payout_ref }} به مبلغ {{ open_payout.amount|toman }} تومان ({{ open_payout.status_label }}).</p>
+  {% else %}
+  <p>موجودی قابل برداشت فعلی: {{ wallet.available|toman }} تومان.</p>
+  {% if details.status == 'approved' %}
+  <form method="post" action="{% url 'wallet_request_payout' %}">
+    {% csrf_token %}
+    <label for="amount">مبلغ درخواست پرداخت (ریال)</label>
+    <input id="amount" name="amount" type="text" inputmode="numeric" required>
+    <button type="submit">ثبت درخواست پرداخت</button>
+  </form>
+  {% else %}
+  <p>برای ثبت درخواست پرداخت، ابتدا اطلاعات هویتی و شماره شبا باید توسط مدیر تأیید شود.</p>
+  {% endif %}
+  {% endif %}
+</section>
+
+<section>
+  <h2>فروش‌ها: کمیسیون و سهم خالص هر سفارش</h2>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">سفارش</th>
+          <th scope="col">وضعیت سفارش</th>
+          <th scope="col">وضعیت پرداخت</th>
+          <th scope="col">مبلغ خرید (P)</th>
+          <th scope="col">کمیسیون (C)</th>
+          <th scope="col">سهم خالص فروشنده (S)</th>
+          <th scope="col">تاریخ</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for order in orders %}
+        <tr>
+          <td>{{ order.order_number }}</td>
+          <td>{{ order.order_status_label }}</td>
+          <td>{{ order.payment_status_label }}</td>
+          <td>{{ order.subtotal_p|toman }} تومان</td>
+          <td>{{ order.commission_c|toman }} تومان</td>
+          <td>{{ order.seller_net_s|toman }} تومان</td>
+          <td>{{ order.created_at|jalali }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">هنوز سفارشی ثبت نشده است.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>درخواست‌های پرداخت من</h2>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">شناسه</th>
+          <th scope="col">مبلغ</th>
+          <th scope="col">وضعیت</th>
+          <th scope="col">شبا (پوشیده)</th>
+          <th scope="col">شماره پیگیری بانکی</th>
+          <th scope="col">دلیل</th>
+          <th scope="col">تاریخ ثبت</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for payout in payouts %}
+        <tr>
+          <td>{{ payout.payout_ref }}</td>
+          <td>{{ payout.amount|toman }} تومان</td>
+          <td>{{ payout.status_label }}</td>
+          <td>{{ payout.iban_masked }}</td>
+          <td>{{ payout.bank_reference|default:'—' }}</td>
+          <td>{{ payout.reason|default:'—'|escape }}</td>
+          <td>{{ payout.created_at|jalali }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">هنوز درخواست پرداختی ثبت نشده است.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>تراکنش‌های کیف پول</h2>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">تاریخ</th>
+          <th scope="col">رویداد</th>
+          <th scope="col">حساب دفتر کل</th>
+          <th scope="col">مبلغ (تومان)</th>
+          <th scope="col">مرجع</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for tx in transactions %}
+        <tr>
+          <td>{{ tx.created_at|jalali }}</td>
+          <td>{{ tx.event_type }}</td>
+          <td>{{ tx.account }}</td>
+          <td>{{ tx.amount|toman }}</td>
+          <td>{{ tx.ref_type }} #{{ tx.ref_id }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">هنوز تراکنشی ثبت نشده است.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

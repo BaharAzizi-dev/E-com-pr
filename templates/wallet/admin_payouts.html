@@ -1,0 +1,127 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}صف پرداخت فروشندگان{% endblock %}
+{% block content %}
+<h1>صف پرداخت فروشندگان</h1>
+<p>
+  <a href="{% url 'admin_orders' %}">سفارش‌های مدیر</a> —
+  <a href="{% url 'admin_refund_failed' %}">صف بازگشت وجه ناموفق</a>
+</p>
+
+<section>
+  <h2>تأیید اطلاعات هویتی و شماره شبا</h2>
+  <p>حداقل مبلغ درخواست پرداخت فروشندگان: {{ minimum_payout|toman }} تومان.</p>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">فروشنده</th>
+          <th scope="col">نام فروشگاه</th>
+          <th scope="col">نام قانونی</th>
+          <th scope="col">شماره ملی (پوشیده)</th>
+          <th scope="col">شبا (پوشیده)</th>
+          <th scope="col">وضعیت تأیید</th>
+          <th scope="col">اقدام</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for profile in detail_profiles %}
+        <tr>
+          <td>{{ profile.user.display_name|default:profile.user.phone }}</td>
+          <td>{{ profile.store_name|escape }}</td>
+          <td>{{ profile.details.legal_name|escape }}</td>
+          <td>{{ profile.details.national_id_masked }}</td>
+          <td>{{ profile.details.iban_masked }}</td>
+          <td>{{ profile.status_label }}</td>
+          <td>
+            {% if profile.payout_details_status == 'pending' %}
+            <form method="post" action="{% url 'admin_payout_details_approve' profile.user_id %}">
+              {% csrf_token %}
+              <input type="text" name="reason" placeholder="دلیل تأیید (الزامی)" aria-label="دلیل تأیید اطلاعات پرداخت" required>
+              <button type="submit">تأیید اطلاعات پرداخت</button>
+            </form>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">اطلاعات پرداختی برای بررسی ثبت نشده است.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>درخواست‌های پرداخت</h2>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">کد درخواست</th>
+          <th scope="col">فروشنده / فروشگاه</th>
+          <th scope="col">مبلغ</th>
+          <th scope="col">وضعیت</th>
+          <th scope="col">تأیید اطلاعات</th>
+          <th scope="col">شبا (پوشیده)</th>
+          <th scope="col">شماره پیگیری بانکی</th>
+          <th scope="col">موجودی‌های فروشنده (در انتظار / قابل برداشت / امانی / پرداخت‌شده)</th>
+          <th scope="col">تاریخ ثبت</th>
+          <th scope="col">اقدام</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for payout in payouts %}
+        <tr>
+          <td>{{ payout.payout_ref }}</td>
+          <td>
+            {% if payout.seller %}
+              {{ payout.seller.display_name|default:payout.seller.phone }}<br>
+              {{ payout.store_name|escape }}
+            {% else %}{{ payout.seller_id }}{% endif %}
+          </td>
+          <td>{{ payout.amount|toman }} تومان</td>
+          <td>{{ payout.status_label }}</td>
+          <td>{{ payout.approval_label }}</td>
+          <td>{{ payout.iban_masked }}</td>
+          <td>{{ payout.bank_reference|default:'—' }}</td>
+          <td>
+            {{ payout.wallet.pending|toman }} /
+            {{ payout.wallet.available|toman }} /
+            {{ payout.wallet.payout_hold|toman }} /
+            {{ payout.wallet.lifetime_paid_out|toman }} تومان
+          </td>
+          <td>{{ payout.created_at|jalali }}</td>
+          <td>
+            {% if payout.status == 'requested' %}
+              <form method="post" action="{% url 'admin_payout_mark_paid' payout.id %}">
+                {% csrf_token %}
+                <label for="bank-reference-{{ payout.id }}">شماره پیگیری بانکی {% if is_mock %}(اختیاری؛ در حالت نمایشی DEMO-{{ payout.id }} ساخته می‌شود){% endif %}</label>
+                <input id="bank-reference-{{ payout.id }}" name="bank_reference" type="text" autocomplete="off">
+                <button type="submit" title="Mark as paid (simulated)">{% if is_mock %}ثبت به‌عنوان پرداخت‌شده (شبیه‌سازی){% else %}ثبت به‌عنوان پرداخت‌شده{% endif %}</button>
+              </form>
+              <form method="post" action="{% url 'admin_payout_reject' payout.id %}">
+                {% csrf_token %}
+                <label for="reject-reason-{{ payout.id }}">دلیل رد (الزامی)</label>
+                <input id="reject-reason-{{ payout.id }}" name="reason" type="text" required>
+                <button type="submit">رد درخواست پرداخت</button>
+              </form>
+            {% elif payout.status == 'paid' %}
+              <form method="post" action="{% url 'admin_payout_mark_failed' payout.id %}">
+                {% csrf_token %}
+                <label for="failed-reason-{{ payout.id }}">دلیل برگشت از بانک (الزامی)</label>
+                <input id="failed-reason-{{ payout.id }}" name="reason" type="text" required>
+                <button type="submit">ثبت برگشت پرداخت از بانک</button>
+              </form>
+            {% else %}
+              {{ payout.reason|default:'—'|escape }}
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="10">هنوز درخواست پرداختی ثبت نشده است.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}

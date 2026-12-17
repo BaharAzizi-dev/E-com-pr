@@ -14,6 +14,7 @@ urlpatterns = [
     # logic (PRD 5.3.1), not an adapter endpoint. Only the mock gateway's
     # routes below stay conditional.
     path('', include('payments.urls')),
+    path('', include('wallet.urls')),
     path('rules/', TemplateView.as_view(template_name='rules.html'), name='rules'),
     path('accounts/otp/request/', accounts_views.RequestOtpView.as_view(), name='otp_request'),
     path('accounts/otp/verify/', accounts_views.VerifyOtpView.as_view(), name='otp_verify'),

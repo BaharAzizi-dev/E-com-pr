@@ -187,6 +187,117 @@ def post_refund_before_completion(*, refund, order):
     )
 
 
+def _payout_amount(payout):
+    amount = int(payout.amount)
+    if amount <= 0:
+        raise LedgerError('a payout amount must be positive')
+    return int(payout.seller_id), amount
+
+
+def post_payout_requested(*, payout):
+    """Post the PRD 5.4 "Payout requested (X)" entries (F-15, T-21).
+
+    ``seller_available`` +X; ``seller_payout_hold`` -X. The unique business key
+    ``(payout_requested, payout, payout.id)`` and the caller's payout lock make
+    a repeated request a no-op.
+    """
+    seller_id, amount = _payout_amount(payout)
+    return _write_transaction(
+        event_type='payout_requested',
+        ref_type='payout',
+        ref_id=int(payout.id),
+        description=f'payout {payout.payout_ref} requested',
+        entries=[
+            ('seller_available', seller_id, amount),
+            ('seller_payout_hold', seller_id, -amount),
+        ],
+    )
+
+
+def post_payout_paid(*, payout):
+    """Post the PRD 5.4 "Payout marked paid" entries (F-15, T-22).
+
+    ``seller_payout_hold`` +X; ``gateway_cash`` -X. The business key prevents a
+    second click from posting a second set.
+    """
+    seller_id, amount = _payout_amount(payout)
+    return _write_transaction(
+        event_type='payout_paid',
+        ref_type='payout',
+        ref_id=int(payout.id),
+        description=f'payout {payout.payout_ref} marked paid ({payout.bank_reference})',
+        entries=[
+            ('seller_payout_hold', seller_id, amount),
+            ('gateway_cash', None, -amount),
+        ],
+    )
+
+
+def post_payout_rejected(*, payout):
+    """Post the PRD 5.4 "Payout rejected" entries (F-15, T-22).
+
+    ``seller_payout_hold`` +X; ``seller_available`` -X: the held amount moves
+    back to the seller's available balance.
+    """
+    seller_id, amount = _payout_amount(payout)
+    return _write_transaction(
+        event_type='payout_rejected',
+        ref_type='payout',
+        ref_id=int(payout.id),
+        description=f'payout {payout.payout_ref} rejected',
+        entries=[
+            ('seller_payout_hold', seller_id, amount),
+            ('seller_available', seller_id, -amount),
+        ],
+    )
+
+
+def post_payout_returned(*, payout):
+    """Post the PRD 5.4 "Payout returned by bank (after paid)" entries.
+
+    ``gateway_cash`` +X; ``seller_available`` -X: a paid payout returned by the
+    bank credits the seller's available balance again (F-15, T-22).
+    """
+    seller_id, amount = _payout_amount(payout)
+    return _write_transaction(
+        event_type='payout_returned',
+        ref_type='payout',
+        ref_id=int(payout.id),
+        description=f'payout {payout.payout_ref} returned by bank',
+        entries=[
+            ('gateway_cash', None, amount),
+            ('seller_available', seller_id, -amount),
+        ],
+    )
+
+
+def post_admin_adjustment(*, seller_id, amount, reason, adjustment_id):
+    """Post one compensating admin adjustment (PRD 5.4, F-15, P1 UI).
+
+    ``amount`` is signed: positive credits the seller's available balance
+    (``seller_available`` -Y, ``platform_adjustments`` +Y); negative debits it.
+    A reason is mandatory and the transaction must sum to zero. The admin UI
+    and negative-balance rules (BR-36) remain P1 and are not built here.
+    """
+    reason = (reason or '').strip()
+    if not reason:
+        raise LedgerError('reason is required for an admin adjustment')
+    amount = int(amount)
+    if amount == 0:
+        raise LedgerError('an admin adjustment cannot be zero')
+    seller_id = int(seller_id)
+    return _write_transaction(
+        event_type='admin_adjustment',
+        ref_type='adjustment',
+        ref_id=int(adjustment_id),
+        description=f'admin adjustment: {reason}',
+        entries=[
+            ('seller_available', seller_id, -amount),
+            ('platform_adjustments', None, amount),
+        ],
+    )
+
+
 def seller_wallet(seller_id):
     """Read the ledger-backed wallet view for one seller (PRD 5.5)."""
     with connection.cursor() as cur:

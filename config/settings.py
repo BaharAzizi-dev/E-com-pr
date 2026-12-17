@@ -39,6 +39,7 @@ INSTALLED_APPS = [
     'payments',
     'ledger',
     'refunds',
+    'wallet',
 ]
 
 MIDDLEWARE = [

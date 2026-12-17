@@ -1,5 +1,103 @@
 # PROGRESS
 
+## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
+
+Branch `feat/phase8-wallet-payouts`, started clean from Phase 7 docs tip `bf0b3e5`.
+All seven Phase 8 steps are implemented; P1 admin-adjustment UI/negative-balance rules
+(BR-36) and Phase 9 reports/Demo Controls were deliberately not started.
+
+### Final verification (run sequentially on the final tree, 2026-12-17)
+
+| Command | Result |
+|---|---|
+| `.venv\Scripts\python.exe -m pytest -q -s` | **347 passed, 1 warning, 358 subtests passed in 52.74s**; `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).` and `AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.` |
+| `.venv\Scripts\python.exe manage.py test` | **Found 347 test(s); Ran 347 tests in 59.917s; OK**; same T-02 100/100 and AC-03 20/20 prints |
+| `.venv\Scripts\python.exe -m ruff check .` | **All checks passed!** (exit 0) |
+| `.venv\Scripts\python.exe manage.py check` | **System check identified no issues (0 silenced).** (exit 0) |
+| `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` | **No changes detected** (exit 0) |
+
+Focused Phase 8 + seed re-run: `pytest -q wallet core/tests_seed.py` →
+**38 passed, 9 subtests passed in 11.66s** (25 wallet service/ledger tests, 6 HTTP/view
+tests, 2 PostgreSQL barrier tests, 5 seed tests).
+
+### What was built (steps 1–7)
+
+1. **Wallet from the ledger only.** `wallet` app with unmanaged models and a state-only
+   migration; no balance table. `get_wallet` reads `v_seller_wallet`, transactions read
+   `v_wallet_transaction`; seller reads require an explicit `seller_id` (SEC-12/BR-34).
+   Seller page `/sell/wallet/` shows pending, available, payout hold, lifetime paid out,
+   per-order commission/net (US-S05), masked details, payout requests and ledger history.
+2. **Payout details.** Full legal name, 10-digit national ID, `IR` + 24-digit IBAN with
+   ISO 13616 mod-97 check digits. National ID and IBAN encrypted with Fernet using
+   `PAYOUT_ENCRYPTION_KEY` from the environment; only a placeholder is in `.env.example`;
+   ciphertext stored in `seller_profile.national_id_enc` / `iban_enc`, masked in UI/audit,
+   owner/admin visibility only, missing key refuses to save. Admin approval before first
+   payout; changing details requires fresh approval and is blocked while a request is
+   open; all changes/approvals Audit-Logged with reasons.
+3. **Payout request.** Approved seller + approved details, amount ≥ `min_payout_amount`
+   (500,000) and ≤ available, no other open request. Locks the seller profile, creates one
+   unique `PO-…` `payout_ref`, and moves `X` available → payout hold with a ledger
+   transaction in the same DB transaction; Audit-Logged. PostgreSQL barrier test proves
+   two simultaneous requests create exactly one.
+4. **Admin processing.** `/manage/payouts/` queue shows seller, store, amount, approval
+   state, masked details, wallet totals per seller and actions. Reject requires a reason
+   and moves `X` hold → available. Mark paid is row-locked/idempotent, records date and a
+   bank reference (`DEMO-<id>` generated in mock mode; required in live mode), posts hold
+   decrease; a second sequential or simultaneous click posts nothing new. Mark failed
+   after paid requires a reason/note and returns `X` to available. Every action is
+   Audit-Logged; PostgreSQL barrier test proves two simultaneous mark-paid clicks record
+   one paid ledger set and one audit row.
+5. **Admin adjustment service only.** `ledger.services.post_admin_adjustment` with
+   mandatory reason, zero-sum compensating entries and idempotency; unit-tested. Admin UI
+   and BR-36 negative-balance rules remain P1 and were not built.
+6. **Seed.** `seed_demo::_ensure_demo_wallet_balance` gives seller `09000000011` available
+   balance above the minimum via one real buyer order through cart, checkout, mock
+   gateway S1, callback verification, seller accept/ready and buyer completion; no
+   ledger row is hand-inserted. Second run creates/moves nothing (`created this run: none`,
+   `demo_wallet=1`); live mode refused. Tests: `core/tests_seed.py` (5 passed).
+7. **Tests/docs.** `wallet/tests.py` (25), `wallet/tests_views.py` (6),
+   `wallet/tests_concurrency.py` (2), extended `core/tests_seed.py` (5). Covered: T-01
+   full OTP→cart→S1→accept/ready→Received→payout details/approval→request→mark-paid;
+   T-20 extended with payout hold; T-21/T-22/T-28; T-23 wallet/payout isolation and
+   admin-page 404s; AC-02 payout lines; AC-09 all except the P1 dispute line, including
+   a seller with several transactions and a refunded order; encryption at rest and no
+   plaintext/national ID/IBAN/key in logs or Audit Log; every ledger transaction sums to
+   zero and each seller's pending+available+hold equals their entries; concurrent tests
+   use PostgreSQL barriers and clean up without `TRUNCATE ... CASCADE` by disabling only
+   the append-only triggers during cleanup. T-02 remains 100/100 and AC-03 20/20.
+
+### Fix loops during implementation
+
+- Repaired double-encoded Persian strings in `wallet/services.py` and `wallet/views.py`;
+  verified no mojibake remains in the touched files.
+- Fixed `request_payout` Audit-Log state serialization by casting `available` to `int`.
+- Corrected test setup/expectations: `payout_details_for_actor` raises `WalletError` for
+  non-owners; shared `connection_cursor` helper moved to `wallet/support.py`; mark-failed
+  test marks paid first; AC-09 buckets recomputed after paid and extended with another
+  paid order so pending/available/hold are simultaneously non-zero and all sum to the
+  seller's ledger entries.
+- Corrected view tests to import `Order` from `orders.models`, to expect the project's
+  OTP login redirect (`/accounts/otp/request/`) for anonymous users, and updated the
+  admin payout table to include the `payout_ref` column (colspan 10).
+- Final cleanup removed accidental UTF-8 BOMs from edited Python files and repaired one
+  corrupted section-sign comment in `config/urls.py`; all five checks were then re-run
+  sequentially and are the results recorded above.
+
+### Still open / blocked (not claimed done)
+
+- **P1 (not built):** admin-adjustment UI, BR-36 negative-balance rules, AC-11 admin
+  settings change UI/audit; AC-09 `disputed` order line; AC-05 P1 overpayment/expiry
+  lines.
+- **Phase 9 (not built, unticked in `Checklist.md`):** seller/admin report pages and
+  financial dashboard, consolidated admin queues/reports, Audit Log search, orders and
+  payments admin page, Demo Controls page, one-click reset, mock-refund switch UI,
+  "run jobs now", demo timer overrides, and the actual G4 end-to-end rehearsal.
+- **Cross-cutting gap left unticked:** SEC-11 automated alerts for frequent IBAN changes,
+  payout alerts and a many-refunds threshold are not implemented; IBAN changes and payout
+  actions are individually Audit-Logged. AC-01 still lacks a security-event Audit Log row
+  for a plain role mismatch (existing 404 divergence).
+- Repo has no git remote and no `gh`; CI has never run and no PR exists.
+
 ## Phase 8 — seller wallet and payouts (F-15) — STEP 0 verification, 2026-12-17
 
 Branch `feat/phase7-refunds`, working tree clean at `e9f1d89`; no Phase 8 branch existed.

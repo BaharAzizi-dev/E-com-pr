@@ -13,6 +13,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.utils import timezone
 
+from cart.services import add_to_cart, cart_summary
 from catalog.models import Category, SellerProfile
 from catalog.services import (
     admin_review_seller,
@@ -22,6 +23,12 @@ from catalog.services import (
 )
 from core.audit import write_audit
 from core.models import Product, Store, User, UserRole
+from core.settings_reader import get_system_setting
+from orders.checkout import CALLBACK_PATH, checkout
+from orders.services import transition_order
+from payments import mock_service
+from payments.verify import handle_callback
+from wallet.services import get_wallet
 
 ADMINS = (
     {'phone': '09000000000', 'display_name': 'مدیر نمایشی ۱'},
@@ -173,6 +180,7 @@ class Command(BaseCommand):
             for spec in SELLERS:
                 self._ensure_approved_seller(spec, admins[0], categories)
             self._ensure_pending_seller(PENDING_SELLER, categories)
+            self._ensure_demo_wallet_balance()
 
         self._print_summary()
         self._print_login_help()
@@ -321,6 +329,57 @@ class Command(BaseCommand):
                 is_active=item['active'],
             )
             self.created['product'] += 1
+
+    def _ensure_demo_wallet_balance(self):
+        """Give seller 0011 an available balance above the minimum payout.
+
+        Real money is never hand-inserted. On a fresh seed the flow below runs
+        one genuine order through the real cart, checkout, mock gateway,
+        callback verification, seller fulfilment and buyer completion
+        services, so the seller's available balance is posted by the ledger.
+        A later run sees the balance and changes nothing (idempotent).
+        """
+        seller = User.objects.get(phone='09000000011')
+        buyer = User.objects.get(phone='09000000001')
+        minimum = int(get_system_setting('min_payout_amount', 500000) or 0)
+        if get_wallet(seller.id)['available'] > minimum:
+            self.existing['demo_wallet'] += 1
+            return
+        product = (
+            Product.objects.filter(
+                store__seller_id=seller.id,
+                is_active=True,
+                stock_on_hand__gte=2,
+            )
+            .order_by('id')
+            .first()
+        )
+        if product is None:
+            raise CommandError('seed_demo: no active demo product has stock for the payout demo.')
+        add_to_cart(buyer.id, product.id, quantity=2)
+        summary = cart_summary(buyer.id)
+        result = checkout(
+            buyer.id,
+            idempotency_key='seed-demo-payout-order-1',
+            callback_url=CALLBACK_PATH,
+            displayed_subtotal=summary['subtotal_p'],
+            displayed_amount=summary['amount_a'],
+        )
+        # The buyer pays on the mock gateway's own page (scenario S1) and the
+        # shop verifies server-to-server through the real callback handler.
+        mock_service.pay(result.payment.authority, 'S1')
+        payment = handle_callback(authority=result.payment.authority)
+        order = payment.order
+        order = transition_order(
+            order, 'accepted', actor_type='seller', actor_user_id=seller.id
+        )
+        order = transition_order(
+            order, 'ready_for_handover', actor_type='seller', actor_user_id=seller.id
+        )
+        transition_order(
+            order, 'completed', actor_type='buyer', actor_user_id=buyer.id
+        )
+        self.created['demo_wallet_order'] += 1
 
     def _ensure_pending_seller(self, spec, categories):
         category = categories[spec['category']]

@@ -94,6 +94,8 @@
           <a href="{% url 'cart_detail' %}">سبد خرید</a>
           {% if 'buyer' in user_roles %}<a href="{% url 'buyer_orders' %}">سفارش‌های من</a>{% endif %}
           {% if 'seller' in user_roles %}<a href="{% url 'seller_orders' %}">سفارش‌های فروش</a>{% endif %}
+          {% if 'seller' in user_roles %}<a href="{% url 'seller_wallet' %}">کیف پول</a>{% endif %}
+          {% if 'admin' in user_roles %}<a href="{% url 'admin_payouts' %}">صف پرداخت‌ها</a>{% endif %}
           <form method="post" action="{% url 'logout_all_devices' %}">{% csrf_token %}
             <button type="submit">خروج از همه دستگاه‌ها</button>
           </form>

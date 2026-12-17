@@ -64,6 +64,108 @@ rejected/cancelled before handover stops at `refund_pending`, settlement
 table remains empty and untouched. Repository still has **no git remote and no
 `gh`**.
 
+## Phase 7 — cancellation and full refunds (F-13) — implementation, 2026-12-16
+
+Branch `feat/phase7-refunds` created from `feat/phase6-fulfilment` at `7337938`.
+Commits: `b1f8a3e` (Refund model over the existing unmanaged `refund` table,
+state-only migration), `756206d` (refund service, ledger posting, gateway
+`inquire_refund`/mock refund modes, 6 service tests), `05f0b40` (PRD 7.5
+cancellation rules/views/templates, admin queue and retry, `poll_refunds`
+registered and scheduler test, 21 flow/concurrency tests), plus this docs commit.
+
+**What was built.**
+
+- `refunds` Django app: `Refund` model (`managed = False`, table
+  `refund`, `ORDER_PAYMENT_STATUS` mapping `pending/success/failed` to
+  `refund_pending/refunded/refund_failed`). The migration is state-only and
+  creates no table/DDL.
+- `refunds/services.py`: `request_refund`, `confirm_refund`, `fail_refund`,
+  `process_refund_pending_orders`, `poll_refunds`. One row per order via
+  `idempotency_key = order:<id>:full`; `refunded` is set only from an adapter
+  `success` answer to `refund` or `inquire_refund` (BR-37); the refund
+  confirmation writes `order.payment_status='refunded'`, the `Refund` row and
+  the zero-sum ledger set in **one** transaction. Concurrent/duplicate calls
+  use `select_for_update(skip_locked)` and an IntegrityError-safe get-or-create.
+- `ledger/services.py::post_refund_before_completion`: `gateway_cash -A`,
+  `seller_pending +S`, `platform_fees_pending +(C+B)`; the gateway fee expense
+  from the paid event stays (BR-38), completion never posted so no commission is
+  earned (BR-39).
+- Gateway: abstract `PaymentGateway.inquire_refund`, implemented by `MockGateway`;
+  `payments/mock_service.py` honours `MOCK_REFUND_MODE=success|delayed|fail`;
+  delayed stores `refunded_at = now() + 60 seconds`, stays `pending` until
+  `inquire_refund` confirms after that moment. No adapter is named outside
+  `payments/gateway.py`/`payments/mock_gateway.py`.
+- Cancellation (PRD 7.5, reused `orders.services.transition_order` and its
+  stock-return path): buyer free in `pending_payment` and `awaiting_seller`
+  (typed reason optional; a non-null `buyer_cancelled` value satisfies the DB
+  `cancel_needs_reason` CHECK); seller only at `accepted` with mandatory
+  reason; seller rejection and SLA expiry leave `refund_pending` and are claimed
+  by `poll_refunds`; admin may cancel any non-terminal order with mandatory
+  reason; buyer sees no cancel form after `accepted` and is pointed to the
+  seller's delivery contact. Every cancellation/rejection writes
+  `order.cancelled`/`order.rejected` to the Audit Log with actor/reason.
+- Admin `/manage/orders/` lists the three axes and only allowed cancel actions;
+  `/manage/refunds/` is the `status='failed'` queue with a mandatory-reason
+  retry (`/manage/refunds/<id>/retry/`) that goes through the adapter again and
+  never assumes success. Buyer detail shows refund status; failed refund copy
+  never says refunded. Checkout summary states the gateway fee is not refunded.
+- `poll_refunds` registered in `core/management/commands/run_scheduler.py` at
+  60 s live / 15 s demo; `core/tests_scheduler.py` expects the five-job set.
+  No Phase 8/9 code, no fake rows, no refund status written without adapter
+  confirmation.
+
+**Tests added (27):** `refunds/tests.py` 6 service/ledger/gateway tests
+(`756206d`); `refunds/tests_flow.py` 19 HTTP/flow tests; `refunds/tests_concurrency.py`
+2 PostgreSQL barrier-synchronised concurrency tests. They cover T-13/T-14/T-15/
+T-16/T-17/T-35, AC-07/AC-08/AC-09 cancellation lines, delayed refund,
+success/fail modes, admin queue/retry, endpoint isolation, duplicate/concurrent
+claiming and one-ledger-set assertions.
+
+**Fix loops (honest history):**
+
+1. First targeted run of the new flow/concurrency/scheduler tests:
+   **22 passed, 5 failed**. Failures: (a) the buyer optional-reason path tried to
+   store `NULL` in `cancel_reason`, which the existing `cancel_needs_reason`
+   DB CHECK rejects — fixed in `transition_order` by storing the non-null
+   fallback `buyer_cancelled` (the form stays optional); (b) the checkout notice
+   test requested `/checkout/` with an empty cart — fixed by adding a product to
+   the cart first; (c–e) three test helper orders in `cancelled`/`rejected`
+   states were built with NULL `cancel_reason`/`cancelled_by` — fixed the
+   `make_order` helper to populate valid values. Targeted rerun: **27 passed**.
+2. First full-run pass: 312 tests passed in both runners, but `ruff check .`
+   found one unused import (`seller_can_cancel` in `orders/views.py`); removed
+   it and ruff passed. No test was skipped, weakened or deleted; no product
+   constraint was loosened.
+
+**Real five-check results, run sequentially on the final Phase 7 code/tests
+(2026-12-16):**
+
+| Command | Result |
+|---|---|
+| `.venv\Scripts\python.exe -m pytest -q -s` | **312 passed, 1 warning, 349 subtests passed** in 54.23 s; printed `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).` and `AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.` (exit 0) |
+| `.venv\Scripts\python.exe manage.py test` | **Found 312 test(s); Ran 312 tests in 47.823s; OK**; same T-02/AC-03 prints (exit 0) |
+| `.venv\Scripts\python.exe -m ruff check .` | **All checks passed!** (exit 0) |
+| `.venv\Scripts\python.exe manage.py check` | **System check identified no issues (0 silenced).** (exit 0) |
+| `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` | **No changes detected** (exit 0) |
+
+**Live scheduler log (2026-12-16, demo mode, ~32 s run, then stopped):**
+`run_scheduler` logged five added jobs (`expire_reservations`,
+`reconcile_payments`, `enforce_seller_sla`, `auto_complete_orders`,
+`poll_refunds`), `Scheduler started`, and at 15 s logged:
+`Running job "poll_refunds (trigger: interval[0:00:15] ...)"`, then
+`refunds.services: refund_poll_run started=0 finished=0`, and
+`Job "poll_refunds ..." executed successfully` alongside the other four jobs.
+Earlier scheduler evidence (2026-12-15) covered the four Phase 5/6 jobs; this
+run adds the fifth.
+
+**Blocked / not done (not faked):** Phase 8 seller wallet page/payouts; Phase 9
+reports, admin dashboard, Demo Controls page, reset, and the UI switch for
+`MOCK_REFUND_MODE` (the environment variable and service path are implemented;
+there is no UI toggle); payout/ledger/wallet endpoint isolation (T-23 wallet
+part); settings/payout audit and alerts for many refunds/IBAN changes; demo
+rehearsal end to end. Repository still has **no git remote and no `gh`** —
+nothing was pushed and CI was not run.
+
 ## Phase 6 — fulfilment, delivery info and order timeline — 2026-12-15
 
 Branch `feat/phase6-fulfilment`, created from `feat/phase5-jobs-ledger` at

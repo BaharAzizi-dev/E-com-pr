@@ -79,14 +79,14 @@ G:\E-com pr\
 └── OpenCodeTest/, _test_private_uploads/, .pytest_cache/, .ruff_cache/ → test artifacts
 ```
 
-**Key architectural fact (superseded 2026-12-15):** the architecture doc proposes ~14
+**Key architectural fact (superseded 2026-12-16):** the architecture doc proposes ~14
 modules (`inventory`, `cart`, `orders`, `payments`, `ledger`, `refund`, `wallet`,
 `reports`, `jobs`, `settings`, `audit`…). **As of the 2026-12-02 audit only three Django
-apps existed: `accounts`, `catalog`, `core`.** Since then Phases 3–6 added `inventory`,
-`cart`, `orders`, `payments` and `ledger` apps with models, services, views and tests.
-`refunds`, `wallet`, `reports` and `jobs` still have no app (jobs live in the existing
+apps existed: `accounts`, `catalog`, `core`.** Since then Phases 3–7 added `inventory`,
+`cart`, `orders`, `payments`, `ledger` and `refunds` apps with models, services, views
+and tests. `wallet`, `reports` and `jobs` still have no app (jobs live in the existing
 apps' `jobs.py` / management command). Tables for later phases exist in
-`core/sql/schema.sql` (refunds, payouts…) but have **no application code** yet.
+`core/sql/schema.sql` (payouts, reports…) but have **no application code** yet.
 
 **Tables are `managed = False`** — Django does not own the schema; raw SQL in
 `core/sql/schema.sql` is applied by migrations (`core/migrations/0001_initial.py`).
@@ -127,7 +127,7 @@ sub-items missing/half-finished · **NOT STARTED** = no code.
 | Settings read through one function (demo overrides) | **DONE** | `core/settings_reader.py::get_system_setting` + `DEMO_*` env overrides. Unchanged, re-verified 2026-12-02 |
 | `PAYMENT_MODE` from environment only | **DONE** | `config/settings.py:115` `os.getenv`; `settings_reader.get_payment_mode()`. Unchanged, re-verified 2026-12-02 |
 | Secrets from env; `.env` ignored by git | **DONE** | `.gitignore` contains `.env`; `.env.example` documents the variables; `git log --all -- .env` is empty. Unchanged, re-verified 2026-12-02 |
-| One scheduler process (NFR-05) | **DONE (Phase 6, 2026-12-15)** | `core/management/commands/run_scheduler.py` runs one `BlockingScheduler` and registers four real jobs: `expire_reservations`, `reconcile_payments`, `enforce_seller_sla`, `auto_complete_orders`. **Live demo run 2026-12-15 (~50 s):** all four logged `executed successfully` |
+| One scheduler process (NFR-05) | **DONE (Phase 7, 2026-12-16)** | `core/management/commands/run_scheduler.py` runs one `BlockingScheduler` and registers five real jobs: `expire_reservations`, `reconcile_payments`, `enforce_seller_sla`, `auto_complete_orders`, `poll_refunds`. **Live demo run 2026-12-16 (~32 s):** all five added; `poll_refunds` executed successfully at 15 s (`refund_poll_run started=0 finished=0`), alongside the four earlier jobs |
 | Persian RTL shell, Jalali helper, toman formatter, digit input | **DONE (was PARTIAL)** | `templates/base.html` has `lang="fa" dir="rtl"`; `core/templatetags/persian_tags.py` exposes `jalali` / `toman` / `rials`, used in home, search, product detail, seller products and admin applications; `normalize_digits` is used in the login/catalog paths; Vazirmatn is self-hosted in `static/fonts/`. Re-verified 2026-12-02 |
 | Responsive base layout on phone width | **PARTIAL** | media queries now exist (`@media (max-width: 600px)`) and `catalog/tests.py::test_phone_layout_markers` asserts the marker text, but no real browser was used and no Playwright/Selenium is installed. Re-checked 2026-12-02 |
 | Structured logger never prints OTPs/secrets | **DONE (was PARTIAL)** | `core/logging_filters.py` now writes JSON lines with a request ID and redacts phones, card numbers, OTP/code values and exception text; `core/tests_logging.py` (8 tests) forces a failure containing a phone/code and asserts neither is logged. Re-verified 2026-12-02 |
@@ -151,8 +151,8 @@ sub-items missing/half-finished · **NOT STARTED** = no code.
 - Server-side session revocation: `revoke_user_sessions()` is now called by the logout/admin endpoints (`accounts/views.py:101,129`), writes an audit row, and is tested in `accounts/tests_sessions.py`. **(Was listed as missing in the original audit.)**
 
 **PARTIAL / NOT STARTED:**
-- "Seller cannot buy from own store" (BR-10): helper `check_not_own_store` exists and is unit-tested, but there is no cart/checkout, so it is untested end to end. **BLOCKED BY Phase 3.**
-- Audit Log for role changes / settings / payouts / refunds / admin cancellations: **NOT STARTED** (those features do not exist). **BLOCKED BY Phase 4–8.**
+- "Seller cannot buy from own store" (BR-10): enforced in `cart/services.py` and again at checkout, with DB CHECK `buyer_is_not_seller` (Phase 3/4, tested).
+- Audit Log for role changes / settings / payouts / refunds / admin cancellations: **PARTIAL (2026-12-16)** — refunds (`refund.requested`/`confirmed`/`failed`), admin and seller cancellations (`order.cancelled`/`rejected`) and illegal transitions are written and tested; settings changes and payout actions remain **BLOCKED BY Phase 8–9**.
 - Security-event audit: `otp_lockout`, `blocked_user_login_attempt` and session revocation are written; forged-callback and callback-rate-limit events are written since 2026-12-10 (Phase 4 step 6: `security.forged_callback`, `security.callback_rate_limited`, `payment.verify_error`, `payment.paid`).
 - Tests T-37, T-23, AC-01: **PARTIAL** (re-checked 2026-12-02). T-37 is now covered; the AC-01 role matrix is covered; **T-23 only covers the endpoints that exist today** and AC-01 still lacks a security-event row for a plain role mismatch (the 404-vs-403 divergence is recorded in `PRD.md`). The old "7 auth tests are invisible to `pytest`" bug is **fixed** — `pytest.ini` now collects `tests_*.py` and both runners see the same 92 tests.
 
@@ -371,10 +371,10 @@ with T-02 **100/100** and AC-03 **20/20**.
 `PAYMENT_MODE` also gates the mock payment URLs; `httpx` is **not installed**
 (and is not needed - the mock gateway runs in-process).
 
-### Background jobs and double-entry ledger (F-10, F-14) — **DONE (Phase 5, 2026-12-13; four jobs since Phase 6, 2026-12-15)**
+### Background jobs and double-entry ledger (F-10, F-14) — **DONE (Phase 5, 2026-12-13; five jobs since Phase 7, 2026-12-16)**
 
-- Jobs: `run_scheduler.py` registers one `JOBS` tuple with four real services now — `expire_reservations`, `reconcile_payments`, `enforce_seller_sla` and `auto_complete_orders`. `poll_refunds` stays Phase 7 and is not registered or faked.
-- Ledger: `ledger_transaction` / `ledger_entry` have models and posting functions (`post_payment_paid` inside `_commit_paid`, `post_order_completed` inside the completing transition); every transaction is zero-sum and append-only by DB trigger and test.
+- Jobs: `run_scheduler.py` registers one `JOBS` tuple with five real services now — `expire_reservations`, `reconcile_payments`, `enforce_seller_sla`, `auto_complete_orders` and `poll_refunds` (added with Phase 7 at 60 s live / 15 s demo).
+- Ledger: `ledger_transaction` / `ledger_entry` have models and posting functions (`post_payment_paid` inside `_commit_paid`, `post_order_completed` inside the completing transition, `post_refund_before_completion` inside `refunds.services.confirm_refund`); every transaction is zero-sum and append-only by DB trigger and test.
 
 ### Fulfilment, delivery info, order timeline (F-11, F-12) — **DONE (Phase 6, 2026-12-15)**
 
@@ -385,10 +385,23 @@ countdown; `/orders/` and `/orders/<id>/` give the buyer the timeline, payment,
 settlement and (from `accepted`) delivery info. `orders/jobs.py` enforces SLA and
 auto-completion. Disputes (P1) and refund money stay out of scope.
 
-### Cancellation and full refunds (F-13) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
+### Cancellation and full refunds (F-13) — **DONE (Phase 7, 2026-12-16)**
 
-No refund code. `refund` table exists with `idempotency_key` UNIQUE + `success_has_ref`
-CHECK (verified) but no service writes to it. **BLOCKED BY Phase 7.**
+`refunds` app over the existing unmanaged `refund` table (state-only migration).
+`orders.services.transition_order` reuses the PRD 7.5 cancellation table and
+stock-return path, audits every cancel/reject (`order.cancelled`/`order.rejected`)
+and allows the buyer's optional cancel reason (a non-null stored value satisfies
+the DB CHECK). `refunds.services` requests the full refund only through the
+`PaymentGateway` adapter (`refund`/`inquire_refund`, `MOCK_REFUND_MODE`
+success/delayed ~60 s/fail), writes one `order:<id>:full` Refund row, and sets
+`refunded` only from a confirmed adapter answer, posting the zero-sum
+refund-before-completion ledger entries in the same transaction (gateway fee
+expense unchanged, no commission earned). Failed refunds land in
+`/manage/refunds/` with a reasoned retry; buyer detail shows allowed cancel
+buttons and honest refund status; checkout states the gateway fee is not
+refunded. `poll_refunds` is registered live 60 s / demo 15 s and safe twice or
+concurrently. Evidence: `refunds/tests.py`, `refunds/tests_flow.py` (19 tests),
+`refunds/tests_concurrency.py` (2 PostgreSQL tests); suite **312 tests**.
 
 ### Seller wallet and payouts (F-15) — **NOT STARTED** (unchanged, re-verified 2026-12-02)
 
@@ -419,7 +432,7 @@ No wallet views, no payout request flow, no IBAN validation, no encryption code.
 | Mock endpoints only in mock mode | **DONE (2026-12-06)** | Dev Inbox 404s in live (tested); the startup guard (`core/startup.py`) refuses to start live with mock switches; and since Phase 4 step 4 the five `/mock-gateway/*` endpoints are included only when `PAYMENT_MODE=mock` **and** re-checked per view — `test_every_mock_endpoint_is_404_in_live_mode` sweeps all six method/path combos in live mode |
 | Idempotency via unique keys | **DONE in DB + checkout + verify (2026-12-10)** | all unique constraints verified live; `orders/checkout.py` uses `shop_order.idempotency_key`/`payment.idempotency_key` for the double-submit guard (AC-04: same key twice ⇒ one order, one reservation, same pay URL); since step 6 payment-verify idempotency is real too: an already-`paid` payment returns the stored result with no side effects and no second gateway call (`payments/verify.py`, tested by `test_repeated_callback_after_paid_skips_the_gateway`) |
 | Audit Log cannot be edited/deleted | **DONE** | DB triggers verified live again with `scripts/check_db_guards.sql` (UPDATE/DELETE rejected) |
-| Alerts for suspicious patterns (SEC-11) | **NOT STARTED** | only the existing security audit rows; no payment/IBAN/refund events exist. **BLOCKED BY Phase 4–8** |
+| Alerts for suspicious patterns (SEC-11) | **PARTIAL (2026-12-16)** | unknown-payment alerts and refund failure/confirmation logs exist; IBAN-change and payout alerts and a many-refunds threshold remain **BLOCKED BY Phase 8–9** |
 | Two admin accounts planned | **PARTIAL / not done as written** | `seed_demo` creates two **mock-mode demo** admins (`09000000000`, `09000000009`); there is no live-mode admin bootstrap and no two-admin separation of duties |
 | PRV-01 dorm hidden | **DONE** | tested by `test_prv01_dorm_hidden`; a 2026-12-02 template scan found no dorm/room/identity fields on public pages |
 | PRV-02 delivery info, PRV-04 buyer display name | **PRV-02 DONE 2026-12-15** | delivery info/contact shows only to the owning buyer from `accepted` (`orders/tests_fulfilment.py`); PRV-04 display names in reports remain Phase 9 |
@@ -430,7 +443,7 @@ No wallet views, no payout request flow, no IBAN validation, no encryption code.
 | NFR-08 accessibility | **PARTIAL** | skip link, focus styles, labels, `aria-live`, `role="alert"` and `scope="col"` are in place (`core/tests_accessibility.py`, 5 tests); no keyboard/screen-reader/contrast-tool pass; checkout/result pages **BLOCKED BY Phase 3/4** |
 | NFR-06 logs without OTPs | **DONE (was PARTIAL)** | JSON logs with request IDs; phone/card/OTP redaction in messages and exception text; `core/tests_logging.py` (8 tests) proves it |
 
-### P0 test gate / demo rehearsal / P1 — **PARTIAL (tests) / NOT STARTED (demo, P1)** — *2026-12-02 snapshot; superseded by the 2026-12-15 status below*
+### P0 test gate / demo rehearsal / P1 — **PARTIAL (tests) / NOT STARTED (demo, P1)** — *2026-12-02 snapshot; superseded by the 2026-12-16 status below*
 
 Of the **23** P0 tests in `PRD.md` (T-01…T-37), **T-37 is now fully covered**, **T-23 and T-36 are
 partial**, and the AC-01 role matrix is covered. Every other gate test needs
@@ -447,7 +460,7 @@ G3). Re-checked 2026-12-02.
 | **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Met 2026-12-13.** T-04 (incl. its ledger half), T-05, T-06, T-07, T-18, T-32 and T-34 (incl. S4 TTL release) pass; the paid event posts the PRD 5.4 entries in the same DB transaction and every transaction sums to zero (`ledger/tests.py`, `payments/tests_jobs.py`) |
 | **G4 Demo** (week 10) | Demo script end to end | **Not met** — only login, catalog and seller approval can be shown. **BLOCKED BY Phase 9** |
 
-**Updated 2026-12-15:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the STEP 0 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 (`feat/phase5-jobs-ledger`) added the double-entry ledger, the paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 (`feat/phase6-fulfilment`) adds the full order machine, history, completion posting, seller dashboard, delivery info/timeline and the SLA/auto-complete jobs: **285 tests**. G4 still needs the later phases and demo tooling.
+**Updated 2026-12-16:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the 2026-12-16 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 (`feat/phase5-jobs-ledger`) added the double-entry ledger, the paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 (`feat/phase6-fulfilment`) added the full order machine, history, completion posting, seller dashboard, delivery info/timeline and the SLA/auto-complete jobs. Phase 7 (`feat/phase7-refunds`, tip `05f0b40`) adds cancellation/refund rules, the refund service and ledger posting, the failed-refund admin queue and `poll_refunds`: **312 tests**, T-13 to T-17 and AC-07 covered. G4 still needs Phase 8 wallet/payouts and Phase 9 demo tooling.
 
 ---
 
@@ -469,7 +482,7 @@ python -m venv .venv
 # run the app
 .venv\Scripts\python.exe manage.py runserver
 
-# background jobs (separate terminal) — registers four real jobs
+# background jobs (separate terminal) - registers five real jobs
 .venv\Scripts\python.exe manage.py run_scheduler
 ```
 
@@ -608,10 +621,10 @@ push/PR **to `main`**, but no CI run has actually happened because the repo has 
    but no migration created either. `payments/0001_create_mock_gateway.py` now creates both
    (mock mode only, `CREATE TABLE IF NOT EXISTS` with the same DDL) and the table exists on
    the dev DB. See the checkout section above for evidence.
-3. **LOW — no real background jobs yet. — RESOLVED 2026-12-15 (Phases 5–6).**
+3. **LOW — no real background jobs yet. — RESOLVED 2026-12-16 (Phases 5–7).**
    `JOBS` now registers `expire_reservations`, `reconcile_payments`,
-   `enforce_seller_sla` and `auto_complete_orders`, each with a real service and tests;
-   `poll_refunds` remains Phase 7 and is not registered.
+   `enforce_seller_sla`, `auto_complete_orders` and `poll_refunds`, each with a
+   real service and tests; the live demo-mode scheduler added and ran all five.
 4. **LOW — `accounts` app has no migrations** while being in `INSTALLED_APPS` (only
    `accounts/migrations/__init__.py`). It works because `AUTH_USER_MODEL` lives in `core`.
    Confusing, not broken.
@@ -725,7 +738,7 @@ lint cleanup; CI additions; documentation/progress logs.
 .venv\Scripts\python.exe manage.py migrate         # applies raw-SQL schema (verified: no pending changes)
 .venv\Scripts\python.exe manage.py seed_demo       # mock mode only; demo accounts/products
 .venv\Scripts\python.exe manage.py runserver       # http://127.0.0.1:8000
-# optional, separate terminal (four real jobs since Phase 6; refund polling is Phase 7):
+# optional, separate terminal (five real jobs since Phase 7):
 .venv\Scripts\python.exe manage.py run_scheduler
 ```
 Verified working end to end on 2026-12-02, including OTP login via `/dev/inbox/` and the
@@ -833,34 +846,34 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 | 2 | Seller application, catalog, store, products (F-03–F-05) | **DONE** — with one correctly-unticked blocked item (price-change/order snapshots) |
 | 3 | Inventory reservation + cart (F-06, F-07) | **DONE (2026-12-03)** — reservation/release/commit services, expiry, T-02 (100/100), AC-03 (20/20) and the single-store cart are built and tested; checkout arrived in Phase 4 and scheduler wiring in Phase 5 |
 | 4 | Checkout, gateway adapter, mock gateway, verify (F-08, F-09) | **DONE (Phase 4, steps 1–7; corrected 2026-12-15)** — checkout, mock/live gateway selection, callback/verify, retry and the PRD-named tests are built |
-| 5 | Background jobs + double-entry ledger (F-10, F-14) | **DONE (2026-12-15)** — ledger postings (paid, completed), four real jobs, zero-sum and append-only proven |
-| 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **DONE (2026-12-15)** — full state machine, history, seller dashboard/SLA, delivery info, timeline, jobs; refund money is Phase 7 |
-| 7 | Cancellation and refunds (F-13) | **NOT STARTED** |
+| 5 | Background jobs + double-entry ledger (F-10, F-14) | **DONE (2026-12-16)** — ledger postings (paid, completed, refund), five real jobs, zero-sum and append-only proven |
+| 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **DONE (2026-12-15)** — full state machine, history, seller dashboard/SLA, delivery info, timeline, jobs; refund money added in Phase 7 |
+| 7 | Cancellation and refunds (F-13) | **DONE (2026-12-16)** — PRD 7.5 cancellation table, full refund service and ledger posting, admin refund_failed queue, delayed/failed modes, `poll_refunds` job; see the F-13 section above |
 | 8 | Seller wallet and payouts (F-15) | **NOT STARTED** — schema/view only |
 | 9 | Reports and demo tooling (F-16, F-17) | **PARTLY DONE (changed)** — demo seed data exists; reports, Demo Controls and reset still NOT STARTED |
 | 10 | Cross-cutting security/privacy/NFR | **PARTIAL** — HTTPS/HSTS, backups, rules page, logging, Jalali filters and accessibility markers added; real-browser/keyboard pass and IBAN encryption remain |
-| 11 | P0 test gate (T-01…T-37) | **PARTIAL (corrected 2026-12-15)** — T-37, AC-01, T-02…T-07, T-14, T-18, T-20 (release), T-27, T-32, T-34, AC-03…AC-06 and AC-08 covered; payout/refund/report tests remain |
+| 11 | P0 test gate (T-01…T-37) | **PARTIAL (updated 2026-12-16)** — T-37, AC-01, T-02…T-07, T-13…T-18, T-20 (release), T-27, T-32, T-34, AC-03…AC-06, AC-07, AC-08 and cancel/reject AC-09 lines covered (312 tests); payout/report tests remain |
 | 12 | Demo rehearsal / definition of done | **NOT STARTED** — backup/restore only |
 | 13 | P1 backlog | **NOT STARTED** (correctly gated on G3) |
 
-**Gates (corrected 2026-12-15):** **G1, G2 and G3 are MET**; G4 is not, because refunds,
-payouts, reports and the demo tooling are still Phases 7–9.
+**Gates (updated 2026-12-16):** **G1, G2 and G3 are MET**; G4 is not, because wallet/payouts
+(Phase 8), reports and the demo tooling (Phase 9) are still not built.
 
 ### Top 5 problems
 
-1. **The money flow is built through fulfilment — corrected 2026-12-15.** Cart,
-   checkout, payments, ledger postings, jobs and fulfilment exist and are tested;
-   refunds, wallet/payouts and reports (Phases 7–9) remain the schedule risk.
+1. **The money flow is built through refunds — corrected 2026-12-16.** Cart,
+   checkout, payments, ledger postings, jobs, fulfilment and refunds exist and are
+   tested; wallet/payouts and reports (Phases 8–9) remain the schedule risk.
 2. **No git remote, so CI has never run and no PR can be opened or merged** — at the start
    of this pass `main` was 38 commits behind this branch (36 behind the inherited tip) and
    lacked `AUDIT.md`, `PROGRESS.md` and `PRESENTATION_NOTES.md`. The branching rule is only
    partly followed: feature branches exist, but there is no hosting/PR/CI step.
-3. **The demo cannot run end to end — corrected 2026-12-15.** Steps through payment,
-   seller acceptance, handover and completion are demonstrable; the payout, reports and
-   reset steps are still **BLOCKED BY Phase 7–9**.
-4. **No background jobs and no ledger posting — RESOLVED 2026-12-15.** The scheduler
-   runs four real jobs and the ledger posts paid and completion events; refunds,
-   payouts and reports remain absent (Phases 7–9).
+3. **The demo cannot run end to end — corrected 2026-12-16.** Steps through payment,
+   seller acceptance, handover, completion, cancellation and refund are demonstrable;
+   the payout, reports, reset and Demo Controls steps are still **BLOCKED BY Phase 8–9**.
+4. **No background jobs and no ledger posting — RESOLVED 2026-12-16.** The scheduler
+   runs five real jobs (including `poll_refunds`) and the ledger posts paid, completion
+   and refund-before-completion events; payouts and reports remain absent (Phases 8–9).
 5. **Remaining correctness/documentation gaps** — role mismatch returns 404 while AC-01
    asks for 403 (`accounts/permissions.py:13`); `core/sql/schema.sql` declares a
    `mock_gateway` table that no migration creates; T-23 only covers today's endpoints;

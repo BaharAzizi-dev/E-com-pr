@@ -98,9 +98,9 @@
             {% if payout.status == 'requested' %}
               <form method="post" action="{% url 'admin_payout_mark_paid' payout.id %}">
                 {% csrf_token %}
-                <label for="bank-reference-{{ payout.id }}">شماره پیگیری بانکی {% if is_mock %}(اختیاری؛ در حالت نمایشی DEMO-{{ payout.id }} ساخته می‌شود){% endif %}</label>
-                <input id="bank-reference-{{ payout.id }}" name="bank_reference" type="text" autocomplete="off">
-                <button type="submit" title="Mark as paid (simulated)">{% if is_mock %}ثبت به‌عنوان پرداخت‌شده (شبیه‌سازی){% else %}ثبت به‌عنوان پرداخت‌شده{% endif %}</button>
+                <label for="bank-reference-{{ payout.id }}">شماره پیگیری بانکی {% if is_mock %}(اختیاری؛ در حالت نمایشی DEMO-{{ payout.id }} ساخته می‌شود){% else %}(الزامی){% endif %}</label>
+                <input id="bank-reference-{{ payout.id }}" name="bank_reference" type="text" autocomplete="off"{% if not is_mock %} required{% endif %}>
+                <button type="submit" title="{% if is_mock %}Mark as paid (simulated){% else %}Mark as paid{% endif %}">{% if is_mock %}ثبت به‌عنوان پرداخت‌شده (شبیه‌سازی){% else %}ثبت به‌عنوان پرداخت‌شده{% endif %}</button>
               </form>
               <form method="post" action="{% url 'admin_payout_reject' payout.id %}">
                 {% csrf_token %}

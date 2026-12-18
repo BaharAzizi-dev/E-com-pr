@@ -500,11 +500,17 @@ def mark_payout_paid(admin_user, payout_id, *, bank_reference=None, reason=None,
         if payout.status != STATUS_REQUESTED:
             raise WalletError('فقط درخواست پرداخت باز قابل ثبت به‌عنوان پرداخت‌شده است.')
         ref = (bank_reference or '').strip()
+        is_mock = str(getattr(settings, 'PAYMENT_MODE', 'mock')).lower() == 'mock'
         if not ref:
-            if str(getattr(settings, 'PAYMENT_MODE', 'mock')).lower() == 'mock':
+            if is_mock:
                 ref = f'DEMO-{payout.id}'
             else:
                 raise WalletError('ثبت شماره پیگیری بانکی در حالت واقعی الزامی است.')
+        if not is_mock and ref.upper().startswith('DEMO-'):
+            raise WalletError(
+                'در حالت واقعی، شماره پیگیری شبیه‌سازی‌شده DEMO پذیرفته نیست؛ '
+                'شماره پیگیری واقعی بانکی را وارد کنید.'
+            )
         now = timezone.now()
         admin_id = getattr(admin_user, 'id', admin_user)
         payout.status = STATUS_PAID

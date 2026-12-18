@@ -1,13 +1,35 @@
 # Demo Runbook
 
 All commands are PowerShell and run from the repository root (`G:\E-com pr`).
-`PAYMENT_MODE` must be `mock` for the seed, the Dev Inbox and every mock-only
-feature. The seed command refuses to run in any other mode.
+The demo runs with **`PAYMENT_MODE=mock`**. The seed, mock gateway, Dev Inbox and
+Demo Controls exist only in mock mode; `seed_demo` refuses any other mode and
+every mock/demo URL returns 404 in live mode.
 
-> **verified on 2026-11-20; re-checked on 2026-12-02** — the outputs below were produced on
-> this machine with Python 3.13.5, Django 6.1.3 and PostgreSQL 18.6. The 2 Dec re-check
-> re-ran the tests (92/92), the scheduler (0 jobs) and `seed_demo` on a **brand-new**
-> database (`users=8`; see the note in section 3).
+> **Status verified 2026-12-18** on this machine with Python 3.13.5, Django 6.1.3
+> and PostgreSQL 18.6. The final five-check results and test counts are recorded
+> at the top of `PROGRESS.md`. This is a local mock-mode runbook; G4 (the manual
+> end-to-end rehearsal) remains unticked until someone actually performs it.
+
+## What is real and what is simulated
+
+| Part | Status |
+|---|---|
+| OTP code creation, hashing, 2-minute expiry, 5-attempt lock, resend cooldown, sessions, roles, CSRF | **Real** application/DB logic |
+| OTP delivery | **Simulated:** the code is shown in the mock-only `/dev/inbox/` page; no SMS provider is connected |
+| Catalog, seller onboarding/approval, cart, stock reservation and atomic stock checks | **Real** |
+| Checkout, payment state machine, idempotency, callback endpoint and server-to-server verify/inquire/refund logic | **Real** server logic |
+| Payment gateway | **Simulated mock provider** (`mock_gateway.mock_transaction`, in-process adapter). No card data is ever collected or stored. There is **no live provider adapter**; in `PAYMENT_MODE=live` payments safely refuse until one is implemented |
+| Orders, fulfilment, SLA, auto-complete, cancellation, refunds | **Real** state machine and services |
+| Double-entry ledger, ledger-derived wallet/report figures, append-only triggers | **Real** PostgreSQL data and triggers; no hand-edited balances |
+| Payout request/approval/rejection/paid/failed bookkeeping | **Real** app and ledger logic |
+| Bank transfer for a payout | **Simulated/manual external step:** the admin records a bank reference. In mock mode a blank reference generates `DEMO-<id>`; live mode requires a real reference and hides the simulated label |
+| Demo timers | Shortened in mock mode (3/5/5 minutes by default) via mock-only settings; live defaults are 15 min / 12 h / 48 h |
+| Reports, Audit Log search, Demo Controls, one-click reset | **Real**, backed by the database; Demo Controls and reset exist only in mock mode for admins |
+
+Deliberately **not built** (do not claim or demo them): P1 items — CSV export
+(F-27), notifications, disputes, settings UI, buyer transaction-history page,
+data-health page, admin adjustment UI/BR-36, S7/S8/S9/S11 gateway scenarios;
+Phase 10; and a real live payment adapter.
 
 ---
 
@@ -34,41 +56,88 @@ psql -h localhost -p 5432 -U postgres -d dorm_marketplace -c "SELECT current_dat
 Remove-Item Env:\PGPASSWORD
 ```
 
+Use the `DB_NAME`/`DB_USER`/`DB_HOST`/`DB_PORT` values from your own `.env` if
+they differ. Never print or commit the password.
+
+## 2. Configure `.env` (mock mode and payout encryption key)
+
+The gitignored `.env` must contain at least:
+
 ```text
-     database     | db_user  | pg_version
-------------------+----------+------------
- dorm_marketplace | postgres | 18.6
-(1 row)
+PAYMENT_MODE=mock
+DEV_INBOX_ENABLED=true
+PAYOUT_ENCRYPTION_KEY=<generated Fernet key>
 ```
 
-## 2. Apply migrations
+Generate a local Fernet key (do **not** reuse it anywhere real and never commit
+it):
+
+```powershell
+.venv\Scripts\python.exe -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Copy that value into `.env` as `PAYOUT_ENCRYPTION_KEY=...`.
+
+- If the key is missing or invalid, `manage.py check` reports `core.W001`,
+  startup logs a key-free warning, the seller/admin payout pages show a clear
+  safe message, and payout details **cannot be saved or decrypted**. The app does
+  not 500 and never logs/prints the key or plaintext details.
+- Payout national ID and IBAN are encrypted at rest with Fernet; pages and Audit
+  Log show only masked values. Use **fake demo details only**, never a real
+  person's national ID or IBAN.
+- Optional demo timer environment variables (`DEMO_RESERVATION_TTL_MIN`,
+  `DEMO_SELLER_SLA_MIN`, `DEMO_AUTO_COMPLETE_MIN`) and `MOCK_REFUND_MODE` take
+  precedence over values stored from Demo Controls. Leave them unset during the
+  demo if you want to change values from the Demo Controls page. `core/startup.py`
+  refuses demo timer env vars when `PAYMENT_MODE=live`.
+
+If `.env` currently comes from the older example, also check that
+`PAYMENT_MODE=mock` and `DEV_INBOX_ENABLED=true`. `manage.py check` is expected to
+print the deliberate `core.W001` warning until a valid payout key is configured;
+that is the only expected check message.
+
+## 3. Apply migrations
 
 ```powershell
 .venv\Scripts\python.exe manage.py migrate --noinput
 ```
 
-```text
-Operations to perform:
-  Apply all migrations: auth, catalog, contenttypes, core, sessions
-Running migrations:
-  No migrations to apply.
-```
+An already up-to-date database prints `No migrations to apply.`
 
-## 3. Seed the demo data
+## 4. Seed the demo data
 
 ```powershell
 .venv\Scripts\python.exe manage.py seed_demo
 ```
 
-First run on this database (three buyer rows already existed from earlier
-manual testing, so the user total is 9 rather than 8):
+On a **fresh** database the summary reports:
 
 ```text
 Demo seed complete (PAYMENT_MODE=mock).
-  users=9 categories=4 seller_profiles=3 stores=2 products=8
-  created this run: category=4, product=8, role=7, seller_approval=2, seller_profile=3, store=2, user=5
-  already present:  user=3
+  users=8 categories=4 seller_profiles=3 stores=2 products=8
+```
 
+The first run creates the 8 users, 4 categories, 3 seller profiles (two approved
+stores + one pending), 8 products (including `Last Item Demo` with stock 1, one
+stock-0 product and one inactive product), 5 default `demo.setting` rows, and
+**one real completed demo order** (`demo_wallet_order=1`). That order runs through
+the real cart, checkout, mock payment S1, callback verification, seller
+acceptance/ready and buyer completion, so seller `09000000011` (Glow Room) has a
+ledger-derived available balance above 500,000 rials. No ledger row or balance is
+hand-inserted, and no payout details are seeded.
+
+A second run is idempotent and leaves the wallet alone:
+
+```powershell
+.venv\Scripts\python.exe manage.py seed_demo
+```
+
+It reports `created this run: none` and `demo_wallet=1`; it does not move money,
+change stock, or overwrite existing `demo.setting` choices.
+
+Demo accounts and how the seed expects you to log in:
+
+```text
 Log in through the real OTP flow (mock mode only):
   1. GET  http://127.0.0.1:8000/accounts/otp/request/   -> enter the phone
   2. GET  http://127.0.0.1:8000/dev/inbox/              -> read the newest code
@@ -83,107 +152,57 @@ Log in through the real OTP flow (mock mode only):
   PENDING: 09000000013 is left pending for the admin approval demo.
 ```
 
-Running it a second time proves idempotency (no new rows, no new audit rows):
+OTP rules are real: the code expires after 2 minutes, resend is limited
+(60 seconds), 5 wrong attempts lock/invalidate that code, and the response is
+identical for registered and unregistered numbers. In mock mode the newest code
+for a phone is shown at `/dev/inbox/`; that page is 404 in live mode. Entering the
+OTP signs you in; the session is a normal Django session cookie.
 
-```text
-Demo seed complete (PAYMENT_MODE=mock).
-  users=9 categories=4 seller_profiles=3 stores=2 products=8
-  created this run: none
-  already present:  category=4, product=8, seller_profile=3, store=2, user=8
-```
+## 5. Run the web server and scheduler
 
-> **Fresh-database result (2 Dec 2026):** on a brand-new database the first run reports
-> `users=8 categories=4 seller_profiles=3 stores=2 products=8` and a second run reports
-> `created this run: none`. The `users=9` above is only because this long-lived database
-> already had three buyer rows from earlier manual testing.
-
-## 4. Run the web server
+Terminal 1 (blocks until `Ctrl+C`):
 
 ```powershell
 .venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
 ```
 
-The command blocks until `Ctrl+C`. Startup output:
-
-```text
-Performing system checks...
-
-System check identified no issues (0 silenced).
-November 20, 2026 - 17:45:26
-Django version 6.1.3, using settings 'config.settings'
-Starting WSGI development server at http://127.0.0.1:8000/
-Quit the server with CTRL-BREAK.
-
-WARNING: This is a development server. Do not use it in a production setting. Use a production WSGI or ASGI server instead.
-For more information on production servers see: https://docs.djangoproject.com/en/6.1/howto/deployment/
-```
-
-Open `http://127.0.0.1:8000/` in a browser. Stop the server with `Ctrl+C`
-when finished.
-
-## 5. Run the scheduler
-
-Use a second terminal because this command also blocks:
+Terminal 2 (optional; also blocks): the scheduler now runs the **five real jobs**:
 
 ```powershell
 .venv\Scripts\python.exe manage.py run_scheduler
 ```
 
-```text
-Scheduler started with 0 job(s):
-Scheduler started with 0 jobs. Real jobs are BLOCKED BY Phase 3; add each JobSpec when the phase is built.
-```
-
-> The fake heartbeat was removed on purpose: `JOBS` in
-> `core/management/commands/run_scheduler.py` is empty, so the command honestly
-> reports 0 jobs. Reservation expiry, reconciliation, SLA and auto-complete are
-> **BLOCKED BY Phase 3/5** and are not part of the current demo.
-
-## 6. Run the tests
-
-```powershell
-.venv\Scripts\python.exe -m pytest
-```
-
-Current output (2026-12-02):
+Expected start line:
 
 ```text
-92 passed, 1 warning, 3 subtests passed in 10.07s
+Scheduler started with 5 job(s): expire_reservations, reconcile_payments, enforce_seller_sla, auto_complete_orders, poll_refunds
 ```
 
-The warning is the expected Pillow `DecompressionBombWarning` from
-`catalog/tests.py::ImageTests::test_reject_bad_images` (the test deliberately
-uploads a 6000×6000 image).
+Intervals are the PRD live/demo values: `expire_reservations` 60 s live / 15 s
+mock, `reconcile_payments` 300 s / 30 s, `enforce_seller_sla` 60 s / 15 s,
+`auto_complete_orders` 60 s / 15 s, `poll_refunds` 60 s / 15 s. `Ctrl+C` stops it
+and prints `Scheduler stopped.` You can demonstrate job execution without waiting
+using **Run jobs now** in Demo Controls (same five functions).
+
+## 6. Run the checks
+
+Run sequentially (they share the PostgreSQL test database):
 
 ```powershell
+.venv\Scripts\python.exe -m pytest -q -s
 .venv\Scripts\python.exe manage.py test
-```
-
-Current output:
-
-```text
-Found 92 test(s).
-System check identified no issues (0 silenced).
-Ran 92 tests in ...
-OK
-Destroying test database for alias 'default'...
-```
-
-Both runners collect the **same 92 tests**. The `Not Found` / `Forbidden` log
-lines that appear during the run are expected: tests deliberately probe
-wrong-role and denied URLs.
-
-## 7. Run ruff
-
-```powershell
 .venv\Scripts\python.exe -m ruff check .
+.venv\Scripts\python.exe manage.py check
+.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
 ```
 
-```text
-All checks passed!
-```
+Both test runners collect the same suite; see the top of `PROGRESS.md` for the
+latest counts. `pytest` reports one expected Pillow `DecompressionBombWarning`
+from the deliberate bad-image upload test. `manage.py check` exits 0 with only
+the intentional `core.W001` missing-key warning when `PAYOUT_ENCRYPTION_KEY` is
+not configured. `makemigrations --check --dry-run` prints `No changes detected`.
 
-## 8. Inspect the database guards
+## 7. Inspect the database guards
 
 ```powershell
 $env:PGPASSWORD = ((Get-Content .env | Where-Object { $_ -match '^DB_PASSWORD=' }) -replace '^DB_PASSWORD=', '')
@@ -191,72 +210,283 @@ psql -h localhost -p 5432 -U postgres -d dorm_marketplace -v ON_ERROR_STOP=1 -f 
 Remove-Item Env:\PGPASSWORD
 ```
 
-The script never prints the password and runs every live check inside a
-transaction that is rolled back.
+The script reads guard definitions and runs every live check inside a
+transaction that is rolled back. It shows:
 
-```text
-1) stock_bounds: CHECK (stock_reserved >= 0 AND stock_reserved <= stock_on_hand) -> physical stock can never be below reserved stock.
- constraint_name |                              definition
------------------+-----------------------------------------------------------------------
- stock_bounds    | CHECK (((stock_reserved >= 0) AND (stock_reserved <= stock_on_hand)))
-(1 row)
+- `stock_bounds` — `CHECK (stock_reserved >= 0 AND stock_reserved <= stock_on_hand)`;
+- `one_paid_payment_per_order` — partial unique index allowing at most one
+  `paid` payment per order;
+- the six append-only triggers on `audit_log`, `ledger_transaction` and
+  `ledger_entry`: UPDATE/DELETE rejected by the row triggers and TRUNCATE
+  rejected by the statement triggers;
+- live checks proving `stock_bounds`, `audit_log` UPDATE/DELETE and
+  `ledger_transaction`/`ledger_entry` UPDATE are blocked.
 
-2) one_paid_payment_per_order: partial UNIQUE index on payment(order_id) WHERE status = paid -> an order can have at most one paid payment.
-         indexname          |                                                       indexdef
-----------------------------+-----------------------------------------------------------------------------------------------------------------------
- one_paid_payment_per_order | CREATE UNIQUE INDEX one_paid_payment_per_order ON public.payment USING btree (order_id) WHERE (status = 'paid'::text)
-(1 row)
+The schema also has constraint triggers that refuse to commit an unbalanced
+ledger transaction or a ledger transaction without entries. The reset path never
+drops or redefines any trigger/constraint and never uses
+`TRUNCATE ... CASCADE`; it only toggles USER triggers on the three append-only
+tables inside the single mock-only reset transaction and re-enables them
+immediately (see section 9).
 
-3) Ledger and audit-log immutability triggers -> UPDATE, DELETE and TRUNCATE are rejected by the database.
-     table_name     |          trigger_name          |                                                                   definition
---------------------+--------------------------------+------------------------------------------------------------------------------------------------------------------------------------------------
- audit_log          | audit_log_immutable            | CREATE TRIGGER audit_log_immutable BEFORE DELETE OR UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION forbid_change()
- audit_log          | audit_log_no_truncate          | CREATE TRIGGER audit_log_no_truncate BEFORE TRUNCATE ON public.audit_log FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()
- ledger_entry       | ledger_entry_immutable         | CREATE TRIGGER ledger_entry_immutable BEFORE DELETE OR UPDATE ON public.ledger_entry FOR EACH ROW EXECUTE FUNCTION forbid_change()
- ledger_entry       | ledger_entry_no_truncate       | CREATE TRIGGER ledger_entry_no_truncate BEFORE TRUNCATE ON public.ledger_entry FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()
- ledger_transaction | ledger_transaction_immutable   | CREATE TRIGGER ledger_transaction_immutable BEFORE DELETE OR UPDATE ON public.ledger_transaction FOR EACH ROW EXECUTE FUNCTION forbid_change()
- ledger_transaction | ledger_transaction_no_truncate | CREATE TRIGGER ledger_transaction_no_truncate BEFORE TRUNCATE ON public.ledger_transaction FOR EACH STATEMENT EXECUTE FUNCTION forbid_change()
-(6 rows)
+---
 
-4) Live check: stock_bounds rejects reserved > on_hand (transaction rolled back).
-BEGIN
-psql:scripts/check_db_guards.sql:43: NOTICE:  stock_bounds fired: new row for relation "product" violates check constraint "stock_bounds"
-DO
-ROLLBACK
-5) Live check: audit_log UPDATE and DELETE are rejected (transaction rolled back).
-BEGIN
-psql:scripts/check_db_guards.sql:69: NOTICE:  audit_log UPDATE blocked: UPDATE on audit_log is not allowed: table is append-only
-psql:scripts/check_db_guards.sql:69: NOTICE:  audit_log DELETE blocked: DELETE on audit_log is not allowed: table is append-only
-DO
-ROLLBACK
-6) Live check: ledger_transaction / ledger_entry UPDATE are rejected (transaction rolled back).
-BEGIN
-psql:scripts/check_db_guards.sql:98: NOTICE:  ledger_transaction UPDATE blocked: UPDATE on ledger_transaction is not allowed: table is append-only
-psql:scripts/check_db_guards.sql:98: NOTICE:  ledger_entry UPDATE blocked: UPDATE on ledger_entry is not allowed: table is append-only
-DO
-ROLLBACK
-```
+## 8. Demo walkthrough (mock mode)
 
-One-line meaning of each guard:
+Use fake data only. Open `http://127.0.0.1:8000/`. The UI is Persian/RTL with
+Jalali dates and toman formatting. The nav bar shows role links; admins in mock
+mode also get **کنترل‌های نمایش** (Demo Controls).
 
-- **`stock_bounds`** — reserved stock can never be negative or larger than
-  physical stock.
-- **`one_paid_payment_per_order`** — an order may have at most one payment whose
-  status is `paid`.
-- **`audit_log_immutable` / `audit_log_no_truncate`** — audit rows can be
-  inserted and read but never updated, deleted or truncated.
-- **`ledger_transaction_immutable` / `ledger_entry_immutable`** (and their
-  `no_truncate` twins) — ledger rows are append-only; corrections must be new
-  compensating entries.
+### 8.1 OTP login and seller approval (if desired first)
+
+1. `/accounts/otp/request/` → enter `09000000000` (admin) → submit.
+2. `/dev/inbox/` → copy the newest code for that phone.
+3. `/accounts/otp/verify/?phone=09000000000` → enter the code → signed in.
+4. Open `/manage/seller-applications/` → pending seller `09000000013`; enter a
+   mandatory reason and approve (or reject). Approval is audited.
+5. Log out from the nav bar. Repeat OTP login for a buyer
+   `09000000001` or a seller `09000000011` when needed.
+
+### 8.2 S1 success: cart → checkout → mock payment → fulfilment → ledger
+
+1. Log in as buyer `09000000001`.
+2. Browse home/search/category; open a product (e.g. a Glow Room product with
+   stock, or `Last Item Demo` with stock 1). Choose quantity and **افزودن به سبد
+   خرید** (adding to the cart does not reserve stock yet).
+3. Open **سبد خرید** (`/cart/`) → **ادامه به پرداخت** (`/checkout/`). Review the
+   price split and rules → **پرداخت**. Checkout creates the order and reservation
+   atomically and redirects to the mock gateway pay page.
+4. On `/mock-gateway/pay/<authority>/` there are only scenario buttons — **no card
+   fields**. Click the default scenario button (`اجرای سناریوی پیش‌فرض (S1)`) or
+   **پرداخت موفق (S1)**. The gateway redirects to the real callback
+   (`/payment/callback/`); the app verifies server-to-server and shows **نتیجه
+   پرداخت**: `پرداخت با موفقیت انجام شد.` The order is now `awaiting_seller` /
+   `paid` / `held`; a balanced `payment_paid` ledger transaction and reservation
+   commit were posted.
+5. Log in as seller `09000000011` → **سفارش‌های فروش** (`/sell/orders/`) → open
+   the order: **پذیرش سفارش**; then **آمادهٔ تحویل شد**. (Or reject with a
+   mandatory reason to exercise refunds; see 8.6.)
+6. Log in as the buyer → **سفارش‌های من** → order detail. After seller acceptance
+   the delivery instructions/contact appear; after `ready_for_handover` the
+   **سفارش را دریافت کردم** button appears. Click it → order `completed`;
+   settlement becomes `credited`; the ledger posts the seller pending credit and
+   platform commission.
+7. Seller **کیف پول** (`/sell/wallet/`) now shows the completed order in the
+   sales report (buyer **display name only**, never phone) and ledger-derived
+   balances. Buyer order detail shows the full status timeline.
+
+Notes: a declined S2 payment leaves the order pending and shows **تلاش مجدد
+پرداخت** on the result page; retry starts a fresh payment session for the same
+reservation (until TTL). S3 cancels the gateway attempt; S4 closes the window
+without paying (reconciliation marks it `abandoned`/failed after 5 minutes and the
+reservation TTL job releases stock). S6 duplicate callback is described below.
+
+### 8.3 S5 lost callback + Run jobs now
+
+1. Start a checkout and on the mock pay page choose **پرداخت موفق بدون اطلاع به
+   فروشگاه (S5)**. The gateway marks the transaction paid but sends **no callback**
+   and does not redirect; the shop honestly still has `initiated` /
+   `pending_payment` and a reservation.
+2. The reconciliation job deliberately only picks payments older than 5 minutes
+   (`payment_reconcile_after_minutes`, default 5). Wait more than 5 minutes after
+   creating the payment, then log in as admin and click **همین حالا کارها را اجرا
+   کن (Run jobs now)** on `/demo/controls/` (or let the scheduler’s 30-second
+   `reconcile_payments` job run).
+3. Run jobs now calls the real `reconcile_payments` function, which calls the
+   gateway’s `inquire`. The payment becomes `paid`, the order moves to
+   `awaiting_seller`, the reservation commits and exactly one balanced
+   `payment_paid` ledger set is written. Running the job again changes nothing.
+
+To show the “under review” page itself, a callback verification failure (gateway
+unreachable/error) leaves the payment `unknown` and renders **پرداخت شما در حال
+بررسی است**; the admin `/manage/orders/` unknown-payments queue then offers
+**بررسی دوباره با درگاه** per payment. That admin action calls the real gateway
+`inquire` and applies its answer through the same verify helpers; it never sets
+paid/failed directly from the request. In the mock demo the delayed `refund`
+mode (8.6) is the easiest live way to watch a pending state later confirmed by a
+job.
+
+### 8.4 S6 duplicate callback
+
+On the mock pay page choose **پرداخت موفق با کالبک تکراری (S6)**. The mock first
+delivers a simulated server-to-server callback and then returns the browser to the
+callback URL, so the app receives two callbacks. It must stay idempotent: one
+`paid` payment, one verify effect, one order history entry, one Audit Log
+`payment.paid` row and one balanced ledger set; the buyer sees the success page.
+
+### 8.5 S10 forged callback and Demo Controls
+
+Log in as admin (`09000000000`), open **کنترل‌های نمایش** in the nav or
+`/demo/controls/`. This page is mock-only and admin-only: anonymous users, buyers
+and sellers get 404, live mode gets 404, and query parameters, cookies or headers
+cannot enable it.
+
+- **Default mock-gateway scenario** selector: choose S1/S2/S3/S4/S5/S6/S10; the
+  mock pay page’s default button uses it. Changes are persisted and Audit-Logged
+  with actor and old/new values.
+- **MOCK_REFUND_MODE switch** (`success` / `delayed` / `fail`): described in 8.6.
+- **Demo timers**: reservation TTL (default 3 min), seller SLA (5 min) and
+  auto-complete (5 min), 1–10080 allowed. They change the real deadlines used by
+  orders (e.g. a 2-minute SLA deadline is 2 minutes from payment; auto-complete
+  after ready uses the configured minutes). Invalid values change nothing; env
+  vars win when set.
+- **Run jobs now**: calls the same five `JOBS` functions registered in the
+  scheduler and shows each job id and result; writes `demo.jobs_run` with actor.
+- **Forged callback (S10)**: the button sends a forged callback with an unknown
+  authority to the **real** `/payment/callback/` endpoint. The shop rejects it
+  with 404 and a fixed rejection page (no reflected query, no order/payment
+  detail), writes `security.forged_callback`, and Demo Controls writes
+  `demo.forged_callback`; no payment/order changes. The mock pay page’s S10 button
+  exercises the same rejection path.
+- Links to `/dev/inbox/` and `/mock-gateway/` (mock gateway landing page listing
+  recent mock transactions and a link back to Demo Controls).
+
+Every Demo Controls change is Audit-Logged with actor and before/after values
+(`demo.default_scenario.changed`, `demo.mock_refund_mode.changed`,
+`demo.timers.changed`, `demo.jobs_run`, `demo.forged_callback`). All POSTs require
+CSRF. P1 S9 (amount tamper) is not built.
+
+### 8.6 Refunds, `MOCK_REFUND_MODE=fail`, delayed mode and admin queue
+
+1. In Demo Controls set the refund mode to **ناموفق (fail)**. (If the
+   `MOCK_REFUND_MODE` environment variable is set it overrides the stored value
+   and the page shows a notice; unset it for UI control.)
+2. As buyer, buy and pay for an order with S1 (or use one already `awaiting_seller`).
+3. As that order’s seller open `/sell/orders/` and **رد سفارش** with a mandatory
+   reason. Rejection moves the order to `rejected` and payment to
+   `refund_pending`; the rejection itself is audited.
+4. As admin click **Run jobs now** on `/demo/controls/` (or let `poll_refunds`
+   run). `poll_refunds` starts the missing full refund through the mock gateway;
+   with mode `fail` the gateway answers failed, so the order payment becomes
+   `refund_failed`. The buyer page says the refund did not happen and is under
+   admin review (never “refunded”).
+5. Admin opens **صف بازپرداخت‌های ناموفق** (`/manage/refunds/`, also linked from
+   `/manage/orders/`): the failed refund is listed with a retry form requiring a
+   reason. To make it succeed, first change refund mode to **موفق (success)** in
+   Demo Controls, then submit **تلاش دوبارهٔ بازپرداخت** with a reason. The
+   gateway confirms success, the order payment becomes `refunded`, and a balanced
+   reverse ledger posting is made (commission/gateway-fee rules per PRD). Retrying
+   while still in `fail` keeps it in the queue.
+6. **Delayed mode**: choose **تأخیری (delayed)**; the gateway answers `pending` and
+   sets the refund due about 60 seconds later. The refund stays pending until
+   `poll_refunds` (Run jobs now after the due time, or scheduler) asks the gateway
+   via `inquire_refund`; only a gateway success answer confirms it. Never claims
+   success before that answer.
+
+Admin cancellation also requires a reason and uses the same refund path
+(`/manage/orders/` row action **لغو سفارش**).
+
+### 8.7 Seller wallet, payout details, payout request and admin payout
+
+Seed gives seller `09000000011` available balance above the minimum 500,000 rials
+from a real completed order, with no payout details yet.
+
+1. Log in as seller `09000000011`, open **کیف پول** (`/sell/wallet/`) → sales
+   report, ledger balances/transactions, payout requests. In **اطلاعات هویتی و شماره
+   شبا** enter fake demo values:
+   - legal name: e.g. `Demo Test Seller`
+   - national ID: 10 digits, e.g. `0012345678`
+   - IBAN: fake structurally valid test value `IR850123456789012345678901`
+     (passes the IR + 24-digit ISO 13616 mod-97 check; clearly sequential fake
+     digits — never use a real person’s IBAN).
+   Submit **ثبت اطلاعات برای تأیید مدیر**. It is stored encrypted and shown
+   masked; status becomes awaiting admin approval. Without a valid
+   `PAYOUT_ENCRYPTION_KEY` this form refuses with a message and the page shows
+   the key warning.
+2. Log in as admin → **صف پرداخت‌ها** (`/manage/payouts/`). Under **تأیید اطلاعات
+   هویتی و شماره شبا**, enter a mandatory reason and click **تأیید اطلاعات
+   پرداخت**. Masked values only; approval is audited. Changing details later
+   requires re-approval and is blocked while a payout request is open.
+3. Back as seller on `/sell/wallet/`: with approved details, enter an amount
+   (e.g. `500000`, at least the 500,000 minimum and no more than available) and
+   submit **ثبت درخواست پرداخت**. One open request per seller; the ledger moves
+   the amount from available to payout hold in the same transaction and writes an
+   audit row.
+4. As admin on `/manage/payouts/`, the request row shows seller/store, amount,
+   masked IBAN, three wallet balances and actions:
+   - **ثبت به‌عنوان پرداخت‌شده (شبیه‌سازی)**: in mock mode the label/title says
+     simulated and an empty bank reference generates `DEMO-<id>` (or enter a
+     fake reference). This marks the payout paid and posts the hold decrease in
+     the ledger; repeated/parallel clicks post once.
+   - **رد درخواست پرداخت**: mandatory reason; moves hold back to available.
+   - After paid, **ثبت برگشت پرداخت از بانک**: mandatory reason; returns the
+     amount to available (bank-returned bookkeeping).
+   In live mode the simulated label/hint is hidden, a blank reference is rejected
+   and a `DEMO-…` reference is refused; a real bank reference is required.
+5. Seller and admin pages and Audit Log show masked national ID/IBAN only; the
+   key, plaintext national ID and plaintext IBAN never appear in logs or Audit
+   Log. Every payout action is audited with actor/reason/before/after.
+
+### 8.8 Reports and admin operations
+
+- **Seller reports**: `/sell/orders/` and `/sell/wallet/` (see 8.2/8.7). Figures
+  come from ledger views for the logged-in seller id only; `seller_id` query or
+  header tampering is ignored; another seller’s data is not shown. Buyer display
+  name is shown (blank falls back to `—`), never phone; buyer note is not shown
+  on the wallet.
+- **Admin financial dashboard**: `/manage/reports/` (read-only GET, admin only),
+  linked in nav as **داشبورد مالی**. Shows completed sales volume/count, fees
+  earned/pending, gateway fees, net revenue, successful refunds, escrow balance,
+  seller total liability, platform adjustments, a reconciliation status line,
+  pending queue counts (unknown payments, failed refunds, open payout requests),
+  per-seller pending/available/hold/paid-out and SEC-11 alerts. All from ledger
+  views/entries; no separate totals table.
+- **Admin orders/payments**: `/manage/orders/` — filters by status across the
+  three axes (order, payment, settlement) and by seller; 20 per page; expandable
+  **جزئیات** per order shows order status history, payment rows and payment events
+  (`request`/`callback`/`verify`/`inquiry`). The **صف پرداخت‌های نامشخص** section
+  lists `unknown` payments with **بررسی دوباره با درگاه** (real `inquire`,
+  audited `payment.reconciled`, never a forced status). Admin cancel with reason
+  is on each non-terminal order.
+- **Audit Log search**: `/manage/audit/` (read-only GET, admin only) filters by
+  actor (name/phone/id), exact action, entity (`type:id`, `type`, or id), Jalali
+  date range (`YYYY/MM/DD`, Persian or ASCII digits), and free text; 30 per page;
+  sensitive values/keys are redacted before display. Test it with the
+  `demo.reset`, payout or `payment.reconciled` actions above.
+
+### 8.9 One-click reset from Demo Controls
+
+1. On `/demo/controls/`, scroll to **بازنشانی داده‌های نمایشی**. Type exactly
+   `RESET-DEMO` in the confirmation field and write a non-blank reason. Submit
+   **بازنشانی کامل داده‌های نمایشی**.
+2. Only mock mode + admin can reach this POST. Wrong token, blank reason, wrong
+   method or missing CSRF changes nothing. Live mode/service calls are refused.
+3. On success one PostgreSQL transaction locks the cleared tables, temporarily
+   disables USER triggers on only `ledger_entry`, `ledger_transaction` and
+   `audit_log`, deletes rows with plain FK-ordered `DELETE`s (no
+   `TRUNCATE ... CASCADE`), immediately re-enables those triggers, restores the 8
+   `system_setting` defaults, and calls the real `seed_demo` (including its real
+   completed order and wallet balance). It then re-logs in the same admin phone
+   when that phone is a seeded admin (or clears the session if not) and writes a
+   `demo.reset` Audit Log row with actor, reason and before/after counts.
+4. The database now semantically matches a fresh seed: 8 users, 4 categories, 8
+   products (stock 1, stock 0 and inactive included), seller 0011 available
+   >500,000 from the real order, seller 0013 pending, default demo settings
+   (S1/success/3/5/5 min), all append-only triggers enabled. A second reset
+   produces the same semantic state (no cumulative money/stock changes; the
+   single `demo.reset` row is replaced by the new reset’s row).
+5. Trigger definitions and constraints are never altered or dropped, and a
+   failure rolls back both the deletes and trigger state. Identity sequences and
+   timestamps may continue; the Audit Log keeps the reset entry.
 
 ---
 
 ## Quick checklist before a demo
 
-1. PostgreSQL service is `Running`.
-2. `manage.py migrate` says no migrations to apply.
-3. `manage.py seed_demo` completes; a second run says `created this run: none`.
-4. `manage.py runserver` is running on `127.0.0.1:8000`.
-5. `manage.py run_scheduler` is **not** needed today: it starts with `0 jobs` because the real jobs are BLOCKED BY Phase 3/5. Start it only to prove the honest "0 jobs" message.
-6. `pytest` and `manage.py test` are green; `ruff check .` is green.
-7. `scripts\check_db_guards.sql` shows all guards.
+1. PostgreSQL service is `Running`; `.env` has `PAYMENT_MODE=mock`,
+   `DEV_INBOX_ENABLED=true` and a valid `PAYOUT_ENCRYPTION_KEY`.
+2. `manage.py migrate` reports no pending migrations.
+3. `manage.py seed_demo` completes; a fresh DB reports `users=8 categories=4
+   seller_profiles=3 stores=2 products=8`; a second run says
+   `created this run: none`.
+4. `manage.py runserver` is running on `127.0.0.1:8000`; optionally
+   `manage.py run_scheduler` is running and reports 5 jobs.
+5. `pytest -q -s`, `manage.py test`, `ruff check .`, `manage.py check` (only the
+   intentional `core.W001` if the key is unset) and
+   `makemigrations --check --dry-run` are green; see `PROGRESS.md` for latest
+   counts.
+6. `scripts\check_db_guards.sql` shows all guards.
+7. Use fake identities/IBANs/OTP codes only; never show a real secret, real
+   national ID/IBAN, or `.env` contents on screen.
+8. If the demo state is messy, use the Demo Controls reset above (admin, mock
+   mode) before starting the walkthrough.

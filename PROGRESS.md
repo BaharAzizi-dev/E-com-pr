@@ -208,6 +208,25 @@ but the reset is still audited with that phone. Five checks after step 6
 passed in 74.00s**; `manage.py test` **Ran 408 tests in 61.796s, OK**; `ruff`
 All checks passed; `manage.py check` exit 0 (only intentional `core.W001`
 missing-key warning); `makemigrations --check --dry-run` No changes detected.
+- **Step 7 — docs review (`DEMO_RUNBOOK.md`, `PRESENTATION_NOTES.md`).** Rewrote
+  the runbook and corrected factual claims in the presentation notes to the
+  Phase 9 mock-mode state: real vs simulated table, PostgreSQL/migrate/seed
+  steps with the fresh `users=8 categories=4 seller_profiles=3 stores=2
+  products=8` output and `created this run: none` second run, OTP via
+  `/accounts/otp/request/` → `/dev/inbox/` → `/accounts/otp/verify/?phone=...`,
+  `PAYOUT_ENCRYPTION_KEY` (valid Fernet; missing/invalid gives `core.W001` and
+  the safe UI message), the five real scheduler jobs, report URLs, S1/S2/S3/
+  S4/S5/S6/S10 (no card fields), `MOCK_REFUND_MODE` success/delayed/fail and
+  env precedence, seller wallet/payout details request and admin
+  approve/mark-paid/reject/bank-return flows with fake demo IBAN, Demo
+  Controls and mock-only reset (`RESET-DEMO` + reason), and the scope that is
+  deliberately not built (P1, Phase 10, live adapter, G4 unrun). Removed stale
+  “92 tests”, “0 jobs”, “Phase 3–9 not coded” claims. Docs-only; five checks
+  after step 7 (2026-12-18, sequential): `pytest -q -s` **408 passed, 1
+  warning, 376 subtests passed in 82.88s**; `manage.py test` **Ran 408 tests in
+  74.166s, OK**; `ruff` All checks passed; `manage.py check` exit 0 (only
+  intentional `core.W001`); `makemigrations --check --dry-run` No changes
+  detected.
 
 ## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
 

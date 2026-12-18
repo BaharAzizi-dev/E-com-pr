@@ -179,6 +179,36 @@ reset must change nothing (apart from the required reset Audit Log row).
 
 This design meets every stated limit, so implementation proceeds without asking.
 
+**Step 6 — Demo reset, commit `e631965`.** Implemented the chosen design in
+`core/demo_reset.py` (`reset_demo_data`, `ResetRefused`, `CONFIRMATION_TOKEN='RESET-DEMO'`):
+mock-only re-check, admin check, exact typed confirmation + non-blank reason, one
+PostgreSQL transaction that locks the cleared tables, flushes deferred constraint
+triggers, runs `ALTER TABLE ... DISABLE TRIGGER USER` only on `ledger_entry`,
+`ledger_transaction` and `audit_log` for the plain FK-ordered `DELETE`s, re-enables
+the same triggers immediately in `finally` (and restores the schema's
+`SET CONSTRAINTS ALL DEFERRED`), restores the 8 `system_setting` defaults, calls
+the real `seed_demo` command, then writes the `demo.reset` Audit Log row after
+the triggers are enabled again with actor, reason and before/after counts.
+`/demo/controls/reset/` (`demo_reset`) is POST-only via the mock-registered
+`core/demo_urls.py`/`config/urls.py`; the view re-checks mock+admin, validates
+CSRF/token/reason, re-logs in the same admin phone after the seed or clears the
+session if that phone is not a seeded admin, and still records the typed phone
+in the audit row. The Demo Controls template adds the reset form (typed
+confirmation + reason). No `TRUNCATE ... CASCADE`, no trigger/constraint
+dropped or redefined. `core/tests_demo_reset.py` (5 tests): dirty-state reset
+restores a fresh seed semantically (8 users, 4 categories, 8 products incl.
+stock-1/stock-0/inactive, seller 0011 available > 500,000 from the real order,
+seller 0013 pending, seller 0001 ledger match, default 8 system settings,
+default demo settings, one new `demo.reset` row, triggers enabled) and a second
+reset changes nothing semantically; wrong token/blank reason/CSRF/method change
+nothing; live mode refuses HTTP and service without changes; a seed failure
+rolls back deletes and leaves triggers enabled; a non-seeded admin is logged out
+but the reset is still audited with that phone. Five checks after step 6
+(2026-12-18, sequential): `pytest -q -s` **408 passed, 1 warning, 376 subtests
+passed in 74.00s**; `manage.py test` **Ran 408 tests in 61.796s, OK**; `ruff`
+All checks passed; `manage.py check` exit 0 (only intentional `core.W001`
+missing-key warning); `makemigrations --check --dry-run` No changes detected.
+
 ## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
 
 Branch `feat/phase8-wallet-payouts`, started clean from Phase 7 docs tip `bf0b3e5`.

@@ -16,6 +16,18 @@ class CryptoError(Exception):
     """Encryption is not configured or a stored value cannot be decrypted."""
 
 
+def encryption_key_status():
+    """Return ``ok``, ``missing`` or ``invalid`` without exposing the key."""
+    raw = (os.environ.get(KEY_ENV) or '').strip()
+    if not raw:
+        return 'missing'
+    try:
+        Fernet(raw.encode('ascii'))
+    except (ValueError, TypeError):
+        return 'invalid'
+    return 'ok'
+
+
 def _fernet():
     raw = (os.environ.get(KEY_ENV) or '').strip()
     if not raw:

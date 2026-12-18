@@ -3,6 +3,9 @@
 {% block title %}صف پرداخت فروشندگان{% endblock %}
 {% block content %}
 <h1>صف پرداخت فروشندگان</h1>
+{% if payout_key_problem %}
+<p role="alert">رمزنگاری اطلاعات پرداخت پیکربندی نشده یا نامعتبر است. تا زمانی که متغیر PAYOUT_ENCRYPTION_KEY معتبر تنظیم نشود، ثبت یا تغییر اطلاعات هویتی و شماره شبا ممکن نیست و اطلاعات ذخیره‌شده قابل بازیابی نیست.</p>
+{% endif %}
 <p>
   <a href="{% url 'admin_orders' %}">سفارش‌های مدیر</a> —
   <a href="{% url 'admin_refund_failed' %}">صف بازگشت وجه ناموفق</a>

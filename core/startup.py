@@ -5,9 +5,12 @@ features or the development secret key present. These checks run from
 ``CoreConfig.ready`` so every entry point (runserver, WSGI, ASGI, management
 commands) sees them.
 """
+import logging
 import os
 
 from django.core.exceptions import ImproperlyConfigured
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SECRET_KEY = 'dev-secret-key-change-in-production'
 
@@ -64,4 +67,21 @@ def validate_live_payment_mode(settings_obj=None, environ=None):
     if problems:
         raise ImproperlyConfigured(
             'Refusing to start in live payment mode: ' + '; '.join(problems) + '.'
+        )
+
+
+def log_payout_encryption_warning():
+    """Log a safe startup warning if payout-detail encryption is unusable.
+
+    Never includes the key value or any encrypted/decrypted payout data.
+    """
+    from wallet.crypto import KEY_ENV, encryption_key_status
+
+    status = encryption_key_status()
+    if status != 'ok':
+        logger.warning(
+            'payout encryption key is %s (%s); payout details cannot be '
+            'encrypted or decrypted until a valid key is configured',
+            status,
+            KEY_ENV,
         )

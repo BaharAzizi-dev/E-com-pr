@@ -15,6 +15,7 @@ from accounts.mixins import get_client_ip
 from accounts.permissions import role_required
 from catalog.models import SellerProfile
 from core.settings_reader import get_system_setting
+from wallet.crypto import encryption_key_status
 from wallet.services import (
     DETAILS_PENDING,
     DETAILS_STATUS_LABELS,
@@ -100,6 +101,7 @@ def _seller_wallet_context(user_id):
             get_system_setting('min_payout_amount', 500000) or 0
         ),
         'open_payout': open_payout,
+        'payout_key_problem': encryption_key_status() != 'ok',
     }
 
 
@@ -196,6 +198,7 @@ def _admin_payout_context(user_id):
         'minimum_payout': int(
             get_system_setting('min_payout_amount', 500000) or 0
         ),
+        'payout_key_problem': encryption_key_status() != 'ok',
     }
 
 

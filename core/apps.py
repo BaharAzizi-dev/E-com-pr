@@ -6,6 +6,11 @@ class CoreConfig(AppConfig):
 
     def ready(self):
         # Architecture §11.3: fail startup, not the first payment request.
-        from core.startup import validate_live_payment_mode
+        from core import checks  # noqa: F401  (register system checks)
+        from core.startup import (
+            log_payout_encryption_warning,
+            validate_live_payment_mode,
+        )
 
         validate_live_payment_mode()
+        log_payout_encryption_warning()

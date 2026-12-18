@@ -19,6 +19,9 @@
 
 <section>
   <h2>اطلاعات هویتی و شماره شبا</h2>
+  {% if payout_key_problem %}
+  <p role="alert">رمزنگاری اطلاعات پرداخت پیکربندی نشده یا نامعتبر است. تا زمانی که متغیر PAYOUT_ENCRYPTION_KEY معتبر تنظیم نشود، ثبت یا تغییر اطلاعات هویتی و شماره شبا ممکن نیست و اطلاعات ذخیره‌شده قابل بازیابی نیست.</p>
+  {% endif %}
   <p>وضعیت: {{ details.status_label }}</p>
   {% if details.legal_name %}
   <p>نام قانونی ثبت‌شده: {{ details.legal_name|escape }}</p>

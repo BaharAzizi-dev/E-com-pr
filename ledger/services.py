@@ -335,6 +335,117 @@ def wallet_matches_ledger(seller_id):
     return buckets == -seller_entries_total(seller_id)
 
 
+def all_seller_wallets():
+    """Ledger-backed balances for every seller (admin reports, PRD 5.6)."""
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT seller_id, pending, available, payout_hold, lifetime_paid_out '
+            'FROM v_seller_wallet ORDER BY seller_id'
+        )
+        return [
+            {
+                'seller_id': row[0],
+                'pending': row[1],
+                'available': row[2],
+                'payout_hold': row[3],
+                'lifetime_paid_out': row[4],
+            }
+            for row in cur.fetchall()
+        ]
+
+
+def platform_summary():
+    """Read ``v_platform_summary`` (PRD 5.4/5.6, AC-10)."""
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT fees_earned, fees_pending, gateway_fees, cash_held '
+            'FROM v_platform_summary'
+        )
+        row = cur.fetchone()
+    if row is None:
+        return {
+            'fees_earned': 0,
+            'fees_pending': 0,
+            'gateway_fees': 0,
+            'cash_held': 0,
+        }
+    return {
+        'fees_earned': int(row[0] or 0),
+        'fees_pending': int(row[1] or 0),
+        'gateway_fees': int(row[2] or 0),
+        'cash_held': int(row[3] or 0),
+    }
+
+
+def platform_ledger_figures():
+    """Derive dashboard figures strictly from ledger entries/transactions.
+
+    Formulas (PRD 5.4/5.6, exact definitions in PROGRESS.md):
+    * completed sales volume = ΣA over ``order_completed`` postings, i.e. the
+      positive ``seller_pending`` S plus ``platform_fees_pending`` C+B lines
+      whose sum is S+C+B=A (BR-29);
+    * refunds = ΣA refunded, i.e. ``gateway_cash`` -A on
+      ``refund_before_completion`` postings;
+    * net revenue N = fees_earned - gateway_fees (earned C+B minus all gateway
+      fees G, including fees retained on refunded payments per BR-38);
+    * escrow balance = ``cash_held`` (ledger ``gateway_cash`` sum).
+    """
+    summary = platform_summary()
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT COALESCE(SUM(e.amount), 0), COUNT(DISTINCT t.id) "
+            "FROM ledger_transaction t JOIN ledger_entry e ON e.tx_id = t.id "
+            "WHERE t.event_type = 'order_completed' "
+            "AND e.account IN ('seller_pending', 'platform_fees_pending')"
+        )
+        volume, completed_count = cur.fetchone()
+        cur.execute(
+            "SELECT COALESCE(-SUM(e.amount), 0), COUNT(DISTINCT t.id) "
+            "FROM ledger_transaction t JOIN ledger_entry e ON e.tx_id = t.id "
+            "WHERE t.event_type = 'refund_before_completion' "
+            "AND e.account = 'gateway_cash'"
+        )
+        refunds, refund_count = cur.fetchone()
+        cur.execute(
+            "SELECT COALESCE(SUM(amount), 0) FROM ledger_entry "
+            "WHERE account = 'platform_adjustments'"
+        )
+        adjustments = int(cur.fetchone()[0] or 0)
+    wallets = all_seller_wallets()
+    seller_pending = sum(w['pending'] for w in wallets)
+    seller_available = sum(w['available'] for w in wallets)
+    seller_hold = sum(w['payout_hold'] for w in wallets)
+    seller_total = seller_pending + seller_available + seller_hold
+    fees_earned = summary['fees_earned']
+    fees_pending = summary['fees_pending']
+    gateway_fees = summary['gateway_fees']
+    cash_held = summary['cash_held']
+    # Sum of every ledger entry is zero:
+    # cash_held + gateway_fees - seller_total - fees_pending - fees_earned
+    # + adjustments = 0
+    expected_cash_plus_fees = (
+        seller_total + fees_pending + fees_earned - adjustments
+    )
+    return {
+        **summary,
+        'completed_sales_volume': int(volume or 0),
+        'completed_sales_count': int(completed_count or 0),
+        'refunds_total': int(refunds or 0),
+        'refunds_count': int(refund_count or 0),
+        'net_revenue': fees_earned - gateway_fees,
+        'escrow_balance': cash_held,
+        'seller_pending_total': seller_pending,
+        'seller_available_total': seller_available,
+        'seller_payout_hold_total': seller_hold,
+        'seller_total_liability': seller_total,
+        'platform_adjustments_total': adjustments,
+        'reconciliation_expected': expected_cash_plus_fees,
+        'reconciliation_actual': cash_held + gateway_fees,
+        'reconciled': cash_held + gateway_fees == expected_cash_plus_fees,
+        'wallets': wallets,
+    }
+
+
 def ledger_is_balanced():
     """Return ``True`` when every ledger transaction sums to zero."""
     with connection.cursor() as cur:

@@ -1,0 +1,91 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}داشبورد مالی مدیر{% endblock %}
+{% block content %}
+<h1>داشبورد مالی</h1>
+<p>همهٔ اعداد از دفتر کل (حساب‌های دوطرفه) خوانده می‌شوند؛ هیچ تراز جداگانه‌ای ذخیره نمی‌شود.</p>
+
+<section>
+  <h2>خلاصهٔ مالی</h2>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <tbody>
+        <tr><th scope="row">حجم فروش تکمیل‌شده (A)</th><td>{{ completed_sales_volume|toman }} تومان</td></tr>
+        <tr><th scope="row">تعداد سفارش‌های تکمیل‌شده</th><td>{{ completed_sales_count }}</td></tr>
+        <tr><th scope="row">کمیسیون و کارمزد کسب‌شده (C+B)</th><td>{{ fees_earned|toman }} تومان</td></tr>
+        <tr><th scope="row">کارمزد و کمیسیون در انتظار (C+B)</th><td>{{ fees_pending|toman }} تومان</td></tr>
+        <tr><th scope="row">هزینهٔ کارمزد درگاه (G)</th><td>{{ gateway_fees|toman }} تومان</td></tr>
+        <tr><th scope="row">درآمد خالص (N = C+B−G)</th><td>{{ net_revenue|toman }} تومان</td></tr>
+        <tr><th scope="row">بازپرداخت‌های موفق</th><td>{{ refunds_total|toman }} تومان ({{ refunds_count }} مورد)</td></tr>
+        <tr><th scope="row">موجودی امانی نزد درگاه (gateway_cash)</th><td>{{ escrow_balance|toman }} تومان</td></tr>
+        <tr><th scope="row">جمع بدهی به فروشندگان (در انتظار + قابل برداشت + حساب امانی پرداخت)</th><td>{{ seller_total_liability|toman }} تومان</td></tr>
+        <tr><th scope="row">تعدیل‌های مدیریتی</th><td>{{ platform_adjustments_total|toman }} تومان</td></tr>
+      </tbody>
+    </table>
+  </div>
+  {% if reconciled %}
+  <p role="status">تراز امانی با دفتر کل تطبیق دارد: موجودی نزد درگاه + کارمزد درگاه = بدهی فروشندگان + کارمزد در انتظار + کارمزد کسب‌شده − تعدیل‌ها ({{ reconciliation_actual|toman }} تومان).</p>
+  {% else %}
+  <p role="alert">هشدار: تراز امانی با دفتر کل تطبیق ندارد ({{ reconciliation_actual|toman }} در برابر {{ reconciliation_expected|toman }} تومان).</p>
+  {% endif %}
+</section>
+
+<section>
+  <h2>صف‌های در انتظار</h2>
+  <ul>
+    <li><a href="{% url 'admin_orders' %}#unknown-payments">پرداخت‌های نامشخص: {{ queues.unknown_payments }}</a></li>
+    <li><a href="{% url 'admin_refund_failed' %}">بازپرداخت‌های ناموفق: {{ queues.refund_failed }}</a></li>
+    <li><a href="{% url 'admin_payouts' %}">درخواست‌های پرداخت باز: {{ queues.payout_requested }}</a></li>
+  </ul>
+</section>
+
+<section>
+  <h2>موجودی هر فروشنده</h2>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">شناسهٔ فروشنده</th>
+          <th scope="col">نام فروشنده</th>
+          <th scope="col">فروشگاه</th>
+          <th scope="col">در انتظار تسویه</th>
+          <th scope="col">قابل برداشت</th>
+          <th scope="col">در حساب امانی پرداخت</th>
+          <th scope="col">مجموع پرداخت‌شده</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for row in per_seller %}
+        <tr>
+          <td>{{ row.seller_id }}</td>
+          <td>{{ row.seller_name|escape }}</td>
+          <td>{{ row.store_name|escape }}</td>
+          <td>{{ row.pending|toman }} تومان</td>
+          <td>{{ row.available|toman }} تومان</td>
+          <td>{{ row.payout_hold|toman }} تومان</td>
+          <td>{{ row.lifetime_paid_out|toman }} تومان</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="7">هنوز فروشنده‌ای ثبت نشده است.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>هشدارهای امنیتی (SEC-11)</h2>
+  {% if security_alerts %}
+  <ul>
+    {% for alert in security_alerts %}
+    <li>
+      {{ alert.created_at|jalali }} — {{ alert.action }} — {{ alert.reason }}
+      {% if alert.target_type %}({{ alert.target_type }} #{{ alert.target_id }}){% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>هشدار امنیتی ثبت نشده است.</p>
+  {% endif %}
+</section>
+{% endblock %}

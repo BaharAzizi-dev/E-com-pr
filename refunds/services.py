@@ -22,6 +22,7 @@ from datetime import timedelta
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from core.alerts import notify_security_alerts
 from core.audit import write_audit
 from ledger.services import post_refund_before_completion
 from orders.models import Order, Payment
@@ -141,6 +142,7 @@ def request_refund(order, *, reason, gateway=None, actor_user_id=None):
             },
             reason=reason,
         )
+        notify_security_alerts()
 
     if refund.status == STATUS_SUCCESS:
         return refund

@@ -16,6 +16,7 @@ from django.views.decorators.csrf import csrf_protect
 
 from accounts.permissions import role_required
 from cart.services import cart_summary
+from core.alerts import list_security_alerts
 from core.settings_reader import get_system_setting
 from orders.checkout import (
     CALLBACK_PATH,
@@ -425,7 +426,11 @@ def admin_orders(request):
     return render(
         request,
         'orders/admin_orders.html',
-        {'orders': orders, 'failed_count': failed_count},
+        {
+            'orders': orders,
+            'failed_count': failed_count,
+            'security_alerts': list_security_alerts(),
+        },
     )
 
 

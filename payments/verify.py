@@ -21,6 +21,7 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
+from core.alerts import notify_security_alerts
 from core.audit import write_audit
 from inventory.models import StockReservation
 from inventory.services import commit_reservation
@@ -153,6 +154,7 @@ def _mark_failed(payment, *, ip, reason='not_paid'):
         write_payment_event(locked.id, 'verify', {'status': 'not_paid'})
         order = Order.objects.select_for_update().get(pk=locked.order_id)
         _mirror_axis(order, 'failed')
+    notify_security_alerts()
     return locked
 
 

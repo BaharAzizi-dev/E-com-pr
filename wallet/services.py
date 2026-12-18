@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from accounts.mixins import has_role
 from catalog.models import SellerProfile
+from core.alerts import notify_security_alerts
 from core.audit import write_audit
 from core.persian import normalize_digits
 from core.settings_reader import get_system_setting
@@ -208,6 +209,8 @@ def submit_payout_details(seller_user, *, legal_name, national_id, iban, ip=None
             ip=ip,
             requires_reason=True,
         )
+        if changed:
+            notify_security_alerts()
     return profile
 
 

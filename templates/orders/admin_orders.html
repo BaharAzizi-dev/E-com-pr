@@ -8,6 +8,19 @@
   ·
   <a href="{% url 'admin_seller_applications' %}">درخواست‌های فروشندگی</a>
 </p>
+{% if security_alerts %}
+<section>
+  <h2>هشدارهای امنیتی</h2>
+  <ul>
+    {% for alert in security_alerts %}
+    <li>
+      {{ alert.created_at }} — {{ alert.action }} — {{ alert.reason }}
+      {% if alert.target_type %}({{ alert.target_type }} #{{ alert.target_id }}){% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
 <div class="table-wrap">
 <table border="1" cellpadding="4">
   <tr>

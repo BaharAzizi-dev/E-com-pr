@@ -41,6 +41,7 @@ from django.utils import timezone
 
 from cart.models import Cart, CartItem
 from cart.services import cart_summary
+from core.alerts import notify_security_alerts
 from core.money import breakdown, invariant_holds
 from core.settings_reader import get_system_setting
 from inventory.models import StockReservation
@@ -355,6 +356,7 @@ def _compensate(order, payment, *, reason='gateway_unavailable'):
         transition_order(
             locked_order, 'cancelled', actor_type='system', reason=reason
         )
+    notify_security_alerts()
 
 
 def _replay(order):
@@ -474,6 +476,7 @@ def _fail_attempt(payment, order):
         if locked_order.payment_status == 'initiated':
             locked_order.payment_status = 'failed'
             locked_order.save(update_fields=['payment_status'])
+    notify_security_alerts()
 
 
 def retry_payment(user_id, *, order_id, callback_url):

@@ -355,13 +355,13 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 queues, audit-log search or orders/payments page exist. **BLOCKED BY Phase 9** (and by
 Phases 4–8 for the data they would display).
 
-- [ ] Seller: orders list with status, `P`, `C`, `S`
-- [ ] Seller: wallet summary and payout requests with status and bank reference
-- [ ] Seller report totals equal ledger totals for that `seller_id`; tampering with `seller_id` returns only own data (AC-10)
-- [ ] Admin dashboard: completed sales volume, earned commission and fees, pending fees, gateway fees, net revenue, refunds, escrow balance
-- [ ] Admin queues: unknown payments, `refund_failed`, payout requests; per-seller balances — **PARTIAL (2026-12-17):** `/manage/refunds/` lists failed refunds with a reasoned retry action, `unknown` payment alerts are audited, and Phase 8 `/manage/payouts/` lists payout requests with per-seller wallet totals and approval state (`wallet/tests_views.py::AdminPayoutQueueViewTests`). **Remaining Phase 9 work:** the consolidated reports/financial dashboard and audit-log/orders/payments pages.
+- [x] Seller: orders list with status, `P`, `C`, `S` — `/sell/orders/` (`orders/views.py::seller_orders`, `templates/orders/seller_orders.html`), tested in `wallet/tests_seller_reports.py` (step 1, commit `0484c50`)
+- [x] Seller: wallet summary and payout requests with status and bank reference — `/sell/wallet/` (`wallet/views.py`, `templates/wallet/seller_wallet.html`), tested in `wallet/tests_seller_reports.py` and `wallet/tests_views.py`
+- [x] Seller report totals equal ledger totals for that `seller_id`; tampering with `seller_id` returns only own data (AC-10) — `wallet/tests_seller_reports.py::test_ac10_totals_match_ledger_and_tampered_seller_id_is_ignored`
+- [x] Admin dashboard: completed sales volume, earned commission and fees, pending fees, gateway fees, net revenue, refunds, escrow balance — `/manage/reports/` (`reports/services.py`, `templates/reports/financial_dashboard.html`), formulas and reconciliation in `PROGRESS.md`, `reports/tests.py` (step 2, commit `7aa49d5`)
+- [x] Admin queues: unknown payments, `refund_failed`, payout requests; per-seller balances — **DONE (2026-12-18):** `/manage/refunds/` lists failed refunds with reasoned retry; `/manage/payouts/` lists payout requests with per-seller wallet totals/approval state; `/manage/orders/#unknown-payments` lists unknown payments with per-payment real-inquiry retry (`orders/tests_admin.py`, step 3); `/manage/reports/` consolidates queues and per-seller balances (`reports/tests.py`)
 - [ ] Audit Log search and filter
-- [ ] Admin orders and payments page shows the three status axes and event history
+- [x] Admin orders and payments page shows the three status axes and event history — `/manage/orders/` with axis/seller filters, pagination, order status history, payments and payment events; `orders/tests_admin.py` (step 3, commit `79a92e2`)
 
 **Demo tooling (mock mode only)**
 
@@ -396,7 +396,7 @@ immutability triggers plus `stock_bounds` and `one_paid_payment_per_order` were 
 
 - [x] Phone numbers, rooms and identity never on public pages (PRV-01) — evidence 2026-12-02: I searched the public templates (`templates/`, `templates/catalog/`) and found no `dorm`, `room`, `identity`, `national` or `delivery_contact` fields; the seller application status page shows status/reason/date only, and `catalog/tests.py::test_prv01_dorm_hidden` asserts the dorm value never appears on the public or non-admin responses it checks. Phone numbers appear only on admin-gated pages (e.g. admin sessions). **Caveat:** this is a code/template check, not a full penetration test.
 - [x] Delivery info only to the order's parties from `accepted` (PRV-02) — `buyer_order_detail` reveals `store.delivery_instructions`/`delivery_contact` only to the owning buyer and only from `accepted`; the seller owns the values through their store. `orders/tests_fulfilment.py` proves an unrelated buyer gets 404 and the pre-accept page omits them.
-- [ ] Seller reports show only the buyer's display name (PRV-04) — **BLOCKED BY Phase 9**: no seller reports exist yet.
+- [x] Seller reports show only the buyer's display name (PRV-04) — **DONE (2026-12-18):** `/sell/orders/` and `/sell/wallet/` show buyer display name with `—` fallback and never phone/`buyer_note`; `wallet/tests_seller_reports.py::test_prv04_buyer_display_name_only_never_phone`
 - [x] Rules page and plain-language notice of data collected (PRV-06, BR-41) — evidence 2026-12-02 re-check: `/rules/` renders `templates/rules.html` (data notice, cancellation/refund table, delivery/privacy text), linked from the footer in `templates/base.html`; `core/tests_rules.py` passes.
 
 **Non-functional**

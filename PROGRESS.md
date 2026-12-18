@@ -35,6 +35,51 @@ Work log (one commit per item, each with tests; Phase 8 tests kept):
 
 Full five-check re-run after item 10 (2026-12-18): `pytest -q -s` **377 passed, 1 warning, 370 subtests passed**; `manage.py test` **Found 377 / Ran 377, OK**; `ruff` flagged one style issue in `wallet/tests_ac02.py` (fixed in `bed924b`; `ruff check` then passed); `manage.py check` exit 0 (reports only the intentional `core.W001` missing-key warning in this dev environment); `makemigrations --check --dry-run` no changes. The style fix was re-tested with `pytest wallet/tests_ac02.py` (4 passed, 6 subtests). A final full five-check run is recorded with the Phase 9 work log below.
 
+## Phase 9 — reports and demo tooling — IN PROGRESS (2026-12-18)
+
+Branch `feat/phase9-reports-demo-tools`, started from Phase 8 docs/step-0b tip `e9fd935`.
+Build order and scope are in PRD 12.3/12.5/12.6/12.7 and the Phase 9 work log below.
+
+### Phase 9 work log
+
+- **Step 1 — seller reports, commit `0484c50`.** Extended the existing seller wallet page
+  `/sell/wallet/` and seller orders page `/sell/orders/` instead of adding parallel pages:
+  seller orders list shows three status axes, `P`/`C`/`S` amounts, buyer **display name
+  only** (blank falls back to `—`, never phone; `buyer_note` is not shown on the wallet),
+  and links to the wallet; the wallet page shows wallet summary (pending/available/payout
+  hold/paid-out from `v_seller_wallet`), per-order commission/net, payout requests with
+  status and bank reference, and links to seller orders. `seller_id` comes only from the
+  logged-in user; query/header `seller_id` tampering is ignored. `wallet/tests_seller_reports.py`
+  (2 tests) proves AC-10 totals equal the ledger for that `seller_id`, tampering shows only
+  own data, another seller's orders/wallet stay hidden, and PRV-04 buyer display-name/phone
+  behaviour.
+- **Step 2 — admin financial dashboard, commit `7aa49d5`.** New read-only `reports` app
+  (`/manage/reports/`, admin only) backed by `ledger.services.platform_summary`,
+  `platform_ledger_figures`, `all_seller_wallets`; template shows completed sales volume,
+  earned commission/fees, pending fees, gateway fees, net revenue, refunds, escrow
+  balance, per-seller balances, queue counts and SEC-11 alerts. Formulas (PRD 5.4):
+  - `completed_sales_volume = Σ ledger_entry.amount where tx.event_type='order_completed' and account IN ('seller_pending','platform_fees_pending')` (= `S + C + B = A`); `completed_sales_count = COUNT(DISTINCT order_completed tx)`.
+  - `refunds_total = Σ -ledger_entry.amount where tx.event_type='refund_before_completion' and account='gateway_cash'` (= `A` refunded); `refunds_count = COUNT(DISTINCT refund tx)`.
+  - `fees_earned`, `fees_pending`, `gateway_fees`, `cash_held` come directly from `v_platform_summary`; `net_revenue = fees_earned - gateway_fees` (earned `C + B` minus all `G`, including retained refund fees per BR-38); `escrow_balance = cash_held`; `platform_adjustments_total = SUM(account='platform_adjustments')`.
+  - Reconciliation identity: `cash_held + gateway_fees == seller_total_liability + fees_pending + fees_earned - platform_adjustments_total`, where `seller_total_liability = Σ v_seller_wallet(pending + available + hold)`; every ledger transaction sums to zero.
+  - `reports/tests.py` (3 tests) builds a multi-seller scenario (completed order, paid pending, refunded order, payout hold, paid payout, rejected payout, bank-returned payout): completed volume 2,400,000; fees earned 120,000; pending fees 60,000; gateway fees 48,000; net revenue 72,000; refunds 1,200,000; cash held 2,952,000; seller A pending 1,140,000 / available 540,000 / hold 600,000 / lifetime paid 0; seller B available 540,000 / lifetime paid 600,000; reconciled identity true; all ledger transactions zero; page admin-only, POST 405, anonymous redirect.
+- **Step 3 — admin orders/payments page, commit `79a92e2`.** Extended `/manage/orders/`
+  (admin only): filters by status across all three axes and by seller (id or store name),
+  pagination 20/page preserving filters, per-order history (`order_status_history`) with
+  payments (`payment`) and payment events (`payment_event`, raw SQL parameterized) in
+  keyboard-accessible `<details>`, plus the unknown-payments queue `#unknown-payments`.
+  P0 decision implemented: **per-payment retry now** — POST
+  `/manage/payments/<id>/reconcile/` calls `payments.reconciliation.reconcile_payment`
+  which locks the row, calls the real gateway `inquire`, and applies the answer through the
+  same locked `_apply_inquiry`/`_commit_paid`/`_mark_failed` helpers; it never sets status
+  from the request, is a no-op on non-reconcilable rows, records `payment.reconciled` in
+  the Audit Log with actor, before/after status and inquiry result, and shows a message.
+  Tests `orders/tests_admin.py` (6 tests): axis/seller filters + pagination; event history;
+  admin-only/read-only/CSRF; unknown queue → admin retry through real inquiry → paid with
+  one balanced ledger set and audit; unreachable inquiry keeps `unknown` and records
+  `error`; buyer/seller 404, GET 405, CSRF 403, unknown id 404.
+  Five checks after step 3 (2026-12-18, sequential): `pytest -q -s` **388 passed, 1 warning, 370 subtests passed in 61.25s**; `manage.py test` **Ran 388 tests in 57.289s, OK**; `ruff` All checks passed; `manage.py check` exit 0 (only intentional `core.W001` missing-key warning); `makemigrations --check --dry-run` No changes detected.
+
 ## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
 
 Branch `feat/phase8-wallet-payouts`, started clean from Phase 7 docs tip `bf0b3e5`.

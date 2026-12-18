@@ -19,7 +19,21 @@ in `AUDIT.md` §3.3, now labelled as historical with the 3 → 5 (+2) note. No c
 
 ### STEP 0b fixes
 
-(work log appended per commit below)
+Work log (one commit per item, each with tests; Phase 8 tests kept):
+
+- **Item 1 (docs count):** verified from real runner output (`wallet/tests.py` 25, `core/tests_seed.py` 5, git `bf0b3e5` had 3 seed tests) and annotated the historical `AUDIT.md` §3.3 snapshot; docs already otherwise correct. Commit `a1ac9c7`.
+- **Item 2 (AC-02):** `wallet/tests_ac02.py` adds four explicitly named `test_ac02_*` tests (pending/unapproved seller cannot create store; payout without approved identity/IBAN rejected clearly; invalid IBAN rejected; details change while request open/reapproval audit), reusing existing helpers. Commit `5b653f3`; style follow-up `bed924b`.
+- **Item 3 (T-20):** `wallet/tests_t20.py` adds two `test_t20_*` tests proving Received and auto-complete release `S` pending→available exactly once while a payout hold stays open on the same seller, and pending+available+hold equals the seller's ledger entry sum before/after. Commit `86af380`.
+- **Item 4 (AC-09):** `AC09_EVIDENCE.md` line-by-line table with exact test names; `wallet/tests_ac09.py` covers the partly proven line; P1 `disputed` remains unticked. Commit `3e2a847`.
+- **Item 5 (missing/invalid `PAYOUT_ENCRYPTION_KEY`):** `wallet/crypto.py::encryption_key_status` returns only `ok`/`missing`/`invalid`; seller wallet and admin payout pages show a clear safe Persian message and never print the key or plaintext details; submit/details and seed do not 500 or leak. Startup logs a key-free warning (`core/startup.py::log_payout_encryption_warning`) and Django system check `core.W001` (`core/checks.py`) makes the missing/invalid key visible. Tests `wallet/tests_missing_key.py` (8 tests). Commit `1a720b0`.
+- **Item 6 (live mode simulated payout):** admin template hides the simulated label/hint in live mode; `mark_payout_paid` rejects empty references and any `DEMO-…` reference when `PAYMENT_MODE=live`; live HTTP POST requires a real bank reference. Tests `wallet/tests_live_sim.py` (3 tests). Commit `fb2935d`.
+- **Item 7 (dead code):** removed unused `wallet/services.py::_require_approved_seller`; existing unapproved/non-seller payout tests still pass. Commit `05b03ff`.
+- **Item 8 (encoding hygiene):** stripped UTF-8 BOM from 12 tracked `.py/.html/.md` files (no mojibake found); added `scripts/check_encoding.py` (fails on BOM, invalid UTF-8, mojibake markers across `.py/.html/.md/.sql`) and `core/tests_encoding.py` (2 tests). Commit `60d9357`.
+- **Item 9 (AC-01 security event):** `accounts/permissions.py::role_required` now writes `security.role_mismatch` Audit Log row for authenticated wrong-role requests, with no personal data, keeping the same 404; anonymous still redirects to login with no row. Tests `accounts/tests_role_mismatch.py` (5 tests: buyer on seller page, seller on admin page, admin on seller page, repeats, anonymous). Commit `98c721e`.
+- **Item 10 (SEC-11 alerts):** `core/alerts.py` defines named design constants (not PRD facts): payout-details changes >3 in 24h per seller, failed payments >3 in 24h per buyer, refunds >5 in 24h platform-wide; alerts are `audit_log` rows `security.alert.*` with only counts/threshold/window and a dedupe key. Events call best-effort evaluation; admin `/manage/orders/` lists recent alerts (admin only). Boundary tests `core/tests_alerts.py` (5 tests: each strict `>` boundary, dedupe, no personal data, admin-only list). Commit `7984825`.
+- **Item 11 (other findings):** no additional Phase 8 defects beyond items 1–10 were found during verification; no P1/Phase 10 work was built.
+
+Full five-check re-run after item 10 (2026-12-18): `pytest -q -s` **377 passed, 1 warning, 370 subtests passed**; `manage.py test` **Found 377 / Ran 377, OK**; `ruff` flagged one style issue in `wallet/tests_ac02.py` (fixed in `bed924b`; `ruff check` then passed); `manage.py check` exit 0 (reports only the intentional `core.W001` missing-key warning in this dev environment); `makemigrations --check --dry-run` no changes. The style fix was re-tested with `pytest wallet/tests_ac02.py` (4 passed, 6 subtests). A final full five-check run is recorded with the Phase 9 work log below.
 
 ## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
 

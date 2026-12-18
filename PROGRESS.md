@@ -1,5 +1,26 @@
 # PROGRESS
 
+## Phase 9 — reports and demo tooling — STEP 0 verification, 2026-12-18
+
+Branch `feat/phase8-wallet-payouts`, working tree at `d02f102`, no Phase 9 branch existed.
+All five checks were run sequentially on the clean tree and matched the Phase 8 report:
+`pytest -q -s` **347 passed, 1 warning, 358 subtests passed** (`T-02 100/100`, `AC-03 20/20`);
+`manage.py test` **Found 347 / Ran 347, OK**; `ruff` all checks passed; `check` no issues;
+`makemigrations --check --dry-run` no changes. All 15 cited Phase 8 tests were re-run
+individually by exact node id (each passed), the Phase 8 test diff `bf0b3e5..d02f102` showed
+no deleted/skipped/weakened tests, secret/history scans found no real key/IBAN/national ID,
+`.env` is untracked and `.env.example` carries only the placeholder.
+
+Real runner counts for STEP 0b item 1: `wallet/tests.py` collects **25** tests (9 + 6 + 7 + 3),
+not 24; `core/tests_seed.py` collects **5** tests, and `git show bf0b3e5:core/tests_seed.py`
+had 3, so Phase 8 gained **2** (not 3). The current Phase 8 statements in `PROGRESS.md` and
+`AUDIT.md` already say 25 and 5; the only misleading rows were historical 2026-12-02 snapshots
+in `AUDIT.md` §3.3, now labelled as historical with the 3 → 5 (+2) note. No code changed.
+
+### STEP 0b fixes
+
+(work log appended per commit below)
+
 ## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
 
 Branch `feat/phase8-wallet-payouts`, started clean from Phase 7 docs tip `bf0b3e5`.

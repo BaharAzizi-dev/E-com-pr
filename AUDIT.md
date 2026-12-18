@@ -542,6 +542,12 @@ startable and the OTP flow is also covered by an automated test.
 
 ### 3.3 Results (fresh run, 2026-12-02)
 
+> **Historical snapshot.** These counts are from 2026-12-02 (before Phases 6–8). Later
+> phases added test files and tests; see `PROGRESS.md` for current results. In particular
+> `core/tests_seed.py` had 3 tests here and has **5** after Phase 8 added
+> `test_demo_wallet_balance_comes_from_a_real_completed_order` and
+> `test_second_run_does_not_recreate_or_move_wallet_money` (real runner: 3 → 5, +2).
+
 **`pytest` → 92 passed, 0 failed, 1 warning.** The warning is the expected
 `PIL DecompressionBombWarning` from `catalog/tests.py::ImageTests::test_reject_bad_images`
 (the test deliberately uploads a 6000×6000 image). Exit code 0.
@@ -567,7 +573,7 @@ Full test inventory (pytest collection on 2026-12-02):
 | `core/tests_rules.py` | 2 |
 | `core/tests_scheduler.py` | 3 |
 | `core/tests_security.py` | 2 |
-| `core/tests_seed.py` | 3 |
+| `core/tests_seed.py` | 3 (historical; 5 after Phase 8) |
 | `core/tests_startup.py` | 10 |
 | **Total** | **92** |
 

@@ -456,10 +456,14 @@ wrong-role requests write `security.role_mismatch` with no personal data and the
 thresholds (`core/alerts.py`, `core/tests_alerts.py`) and listed admin-only. Full suite
 at this point: **377 tests, 370 subtests** (Django 377 OK).
 
-### Reports and demo tooling (F-16, F-17) — **PARTLY DONE** (was NOT STARTED; seed data now exists, re-verified 2026-12-02)
+### Reports and demo tooling (F-16, F-17) — **IN PROGRESS (Phase 9)**
 
-- Reports: no seller/admin report pages, no financial dashboard, no audit-log search UI.
-  **BLOCKED BY Phase 9** (and by Phases 4–8 for the data).
+- Reports: seller order/wallet reports (step 1), ledger-derived admin financial
+  dashboard (step 2), admin orders/payments page with per-payment real-inquiry retry
+  (step 3) and admin Audit Log search/filter with redaction (step 4) are implemented
+  and tested (`wallet/tests_seller_reports.py`, `reports/tests.py`,
+  `orders/tests_admin.py`, `reports/tests_audit.py`). Demo Controls/reset remain in
+  progress; P1 report items (CSV export F-27, data-health page) deliberately not built.
 - Demo tooling: **no Demo Controls page**, no "run jobs now", no reset, no mock-refund
   switch. **BLOCKED BY Phase 9 / Phases 4 and 7.**
 - **Seed data: DONE (new).** `manage.py seed_demo` on a fresh database created

@@ -79,6 +79,27 @@ Build order and scope are in PRD 12.3/12.5/12.6/12.7 and the Phase 9 work log be
   one balanced ledger set and audit; unreachable inquiry keeps `unknown` and records
   `error`; buyer/seller 404, GET 405, CSRF 403, unknown id 404.
   Five checks after step 3 (2026-12-18, sequential): `pytest -q -s` **388 passed, 1 warning, 370 subtests passed in 61.25s**; `manage.py test` **Ran 388 tests in 57.289s, OK**; `ruff` All checks passed; `manage.py check` exit 0 (only intentional `core.W001` missing-key warning); `makemigrations --check --dry-run` No changes detected.
+- **Step 4 — Audit Log search/filter, commit `0514cd0`.** `/manage/audit/` (`reports/audit.py::audit_log_search`,
+  admin only, GET-only; POST/HEAD 405) filters by actor (display name,
+  normalized phone, user id), exact action (dropdown of distinct actions), entity
+  (`type:id`, `type` alone or numeric id) and Jalali date range (`date_from` /
+  `date_to` parsed by `core/persian.py::parse_jalali_date`, accepting Persian/ASCII
+  digits and `YYYY/MM/DD` or `YYYY-MM-DD`; invalid dates show an error, never a
+  500), plus free text across action/reason/target type/before/after JSON;
+  30 rows per page with filters preserved in pagination links. Reason and
+  before/after JSON are redacted before display: sensitive keys
+  (`national`, `iban`, `enc`, `key`, `secret`, `token`, `password`, `cvv`,
+  `card`, `pan`) become `***`, as do 10-digit national IDs, `IR`+24-digit IBANs
+  and credential-like `key=…`/`secret=…` strings. Templates extend
+  `templates/reports/audit_log.html` (RTL, Jalali dates via `to_jalali`, no
+  edit/delete form), linked from admin nav and the admin orders page.
+  `reports/tests_audit.py` (5 tests): every filter + Jalali dates; helper and
+  Persian digits; pagination preserving filters; no plaintext fake national
+  ID/IBAN/key shown; admin-only read-only GET-only with wrong-role 404 and
+  anonymous redirect. Five checks after step 4 (2026-12-18, sequential):
+  `pytest -q -s` **393 passed, 1 warning, 370 subtests passed in 61.13s**;
+  `manage.py test` **Ran 393 tests in 56.250s, OK**; `ruff` All checks passed;
+  `manage.py check` exit 0 (only intentional `core.W001`); `makemigrations --check --dry-run` No changes detected.
 
 ## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
 

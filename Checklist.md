@@ -360,7 +360,7 @@ Phases 4–8 for the data they would display).
 - [x] Seller report totals equal ledger totals for that `seller_id`; tampering with `seller_id` returns only own data (AC-10) — `wallet/tests_seller_reports.py::test_ac10_totals_match_ledger_and_tampered_seller_id_is_ignored`
 - [x] Admin dashboard: completed sales volume, earned commission and fees, pending fees, gateway fees, net revenue, refunds, escrow balance — `/manage/reports/` (`reports/services.py`, `templates/reports/financial_dashboard.html`), formulas and reconciliation in `PROGRESS.md`, `reports/tests.py` (step 2, commit `7aa49d5`)
 - [x] Admin queues: unknown payments, `refund_failed`, payout requests; per-seller balances — **DONE (2026-12-18):** `/manage/refunds/` lists failed refunds with reasoned retry; `/manage/payouts/` lists payout requests with per-seller wallet totals/approval state; `/manage/orders/#unknown-payments` lists unknown payments with per-payment real-inquiry retry (`orders/tests_admin.py`, step 3); `/manage/reports/` consolidates queues and per-seller balances (`reports/tests.py`)
-- [ ] Audit Log search and filter
+- [x] Audit Log search and filter — **DONE (2026-12-18):** `/manage/audit/` (`reports/audit.py::audit_log_search`), actor/action/entity/Jalali date/free-text filters, 30/page, read-only and admin only, outputs redacted (no plaintext national ID/IBAN/key); `reports/tests_audit.py` (step 4, commit `0514cd0`)
 - [x] Admin orders and payments page shows the three status axes and event history — `/manage/orders/` with axis/seller filters, pagination, order status history, payments and payment events; `orders/tests_admin.py` (step 3, commit `79a92e2`)
 
 **Demo tooling (mock mode only)**

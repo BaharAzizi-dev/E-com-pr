@@ -2,7 +2,8 @@
 {% load persian_tags %}
 {% block title %}کیف پول فروشنده{% endblock %}
 {% block content %}
-<h1>کیف پول فروشنده</h1>
+<h1>کیف پول و گزارش فروشنده</h1>
+<p><a href="{% url 'seller_orders' %}">مشاهدهٔ سفارش‌های فروش و پذیرش/تحویل</a></p>
 
 <section>
   <h2>موجودی‌ها (بر پایه دفتر کل)</h2>
@@ -77,6 +78,7 @@
       <thead>
         <tr>
           <th scope="col">سفارش</th>
+          <th scope="col">خریدار</th>
           <th scope="col">وضعیت سفارش</th>
           <th scope="col">وضعیت پرداخت</th>
           <th scope="col">مبلغ خرید (P)</th>
@@ -89,6 +91,7 @@
       {% for order in orders %}
         <tr>
           <td>{{ order.order_number }}</td>
+          <td>{{ order.buyer_display_name|escape }}</td>
           <td>{{ order.order_status_label }}</td>
           <td>{{ order.payment_status_label }}</td>
           <td>{{ order.subtotal_p|toman }} تومان</td>
@@ -97,7 +100,7 @@
           <td>{{ order.created_at|jalali }}</td>
         </tr>
       {% empty %}
-        <tr><td colspan="7">هنوز سفارشی ثبت نشده است.</td></tr>
+        <tr><td colspan="8">هنوز سفارشی ثبت نشده است.</td></tr>
       {% endfor %}
       </tbody>
     </table>

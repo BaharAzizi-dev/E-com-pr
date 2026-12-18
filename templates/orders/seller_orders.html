@@ -4,6 +4,7 @@
 {% block content %}
 <h1>سفارش‌های فروش</h1>
 <p>فقط سفارش‌های پرداخت‌شدهٔ فروشگاه شما اینجا نمایش داده می‌شوند (BR-13).</p>
+<p><a href="{% url 'seller_wallet' %}">گزارش کیف پول، کمیسیون و درخواست‌های پرداخت</a></p>
 
 {% if not orders %}<p>هنوز سفارش پرداخت‌شده‌ای ندارید.</p>{% endif %}
 
@@ -15,7 +16,7 @@
     <tr><th scope="col">وضعیت سفارش</th><td>{{ order.order_status_label }}</td></tr>
     <tr><th scope="col">وضعیت پرداخت</th><td>{{ order.payment_status_label }}</td></tr>
     <tr><th scope="col">وضعیت تسویه</th><td>{{ order.settlement_status_label }}</td></tr>
-    <tr><th scope="col">خریدار</th><td>{{ order.buyer.display_name|default:order.buyer.phone }}</td></tr>
+    <tr><th scope="col">خریدار</th><td>{{ order.buyer.display_name|default:'—'|escape }}</td></tr>
     <tr><th scope="col">مبلغ کل</th><td>{{ order.amount_a|toman }} تومان</td></tr>
     <tr><th scope="col">سهم شما</th><td>{{ order.seller_net_s|toman }} تومان</td></tr>
     <tr><th scope="col">تاریخ ثبت</th><td>{{ order.created_at|jalali }}</td></tr>

@@ -74,6 +74,9 @@ def _seller_wallet_context(user_id):
     )
     orders = list(seller_orders(user_id))
     for order in orders:
+        # PRV-04: seller reports carry only the buyer's public display name,
+        # never their phone, room or delivery contact.
+        order.buyer_display_name = order.buyer.display_name or '—'
         order.order_status_label = ORDER_STATUS_LABELS.get(
             order.order_status, order.order_status
         )

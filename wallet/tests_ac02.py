@@ -104,9 +104,8 @@ class Ac02SellerOnboardingAndPayoutTests(WalletTestCaseBase):
             iban[:-1] + str((int(iban[-1]) + 1) % 10),  # broken check digits
         ]
         for value in invalid_values:
-            with self.subTest(value=value):
-                with self.assertRaises(WalletError):
-                    normalize_iban(value)
+            with self.subTest(value=value), self.assertRaises(WalletError):
+                normalize_iban(value)
         # The service validation path rejects the same input and saves nothing.
         with self.assertRaises(WalletError):
             submit_payout_details(

@@ -1,0 +1,108 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}جست‌وجوی تاریخچهٔ حسابرسی{% endblock %}
+{% block content %}
+<h1>تاریخچهٔ حسابرسی</h1>
+<p>
+  <a href="{% url 'admin_reports' %}">داشبورد مالی</a>
+  —
+  <a href="{% url 'admin_orders' %}">سفارش‌ها و پرداخت‌ها</a>
+</p>
+<p>این صفحه فقط خواندنی است؛ رکوردهای Audit Log از برنامه قابل ویرایش یا حذف نیستند. مقادیر حساس (کد ملی، شبا، کلید و توکن) پیش از نمایش ماسک می‌شوند.</p>
+
+{% if errors %}
+<ul role="alert">
+  {% for error in errors %}<li>{{ error }}</li>{% endfor %}
+</ul>
+{% endif %}
+
+<section aria-labelledby="audit-filter-heading">
+  <h2 id="audit-filter-heading">فیلتر و جست‌وجو</h2>
+  <form method="get" action="{% url 'admin_audit_log' %}" class="search-form">
+    <p>
+      <label for="audit-actor">کاربر انجام‌دهنده (نام، شماره یا شناسه)</label>
+      <input id="audit-actor" type="text" name="actor" value="{{ filters.actor }}">
+    </p>
+    <p>
+      <label for="audit-action">عملیات</label>
+      <select id="audit-action" name="action">
+        <option value="">همهٔ عملیات‌ها</option>
+        {% for item in actions %}
+        <option value="{{ item }}"{% if item == filters.action %} selected{% endif %}>{{ item }}</option>
+        {% endfor %}
+      </select>
+    </p>
+    <p>
+      <label for="audit-entity">موجودیت (نوع یا نوع:شناسه، مثلاً payment:12)</label>
+      <input id="audit-entity" type="text" name="entity" value="{{ filters.entity }}">
+    </p>
+    <p>
+      <label for="audit-from">از تاریخ (شمسی، مثلاً ۱۴۰۵/۰۹/۲۷)</label>
+      <input id="audit-from" type="text" name="date_from" value="{{ filters.date_from }}" placeholder="1405/09/27" inputmode="numeric">
+    </p>
+    <p>
+      <label for="audit-to">تا تاریخ (شمسی)</label>
+      <input id="audit-to" type="text" name="date_to" value="{{ filters.date_to }}" placeholder="1405/09/27" inputmode="numeric">
+    </p>
+    <p>
+      <label for="audit-q">متن آزاد (عملیات، دلیل، وضعیت قبل/بعد)</label>
+      <input id="audit-q" type="text" name="q" value="{{ filters.q }}">
+    </p>
+    <p>
+      <button type="submit">جست‌وجو</button>
+      <a href="{% url 'admin_audit_log' %}">حذف فیلترها</a>
+    </p>
+  </form>
+</section>
+
+<section aria-labelledby="audit-results-heading">
+  <h2 id="audit-results-heading">نتایج</h2>
+  <p>نمایش {{ page_obj.start_index }} تا {{ page_obj.end_index }} از {{ paginator.count }} رکورد.</p>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">زمان</th>
+          <th scope="col">انجام‌دهنده</th>
+          <th scope="col">عملیات</th>
+          <th scope="col">موجودیت</th>
+          <th scope="col">دلیل</th>
+          <th scope="col">وضعیت قبل</th>
+          <th scope="col">وضعیت بعد</th>
+          <th scope="col">IP</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td>{{ row.created_at|jalali }}</td>
+          <td>{{ row.actor_label }}{% if row.actor_phone and row.actor_phone != row.actor_label %} ({{ row.actor_phone }}){% endif %}</td>
+          <td>{{ row.action }}</td>
+          <td>{% if row.target_type %}{{ row.target_type }}{% if row.target_id is not None %}:{{ row.target_id }}{% endif %}{% else %}—{% endif %}</td>
+          <td>{{ row.reason|default:'—' }}</td>
+          <td>{% if row.before_display %}<pre>{{ row.before_display }}</pre>{% else %}—{% endif %}</td>
+          <td>{% if row.after_display %}<pre>{{ row.after_display }}</pre>{% else %}—{% endif %}</td>
+          <td>{{ row.ip|default:'—' }}</td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="8">رکوردی با این فیلترها یافت نشد.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if paginator.num_pages > 1 %}
+  <nav aria-label="صفحه‌بندی تاریخچهٔ حسابرسی">
+    <p>
+      {% if page_obj.has_previous %}
+      <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">صفحهٔ قبلی</a>
+      {% endif %}
+      صفحهٔ {{ page_obj.number }} از {{ paginator.num_pages }}
+      {% if page_obj.has_next %}
+      <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">صفحهٔ بعدی</a>
+      {% endif %}
+    </p>
+  </nav>
+  {% endif %}
+</section>
+{% endblock %}

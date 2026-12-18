@@ -36,3 +36,24 @@ def normalize_digits(value):
     if value is None:
         return value
     return digits.fa_to_en(str(value))
+
+
+def parse_jalali_date(value):
+    """Parse a Jalali ``YYYY/MM/DD`` (or ``YYYY-MM-DD``) input to a date.
+
+    Returns ``None`` for blank input and raises ``ValueError`` for malformed or
+    impossible dates. Persian/Arabic digits are accepted.
+    """
+    if value is None:
+        return None
+    text = normalize_digits(str(value)).strip()
+    if not text:
+        return None
+    parts = text.replace('-', '/').split('/')
+    if len(parts) != 3:
+        raise ValueError('date must be YYYY/MM/DD')
+    try:
+        year, month, day = (int(part) for part in parts)
+        return jdatetime.date(year, month, day).togregorian()
+    except (TypeError, ValueError) as exc:
+        raise ValueError('invalid Jalali date') from exc

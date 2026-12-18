@@ -94,4 +94,27 @@
   </form>
   <p>سناریوی S9 (دست‌کاری مبلغ) مربوط به P1 است و در این نسخه ساخته نشده است.</p>
 </section>
+
+<section aria-labelledby="reset-heading">
+  <h3 id="reset-heading">بازنشانی داده‌های نمایشی</h3>
+  <p>
+    این عمل همهٔ داده‌های سفارش‌ها، پرداخت‌ها، بازپرداخت‌ها، تسویه‌ها، کیف پول،
+    محصولات، کاربران و تنظیمات نمایشی را پاک می‌کند و دقیقاً همان داده‌های
+    <code>seed_demo</code> تازه را می‌سازد. فقط در حالت <code>PAYMENT_MODE=mock</code>
+    و برای مدیر ممکن است؛ برای تأیید، عبارت <code>RESET-DEMO</code> را دقیقاً تایپ کنید
+    و دلیل بنویسید. این عمل در تاریخچهٔ حسابرسی ثبت می‌شود.
+  </p>
+  <form method="post" action="{% url 'demo_reset' %}">
+    {% csrf_token %}
+    <p>
+      <label for="id_reset_confirmation">عبارت تأیید (RESET-DEMO)</label>
+      <input id="id_reset_confirmation" name="confirmation" type="text" autocomplete="off" required>
+    </p>
+    <p>
+      <label for="id_reset_reason">دلیل بازنشانی</label>
+      <textarea id="id_reset_reason" name="reason" rows="2" required></textarea>
+    </p>
+    <p><button type="submit">بازنشانی کامل داده‌های نمایشی</button></p>
+  </form>
+</section>
 {% endblock %}

@@ -50,7 +50,7 @@ class AccessControlTests(DemoControlsBase):
             self.assertEqual(client.post(url, {}).status_code, 404)
             for action in (
                 'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
-                'demo_run_jobs', 'demo_forged_callback',
+                'demo_run_jobs', 'demo_forged_callback', 'demo_reset', 'demo_reset',
             ):
                 self.assertEqual(
                     client.post(reverse(action), {}).status_code, 404,
@@ -78,10 +78,12 @@ class AccessControlTests(DemoControlsBase):
         self.assertContains(response, '/mock-gateway/')
         self.assertContains(response, 'Run jobs now')
         self.assertContains(response, 'کالبک جعلی')
+        self.assertContains(response, 'RESET-DEMO')
+        self.assertContains(response, reverse('demo_reset'))
         self.assertEqual(client.post('/demo/controls/', {}).status_code, 405)
         for action in (
             'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
-            'demo_run_jobs', 'demo_forged_callback',
+            'demo_run_jobs', 'demo_forged_callback', 'demo_reset',
         ):
             self.assertEqual(client.get(reverse(action)).status_code, 405)
 
@@ -95,7 +97,7 @@ class AccessControlTests(DemoControlsBase):
         )
         for action in (
             'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
-            'demo_run_jobs', 'demo_forged_callback',
+            'demo_run_jobs', 'demo_forged_callback', 'demo_reset',
         ):
             self.assertEqual(client.post(reverse(action), {'scenario': 'S1'}).status_code, 404)
         self.assertEqual(AuditLog.objects.count(), before)
@@ -199,6 +201,7 @@ class ScenarioAndRefundModeTests(DemoControlsBase):
             }),
             ('demo_run_jobs', {}),
             ('demo_forged_callback', {}),
+            ('demo_reset', {'confirmation': 'RESET-DEMO', 'reason': 'csrf test'}),
         ):
             with self.subTest(action=action):
                 response = client.post(reverse(action), data)

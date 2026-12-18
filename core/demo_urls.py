@@ -14,4 +14,5 @@ urlpatterns = [
         demo_views.forged_callback_view,
         name='demo_forged_callback',
     ),
+    path('controls/reset/', demo_views.reset_demo_view, name='demo_reset'),
 ]

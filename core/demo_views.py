@@ -3,12 +3,13 @@ from functools import wraps
 
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import login, logout
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_http_methods
 
 from accounts.mixins import get_user_roles
-from core import demo_controls
+from core import demo_controls, demo_reset
 from core.audit import write_audit
 
 
@@ -146,4 +147,40 @@ def forged_callback_view(request):
             request,
             'کالبک جعلی به‌درستی رد یا ثبت نشد؛ وضعیت را در تاریخچهٔ حسابرسی بررسی کنید.',
         )
+    return redirect('demo_controls')
+
+
+@demo_admin_required
+@require_http_methods(['POST'])
+def reset_demo_view(request):
+    actor_phone = request.user.phone
+    try:
+        summary = demo_reset.reset_demo_data(
+            request.user,
+            confirmation=request.POST.get('confirmation', ''),
+            reason=request.POST.get('reason', ''),
+            ip=_client_ip(request),
+        )
+    except demo_reset.ResetRefused as exc:
+        messages.error(request, f'بازنشانی انجام نشد: {exc}')
+        return redirect('demo_controls')
+
+    # The reset recreated every account, so the current session's old user id
+    # no longer exists. Re-authenticate this same admin phone against the newly
+    # seeded account; if it is not one of the seeded admins, clear the session.
+    from core.models import User
+
+    seeded_actor = (
+        User.objects.filter(phone=actor_phone).first()
+        if actor_phone else None
+    )
+    if seeded_actor is not None:
+        login(request, seeded_actor, backend='accounts.backends.PhoneBackend')
+    else:
+        logout(request)
+    messages.success(
+        request,
+        'داده‌های نمایشی بازنشانی و دوباره seed شدند. '
+        f"تعداد کاربران: {summary['after_counts'].get('app_user', 0)}",
+    )
     return redirect('demo_controls')

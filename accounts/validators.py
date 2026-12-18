@@ -1,4 +1,4 @@
-﻿import re
+import re
 
 from django.core.exceptions import ValidationError
 

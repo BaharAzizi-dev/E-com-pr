@@ -1,4 +1,4 @@
-﻿# Verification Report
+# Verification Report
 
 ## A. Dev database sync
 - python manage.py migrate -> Applying catalog.0001_initial... OK

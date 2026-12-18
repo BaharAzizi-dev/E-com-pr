@@ -12,14 +12,13 @@ belongs to Phase 7; a paid order cancelled or rejected here moves to
 posting is faked.
 """
 import logging
-import os
 from datetime import timedelta
 
 from django.db import connection, transaction
 from django.utils import timezone
 
 from core.audit import write_audit
-from core.settings_reader import get_system_setting
+from core.settings_reader import get_demo_timer_override, get_system_setting
 from inventory.services import release_reservation, return_committed_reservation
 from ledger.services import post_order_completed
 from orders.models import Order, Payment
@@ -77,24 +76,18 @@ def _seller_sla_deadline(now):
     ``settings_reader`` documents ``DEMO_SELLER_SLA_MIN`` as *minutes* and the
     stored ``seller_sla_hours`` as *hours*; this helper keeps that distinction.
     """
-    env_minutes = os.getenv('DEMO_SELLER_SLA_MIN')
-    if env_minutes:
-        try:
-            return now + timedelta(minutes=int(env_minutes))
-        except ValueError:
-            pass
+    override = get_demo_timer_override('seller_sla_hours')
+    if override is not None:
+        return now + timedelta(minutes=override)
     hours = get_system_setting('seller_sla_hours', 12)
     return now + timedelta(hours=int(hours))
 
 
 def _auto_complete_deadline(now):
     """Deadline for auto-completion after ``ready_for_handover`` (PRD 5.5)."""
-    env_minutes = os.getenv('DEMO_AUTO_COMPLETE_MIN')
-    if env_minutes:
-        try:
-            return now + timedelta(minutes=int(env_minutes))
-        except ValueError:
-            pass
+    override = get_demo_timer_override('auto_complete_hours')
+    if override is not None:
+        return now + timedelta(minutes=override)
     hours = get_system_setting('auto_complete_hours', 48)
     return now + timedelta(hours=int(hours))
 

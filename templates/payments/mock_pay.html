@@ -32,8 +32,9 @@
 {% if tx.status == 'created' %}
 <form method="post">
 {% csrf_token %}
+<p><button type="submit" name="scenario" value="{{ default_scenario }}">اجرای سناریوی پیش‌فرض ({{ default_scenario }})</button></p>
 {% for code, label in scenarios %}
-<p><button type="submit" name="scenario" value="{{ code }}">{{ label }} ({{ code }})</button></p>
+<p><button type="submit" name="scenario" value="{{ code }}"{% if code == default_scenario %} aria-current="true"{% endif %}>{{ label }} ({{ code }})</button></p>
 {% endfor %}
 </form>
 {% else %}

@@ -15,7 +15,6 @@ PRD 12.6 lists gateway network behaviour as the simulated part, so no HTTP
 client dependency is needed. No card data is accepted anywhere (BR-23).
 """
 import json
-import os
 from urllib.parse import urlencode, urlsplit
 
 from django.conf import settings
@@ -25,6 +24,7 @@ from django.test import Client
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
+from core.settings_reader import get_default_scenario, get_mock_refund_mode
 from payments import mock_service
 from payments.gateway import GatewayError
 
@@ -82,6 +82,17 @@ def _deliver(url):
     parts = urlsplit(url)
     path = parts.path + (f'?{parts.query}' if parts.query else '')
     Client().get(path)
+
+
+@require_http_methods(['GET'])
+def mock_home(request):
+    """Mock gateway landing page: recent gateway-side transactions (mock only)."""
+    _mock_only()
+    return render(
+        request,
+        'payments/mock_home.html',
+        {'transactions': mock_service.recent_transactions()},
+    )
 
 
 @csrf_exempt
@@ -172,7 +183,8 @@ def pay(request, authority):
 
     context = {
         'tx': tx,
-        'refund_mode': os.getenv('MOCK_REFUND_MODE', 'success'),
+        'refund_mode': get_mock_refund_mode(),
+        'default_scenario': get_default_scenario(),
         'scenarios': [
             ('S1', 'پرداخت موفق'),
             ('S2', 'پرداخت ناموفق (موجودی ناکافی)'),

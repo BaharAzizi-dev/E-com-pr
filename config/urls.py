@@ -36,3 +36,9 @@ if settings.DEV_INBOX_ENABLED:
 if settings.PAYMENT_MODE == 'mock':
     urlpatterns += [path('mock-gateway/', include('payments.mock_urls'))]
 
+# Phase 9: Demo Controls exist only in mock mode (AC-12, T-36). The views also
+# re-check settings.PAYMENT_MODE and the admin role, so a live-mode URLconf
+# override or a non-admin request still gets a plain 404.
+if settings.PAYMENT_MODE == 'mock':
+    urlpatterns += [path('demo/', include('core.demo_urls'))]
+

@@ -98,6 +98,7 @@
           {% if 'admin' in user_roles %}<a href="{% url 'admin_payouts' %}">صف پرداخت‌ها</a>{% endif %}
           {% if 'admin' in user_roles %}<a href="{% url 'admin_reports' %}">داشبورد مالی</a>{% endif %}
           {% if 'admin' in user_roles %}<a href="{% url 'admin_audit_log' %}">تاریخچهٔ حسابرسی</a>{% endif %}
+          {% if 'admin' in user_roles %}{% if demo_mode %}<a href="{% url 'demo_controls' %}">کنترل‌های نمایش</a>{% endif %}{% endif %}
           <form method="post" action="{% url 'logout_all_devices' %}">{% csrf_token %}
             <button type="submit">خروج از همه دستگاه‌ها</button>
           </form>

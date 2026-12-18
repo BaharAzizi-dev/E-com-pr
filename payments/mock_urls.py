@@ -4,6 +4,7 @@ from django.urls import path
 from payments import mock_views
 
 urlpatterns = [
+    path('', mock_views.mock_home, name='mock_gateway_home'),
     path('request', mock_views.gateway_request, name='mock_gateway_request'),
     path('pay/<str:authority>', mock_views.pay, name='mock_gateway_pay'),
     path('verify', mock_views.gateway_verify, name='mock_gateway_verify'),

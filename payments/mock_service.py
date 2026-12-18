@@ -13,12 +13,12 @@ it returns ``not_paid``; a second ``verify`` returns ``already_verified``; an
 authority can be paid once. Mock fee: ``min(round(amount * 1%), 60000)``.
 No card data is collected, stored or logged anywhere (BR-23).
 """
-import os
 import secrets
 
 from django.db import connection, transaction
 
 from core.money import round_half_up_bps
+from core.settings_reader import get_mock_refund_mode
 from payments.gateway import GatewayError
 
 # Scenarios the pay page may trigger (PRD 12.3). S7-S9 and S11 are P1 and are
@@ -64,6 +64,19 @@ def get_transaction(authority):
             return None
         columns = [c[0] for c in cur.description]
     return dict(zip(columns, row, strict=True))
+
+
+def recent_transactions(limit=20):
+    """Most recent gateway-side transactions for the Demo Controls link page."""
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT authority, order_ref, amount, status, scenario, created_at '
+            'FROM mock_gateway.mock_transaction ORDER BY created_at DESC, authority DESC LIMIT %s',
+            [int(limit)],
+        )
+        rows = cur.fetchall()
+    keys = ('authority', 'order_ref', 'amount', 'status', 'scenario', 'created_at')
+    return [dict(zip(keys, row, strict=True)) for row in rows]
 
 
 def pay(authority, scenario):
@@ -159,7 +172,7 @@ def refund(*, ref_id, amount, reason):
     than the full transaction amount returns ``failed``. Re-refunding an
     already-successful refund returns the stored result without side effects.
     """
-    mode = os.getenv('MOCK_REFUND_MODE', 'success').lower()
+    mode = get_mock_refund_mode()
     if mode not in ('success', 'delayed', 'fail'):
         raise GatewayError(f'unknown MOCK_REFUND_MODE {mode!r}')
 

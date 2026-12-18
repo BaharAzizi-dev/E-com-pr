@@ -23,7 +23,7 @@ from catalog.services import (
 )
 from core.audit import write_audit
 from core.models import Product, Store, User, UserRole
-from core.settings_reader import get_system_setting
+from core.settings_reader import DEMO_DEFAULTS, get_system_setting
 from orders.checkout import CALLBACK_PATH, checkout
 from orders.services import transition_order
 from payments import mock_service
@@ -180,10 +180,29 @@ class Command(BaseCommand):
             for spec in SELLERS:
                 self._ensure_approved_seller(spec, admins[0], categories)
             self._ensure_pending_seller(PENDING_SELLER, categories)
+            self._ensure_demo_settings()
             self._ensure_demo_wallet_balance()
 
         self._print_summary()
         self._print_login_help()
+
+    def _ensure_demo_settings(self):
+        """Seed the mock-only Demo Controls defaults if no row exists yet.
+
+        Existing rows are left untouched so a second run is idempotent and
+        does not overwrite choices made on the Demo Controls page.
+        """
+        with connection.cursor() as cur:
+            for key, value in DEMO_DEFAULTS.items():
+                cur.execute(
+                    'INSERT INTO demo.setting (key, value, updated_at) '
+                    'VALUES (%s, %s, now()) ON CONFLICT (key) DO NOTHING RETURNING key',
+                    [key, value],
+                )
+                if cur.fetchone() is not None:
+                    self.created['demo_setting'] += 1
+                else:
+                    self.existing['demo_setting'] += 1
 
     def _ensure_categories(self):
         result = {}

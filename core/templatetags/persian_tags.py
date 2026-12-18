@@ -28,3 +28,11 @@ def rials(value):
     if value in (None, ''):
         return ''
     return format_rials(value)
+
+
+@register.filter
+def get_item(mapping, key):
+    """Read one key from a dict in a template (blank when absent)."""
+    if not hasattr(mapping, 'get'):
+        return ''
+    return mapping.get(key, '')

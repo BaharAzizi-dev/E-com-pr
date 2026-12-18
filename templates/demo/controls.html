@@ -1,0 +1,97 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block content %}
+<h2>کنترل‌های نمایش (Demo Controls)</h2>
+<p>
+  این صفحه فقط در حالت <code>PAYMENT_MODE=mock</code> و فقط برای مدیر سامانه وجود دارد.
+  هیچ گزینه‌ای در این صفحه از طریق پارامتر نشانی، کوکی یا هدر قابل فعال‌سازی نیست و
+  در حالت live همهٔ نشانی‌ها ۴۰۴ هستند. همهٔ تغییرها در تاریخچهٔ حسابرسی با کاربر،
+  مقدار قبلی و مقدار جدید ثبت می‌شوند.
+</p>
+
+<p>
+  <a href="/dev/inbox/">صندوق ورودی Dev Inbox (کدهای OTP آزمایشی)</a>
+  |
+  <a href="/mock-gateway/">صفحهٔ درگاه پرداخت آزمایشی (Mock Gateway)</a>
+</p>
+
+<section aria-labelledby="scenario-heading">
+  <h3 id="scenario-heading">سناریوی پیش‌فرض درگاه آزمایشی</h3>
+  <p>سناریوی فعلی: <strong>{{ state.default_scenario }}</strong></p>
+  <form method="post" action="{% url 'demo_set_scenario' %}">
+    {% csrf_token %}
+    <p>
+      <label for="id_scenario">سناریوی پیش‌فرض</label>
+      <select id="id_scenario" name="scenario">
+        {% for code, label in scenarios %}
+        <option value="{{ code }}"{% if code == state.default_scenario %} selected{% endif %}>{{ label }} ({{ code }})</option>
+        {% endfor %}
+      </select>
+    </p>
+    <p><button type="submit">ذخیرهٔ سناریوی پیش‌فرض</button></p>
+  </form>
+</section>
+
+<section aria-labelledby="refund-heading">
+  <h3 id="refund-heading">حالت بازپرداخت آزمایشی (MOCK_REFUND_MODE)</h3>
+  <p>حالت ذخیره‌شده: <strong>{{ state.refund_mode }}</strong></p>
+  {% if state.env.refund_mode %}
+  <p role="status">متغیر محیطی <code>MOCK_REFUND_MODE</code> فعال است و بر مقدار این صفحه اولویت دارد.</p>
+  {% endif %}
+  <form method="post" action="{% url 'demo_set_refund_mode' %}">
+    {% csrf_token %}
+    <p>
+      <label for="id_mode">حالت بازپرداخت</label>
+      <select id="id_mode" name="mode">
+        {% for code, label in refund_modes %}
+        <option value="{{ code }}"{% if code == state.refund_mode %} selected{% endif %}>{{ label }} ({{ code }})</option>
+        {% endfor %}
+      </select>
+    </p>
+    <p><button type="submit">ذخیرهٔ حالت بازپرداخت</button></p>
+  </form>
+</section>
+
+<section aria-labelledby="timers-heading">
+  <h3 id="timers-heading">تایمرهای نمایش (دقیقه)</h3>
+  <p>مقادیر پیش‌فرض نمایش: رزرو ۳ دقیقه، مهلت فروشنده ۵ دقیقه، تکمیل خودکار ۵ دقیقه.</p>
+  <form method="post" action="{% url 'demo_set_timers' %}">
+    {% csrf_token %}
+    {% for form_key, demo_key, env_name, label in timer_fields %}
+    <p>
+      <label for="id_{{ form_key }}">{{ label }}</label>
+      <input id="id_{{ form_key }}" name="{{ form_key }}" type="number" min="1" max="10080" required value="{{ state.timers|get_item:form_key }}">
+      {% if state.env.timers|get_item:form_key %}
+      <span role="status">متغیر محیطی <code>{{ env_name }}</code> فعال است و بر این مقدار اولویت دارد.</span>
+      {% endif %}
+    </p>
+    {% endfor %}
+    <p><button type="submit">ذخیرهٔ تایمرها</button></p>
+  </form>
+</section>
+
+<section aria-labelledby="jobs-heading">
+  <h3 id="jobs-heading">اجرای فوری کارهای پس‌زمینه</h3>
+  <p>
+    این دکمه همان پنج تابع واقعی زمان‌بند را اجرا می‌کند: انقضای رزرو، تطبیق پرداخت‌ها،
+    مهلت فروشنده، تکمیل خودکار و پیگیری بازپرداخت‌ها. نتیجهٔ هر کار پس از اجرا نمایش داده می‌شود.
+  </p>
+  <form method="post" action="{% url 'demo_run_jobs' %}">
+    {% csrf_token %}
+    <p><button type="submit">همین حالا کارها را اجرا کن (Run jobs now)</button></p>
+  </form>
+</section>
+
+<section aria-labelledby="forged-heading">
+  <h3 id="forged-heading">کالبک جعلی (S10)</h3>
+  <p>
+    یک کالبک جعلی با مرجع ساختگی به نشانی واقعی <code>/payment/callback/</code> فرستاده می‌شود؛
+    فروشگاه باید آن را رد کند و رویداد امنیتی ثبت شود. هیچ پرداخت یا سفارشی تغییر نمی‌کند.
+  </p>
+  <form method="post" action="{% url 'demo_forged_callback' %}">
+    {% csrf_token %}
+    <p><button type="submit">ارسال کالبک جعلی (S10)</button></p>
+  </form>
+  <p>سناریوی S9 (دست‌کاری مبلغ) مربوط به P1 است و در این نسخه ساخته نشده است.</p>
+</section>
+{% endblock %}

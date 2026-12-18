@@ -1,0 +1,320 @@
+"""Phase 9 step 5: Demo Controls (F-17, PRD 12.3/12.5, AC-12, T-36/T-37).
+
+Every change test drives the real HTTP page and asserts the persisted setting,
+its effect through the real service/adapter, and the Audit Log old/new values.
+"""
+import os
+from datetime import timedelta
+from unittest import mock
+
+from django.test import Client, TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from core.models import AuditLog
+from orders.services import _auto_complete_deadline, _seller_sla_deadline
+from orders.tests import make_user
+from payments import mock_service
+from refunds.tests_flow import RefundFlowTestBase
+
+
+class DemoControlsBase(TestCase):
+    def setUp(self):
+        self.admin = make_user('09210000001', roles=('admin',))
+        self.buyer = make_user('09210000002', roles=('buyer',))
+        self.seller = make_user('09210000003', roles=('buyer', 'seller'))
+
+    def admin_client(self, csrf=False):
+        client = Client(enforce_csrf_checks=csrf)
+        client.force_login(self.admin)
+        return client
+
+    def make_tx(self, amount=100_000):
+        authority, _pay_url = mock_service.create_transaction(
+            amount=amount,
+            callback_url='http://testserver/payment/callback/',
+            order_ref='demo-ref',
+        )
+        return authority
+
+
+class AccessControlTests(DemoControlsBase):
+    def test_mock_controls_page_is_admin_only_and_404_for_every_non_admin(self):
+        url = '/demo/controls/'
+        self.assertEqual(Client().get(url).status_code, 404)
+        self.assertEqual(Client().post(url, {}).status_code, 404)
+        for user in (self.buyer, self.seller):
+            client = Client()
+            client.force_login(user)
+            self.assertEqual(client.get(url).status_code, 404)
+            self.assertEqual(client.post(url, {}).status_code, 404)
+            for action in (
+                'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
+                'demo_run_jobs', 'demo_forged_callback',
+            ):
+                self.assertEqual(
+                    client.post(reverse(action), {}).status_code, 404,
+                    msg=f'{user.phone} {action}',
+                )
+        # enabling-looking request parameters/cookies/headers change nothing
+        for user in (self.buyer, self.seller):
+            client = Client()
+            client.force_login(user)
+            response = client.get(
+                url + '?demo=1&PAYMENT_MODE=mock&admin=1',
+                HTTP_X_PAYMENT_MODE='mock',
+                HTTP_X_DEMO='1',
+            )
+            self.assertEqual(response.status_code, 404)
+            client.cookies['demo'] = '1'
+            self.assertEqual(client.get(url).status_code, 404)
+
+    def test_admin_can_open_controls_and_wrong_methods_are_405(self):
+        client = self.admin_client()
+        response = client.get('/demo/controls/')
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'کنترل‌های نمایش')
+        self.assertContains(response, '/dev/inbox/')
+        self.assertContains(response, '/mock-gateway/')
+        self.assertContains(response, 'Run jobs now')
+        self.assertContains(response, 'کالبک جعلی')
+        self.assertEqual(client.post('/demo/controls/', {}).status_code, 405)
+        for action in (
+            'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
+            'demo_run_jobs', 'demo_forged_callback',
+        ):
+            self.assertEqual(client.get(reverse(action)).status_code, 405)
+
+    @override_settings(PAYMENT_MODE='live')
+    def test_live_mode_is_404_for_admin_and_every_action_with_no_side_effects(self):
+        client = self.admin_client()
+        before = AuditLog.objects.count()
+        self.assertEqual(client.get('/demo/controls/').status_code, 404)
+        self.assertEqual(
+            client.get('/demo/controls/?PAYMENT_MODE=mock&demo=1').status_code, 404
+        )
+        for action in (
+            'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
+            'demo_run_jobs', 'demo_forged_callback',
+        ):
+            self.assertEqual(client.post(reverse(action), {'scenario': 'S1'}).status_code, 404)
+        self.assertEqual(AuditLog.objects.count(), before)
+        # The mock gateway landing page is live-mode 404 too.
+        self.assertEqual(Client().get('/mock-gateway/').status_code, 404)
+        self.assertEqual(Client().get('/dev/inbox/').status_code, 404)
+
+
+class ScenarioAndRefundModeTests(DemoControlsBase):
+    def test_admin_changes_default_scenario_and_mock_pay_page_uses_it(self):
+        client = self.admin_client()
+        response = client.post(reverse('demo_set_scenario'), {'scenario': 'S2'}, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'S2')
+        audit = AuditLog.objects.get(action='demo.default_scenario.changed')
+        self.assertEqual(audit.actor_user_id, self.admin.id)
+        self.assertEqual(audit.before_state['value'], 'S1')
+        self.assertEqual(audit.after_state['value'], 'S2')
+
+        authority = self.make_tx()
+        pay_page = Client().get(f'/mock-gateway/pay/{authority}')
+        self.assertEqual(pay_page.status_code, 200)
+        self.assertContains(pay_page, 'اجرای سناریوی پیش‌فرض (S2)')
+        self.assertContains(pay_page, 'value="S2"')
+        self.assertNotContains(pay_page, 'type="password"')
+
+        # The default button really applies S2 through the gateway.
+        failed = Client().post(
+            f'/mock-gateway/pay/{authority}', {'scenario': 'S2'}
+        )
+        self.assertEqual(failed.status_code, 302)
+        self.assertEqual(mock_service.get_transaction(authority)['status'], 'failed')
+
+        # invalid value changes nothing and writes no audit row
+        before = AuditLog.objects.count()
+        bad = client.post(reverse('demo_set_scenario'), {'scenario': 'S99'}, follow=True)
+        self.assertEqual(bad.status_code, 200)
+        self.assertEqual(AuditLog.objects.count(), before)
+        self.assertEqual(
+            client.get('/demo/controls/').context['state']['default_scenario'], 'S2'
+        )
+
+    def test_refund_mode_switch_changes_real_mock_refund_outcome(self):
+        client = self.admin_client()
+
+        def paid_ref():
+            authority = self.make_tx()
+            mock_service.pay(authority, 'S1')
+            status, ref_id, _fee = mock_service.verify(authority, 100_000)
+            self.assertEqual(status, 'paid')
+            return ref_id
+
+        response = client.post(reverse('demo_set_refund_mode'), {'mode': 'fail'}, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'fail')
+        audit = AuditLog.objects.get(action='demo.mock_refund_mode.changed')
+        self.assertEqual(audit.actor_user_id, self.admin.id)
+        self.assertEqual(audit.before_state['value'], 'success')
+        self.assertEqual(audit.after_state['value'], 'fail')
+        self.assertEqual(
+            mock_service.refund(ref_id=paid_ref(), amount=100_000, reason='r')[0],
+            'failed',
+        )
+
+        client.post(reverse('demo_set_refund_mode'), {'mode': 'delayed'})
+        status, ref = mock_service.refund(
+            ref_id=paid_ref(), amount=100_000, reason='r'
+        )
+        self.assertEqual((status, ref), ('pending', None))
+
+        client.post(reverse('demo_set_refund_mode'), {'mode': 'success'})
+        status, ref = mock_service.refund(
+            ref_id=paid_ref(), amount=100_000, reason='r'
+        )
+        self.assertEqual(status, 'success')
+        self.assertTrue(ref)
+
+        # invalid mode refused without changing stored mode
+        before = AuditLog.objects.count()
+        client.post(reverse('demo_set_refund_mode'), {'mode': 'bogus'})
+        self.assertEqual(
+            client.get('/demo/controls/').context['state']['refund_mode'], 'success'
+        )
+        self.assertEqual(AuditLog.objects.count(), before)
+
+        # env var remains deployment-level precedence, as documented
+        with mock.patch.dict(os.environ, {'MOCK_REFUND_MODE': 'fail'}):
+            self.assertEqual(mock_service.refund(
+                ref_id=paid_ref(), amount=100_000, reason='r'
+            )[0], 'failed')
+
+    def test_csrf_required_for_setting_posts(self):
+        client = self.admin_client(csrf=True)
+        for action, data in (
+            ('demo_set_scenario', {'scenario': 'S2'}),
+            ('demo_set_refund_mode', {'mode': 'fail'}),
+            ('demo_set_timers', {
+                'reservation_ttl_min': '2',
+                'seller_sla_min': '4',
+                'auto_complete_min': '6',
+            }),
+            ('demo_run_jobs', {}),
+            ('demo_forged_callback', {}),
+        ):
+            with self.subTest(action=action):
+                response = client.post(reverse(action), data)
+                self.assertEqual(response.status_code, 403)
+        self.assertEqual(
+            AuditLog.objects.filter(action__startswith='demo.').count(), 0
+        )
+        self.assertFalse(AuditLog.objects.filter(action='security.forged_callback').exists())
+
+
+class TimerOverrideTests(DemoControlsBase):
+    def test_demo_timers_saved_from_ui_override_real_deadlines_and_are_audited(self):
+        client = self.admin_client()
+        response = client.post(reverse('demo_set_timers'), {
+            'reservation_ttl_min': '2',
+            'seller_sla_min': '4',
+            'auto_complete_min': '6',
+        }, follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'تایمرهای نمایش ذخیره شدند')
+        audit = AuditLog.objects.get(action='demo.timers.changed')
+        self.assertEqual(audit.actor_user_id, self.admin.id)
+        self.assertEqual(audit.before_state, {
+            'reservation_ttl_min': '3',
+            'seller_sla_min': '5',
+            'auto_complete_min': '5',
+        })
+        self.assertEqual(audit.after_state, {
+            'reservation_ttl_min': '2',
+            'seller_sla_min': '4',
+            'auto_complete_min': '6',
+        })
+
+        from core.settings_reader import get_system_setting
+        now = timezone.now()
+        self.assertEqual(get_system_setting('reservation_ttl_min'), 2)
+        self.assertEqual(_seller_sla_deadline(now), now + timedelta(minutes=4))
+        self.assertEqual(_auto_complete_deadline(now), now + timedelta(minutes=6))
+
+    def test_invalid_timer_values_rejected_and_env_or_live_cannot_be_bypassed(self):
+        client = self.admin_client()
+        before = AuditLog.objects.count()
+        for bad in (
+            {'reservation_ttl_min': '0', 'seller_sla_min': '4', 'auto_complete_min': '6'},
+            {'reservation_ttl_min': 'abc', 'seller_sla_min': '4', 'auto_complete_min': '6'},
+            {'reservation_ttl_min': '2', 'seller_sla_min': '', 'auto_complete_min': '6'},
+            {'reservation_ttl_min': '99999', 'seller_sla_min': '4', 'auto_complete_min': '6'},
+        ):
+            response = client.post(reverse('demo_set_timers'), bad, follow=True)
+            self.assertEqual(response.status_code, 200)
+        self.assertEqual(AuditLog.objects.count(), before)
+
+        client.post(reverse('demo_set_timers'), {
+            'reservation_ttl_min': '2',
+            'seller_sla_min': '4',
+            'auto_complete_min': '6',
+        })
+        from core.settings_reader import get_demo_timer_override, get_system_setting
+        with mock.patch.dict(os.environ, {'DEMO_RESERVATION_TTL_MIN': '9'}):
+            self.assertEqual(get_system_setting('reservation_ttl_min'), 9)
+        with override_settings(PAYMENT_MODE='live'):
+            self.assertIsNone(get_demo_timer_override('reservation_ttl_min'))
+            self.assertEqual(get_system_setting('reservation_ttl_min'), 15)
+        # The live-mode refusal also holds for enabling-looking query params.
+        with override_settings(PAYMENT_MODE='live'):
+            response = client.post(
+                reverse('demo_set_timers') + '?PAYMENT_MODE=mock',
+                {'reservation_ttl_min': '1', 'seller_sla_min': '1', 'auto_complete_min': '1'},
+            )
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(get_system_setting('reservation_ttl_min'), 15)
+
+
+class ForgedCallbackAndJobsTests(DemoControlsBase):
+    def test_forged_callback_button_hits_real_endpoint_and_records_security_event(self):
+        client = self.admin_client()
+        before_security = AuditLog.objects.filter(action='security.forged_callback').count()
+        response = client.post(reverse('demo_forged_callback'), follow=True)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'security.forged_callback')
+        self.assertEqual(
+            AuditLog.objects.filter(action='security.forged_callback').count(),
+            before_security + 1,
+        )
+        demo_audit = AuditLog.objects.get(action='demo.forged_callback')
+        self.assertEqual(demo_audit.actor_user_id, self.admin.id)
+        self.assertTrue(demo_audit.after_state['rejected'])
+        self.assertEqual(demo_audit.after_state['status_code'], 404)
+        self.assertTrue(demo_audit.after_state['security_event_written'])
+        self.assertTrue(demo_audit.after_state['authority'].startswith('FORGED-DEMO-'))
+
+
+class RunJobsNowTests(RefundFlowTestBase):
+    def test_run_jobs_now_calls_all_five_real_jobs_and_completes_a_due_order(self):
+        now = timezone.now()
+        due = self.make_order(
+            status='ready_for_handover',
+            auto_complete_at=now - timedelta(seconds=1),
+        )
+        client = self.login(self.admin)
+        response = client.post('/demo/controls/run-jobs/', follow=True)
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        for job_id in (
+            'expire_reservations', 'reconcile_payments', 'enforce_seller_sla',
+            'auto_complete_orders', 'poll_refunds',
+        ):
+            self.assertIn(job_id, body)
+        due.refresh_from_db()
+        self.assertEqual(due.order_status, 'completed')
+        audit = AuditLog.objects.filter(action='demo.jobs_run').latest('id')
+        self.assertEqual(audit.actor_user_id, self.admin.id)
+        results = {row['id']: row for row in audit.after_state['results']}
+        self.assertEqual(set(results), {
+            'expire_reservations', 'reconcile_payments', 'enforce_seller_sla',
+            'auto_complete_orders', 'poll_refunds',
+        })
+        self.assertTrue(all(row['ok'] for row in results.values()))
+        self.assertIn(due.id, results['auto_complete_orders']['result'])

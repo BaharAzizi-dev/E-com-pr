@@ -100,6 +100,84 @@ Build order and scope are in PRD 12.3/12.5/12.6/12.7 and the Phase 9 work log be
   `pytest -q -s` **393 passed, 1 warning, 370 subtests passed in 61.13s**;
   `manage.py test` **Ran 393 tests in 56.250s, OK**; `ruff` All checks passed;
   `manage.py check` exit 0 (only intentional `core.W001`); `makemigrations --check --dry-run` No changes detected.
+- **Step 5 — Demo Controls, commit `8358133`.** `/demo/controls/` (registered only in
+  mock mode and re-checked per view: 404 in live and 404 for every non-admin,
+  including anonymous; cannot be enabled by query parameter/cookie/header) offers:
+  default mock-gateway scenario selector (used by the mock pay page's default
+  button; `demo.setting` mock-only table created by `core/0003_create_demo_setting`,
+  no live schema); `MOCK_REFUND_MODE` switch success/delayed/fail persisted in
+  `demo.setting` and consumed by `payments/mock_service.py` (env var still takes
+  deployment-level precedence); timer override form for reservation TTL, seller
+  SLA and auto-complete persisted in `demo.setting` and read only in mock mode by
+  `core/settings_reader.py` (`get_demo_timer_override`, also used by
+  `orders/services.py`; env vars still take precedence; live ignores all demo
+  overrides); "Run jobs now" calls the same five real `JOBS` functions from
+  `run_scheduler` and shows each result; forged-callback S10 button sends a
+  forged callback through the real `/payment/callback/` endpoint, shows rejection
+  (404) and that `security.forged_callback` was written; links to
+  `/dev/inbox/` and the new mock-only `/mock-gateway/` landing page. Every change
+  writes Audit Log actor + before/after (`demo.default_scenario.changed`,
+  `demo.mock_refund_mode.changed`, `demo.timers.changed`, `demo.jobs_run`,
+  `demo.forged_callback`). `seed_demo` now seeds the default demo settings
+  (S1, success, 3/5/5 minutes) if absent without overwriting existing rows; S9
+  amount tamper is P1 and deliberately not built. Tests
+  `core/tests_demo_controls.py` (10 tests): 404 matrix incl. live and enabling
+  params/headers/cookies, admin page/405s, scenario + real default button,
+  refund mode real outcomes + env precedence, CSRF 403 on all five POST actions,
+  timers real deadline effects + invalid/live/env safety, forged callback real
+  endpoint + security event, Run jobs now real completion via all five jobs.
+  Five checks after step 5 (2026-12-18, sequential): `pytest -q -s` **403 passed,
+  1 warning, 375 subtests passed in 63.72s**; `manage.py test` **Ran 403 tests in
+  62.278s, OK**; `ruff` All checks passed; `manage.py check` exit 0 (only
+  intentional `core.W001`); `makemigrations --check --dry-run` No changes detected.
+
+### Step 6 reset design — options, choice and why (documented before implementation)
+
+**Requirements/limits:** one-click reset in Demo Controls; mock mode and admin only
+(404 otherwise); POST with typed confirmation + reason; no `TRUNCATE ... CASCADE`;
+no weakening/dropping triggers or constraints for live; the reset path must refuse
+when `PAYMENT_MODE != mock`; nothing request-reachable may disable append-only
+triggers outside mock; after reset the DB must match a fresh `seed_demo` (8 users,
+4 categories, 8 products incl. stock-1/stock-0/inactive, seller 0011 available
+> 500,000 from a real order, seller 0013 pending, default demo settings); a second
+reset must change nothing (apart from the required reset Audit Log row).
+
+**Options considered:**
+1. *Keep triggers and delete only mutable rows, leaving ledger/audit rows.* Rejected:
+   the seed's real-order wallet balance would double on the next seed, the ledger
+   would contain pre-reset money, and the result would not match a fresh seed.
+2. *`TRUNCATE ... CASCADE` / dropping triggers or constraints permanently or in a
+   live-reachable helper.* Rejected: explicitly forbidden; would weaken the
+   append-only protection for live mode.
+3. *Restore a database dump / recreate the database.* Rejected: not a web request
+   path, needs OS/DB admin tooling and downtime, and exceeds the app's privileges.
+4. **Chosen: transactional mock-only reset service.** In one PostgreSQL transaction
+   the service verifies `PAYMENT_MODE=mock` again, locks the tables it clears,
+   temporarily runs `ALTER TABLE ... DISABLE TRIGGER USER` on exactly
+   `ledger_entry`, `ledger_transaction` and `audit_log`, deletes all domain/demo rows
+   with plain `DELETE` in foreign-key order, immediately re-enables the same
+   triggers in a `finally` block before any other write, restores the 8
+   `system_setting` defaults, then calls the real `seed_demo` command (which
+   recreates the real-order wallet balance through cart/checkout/mock
+   gateway/callback/fulfilment services and re-seeds default `demo.setting` rows).
+   After the triggers are re-enabled the service writes the `demo.reset` Audit Log
+   row with actor, reason and before/after counts. The route is registered only when
+   `PAYMENT_MODE=mock` in `config/urls.py`, and the view/service re-check the mode
+   and the admin role on every call; no request parameter, cookie or header can
+   change `PAYMENT_MODE` (it comes from the environment/Django settings, and
+   `core/startup.py` refuses live mode with demo overrides). PostgreSQL DDL is
+   transactional, so any failure rolls back both the deletes and the trigger state;
+   the trigger definitions are never altered or removed, only temporarily disabled
+   inside that mock-only transaction. No `TRUNCATE ... CASCADE` is used and no
+   constraint is dropped. The form requires the exact typed confirmation
+   `RESET-DEMO` plus a non-blank reason and CSRF; wrong token/reason/role changes
+   nothing. "Matches fresh seed" is checked semantically by natural keys/counts/
+   balances/settings (identity sequences and timestamps may continue; the Audit Log
+   keeps the reset entry); a second reset leaves the same semantic state unchanged.
+   The current admin is logged back in by the same phone after the seed re-creates
+   the account (if that phone no longer exists as an admin, the session is cleared).
+
+This design meets every stated limit, so implementation proceeds without asking.
 
 ## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
 

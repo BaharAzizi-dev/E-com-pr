@@ -72,16 +72,6 @@ def _require_admin(admin_user):
         raise WalletError('فقط مدیر می‌تواند این عملیات را انجام دهد.')
 
 
-def _require_approved_seller(user):
-    uid = getattr(user, 'id', user)
-    if uid is None or not has_role(uid, 'seller'):
-        raise WalletError('فقط فروشنده می‌تواند از کیف پول و درخواست پرداخت استفاده کند.')
-    profile = SellerProfile.objects.filter(user_id=uid).first()
-    if profile is None or profile.review_status != 'approved':
-        raise WalletError('حساب فروشندگی باید ابتدا توسط مدیر تأیید شده باشد.')
-    return profile
-
-
 # ---------------------------------------------------------------------------
 # IBAN / national ID validation and masking (F-15, AC-02, PRV-03)
 # ---------------------------------------------------------------------------

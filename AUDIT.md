@@ -440,9 +440,21 @@ T-23 wallet/payout isolation, T-28, AC-02 payout lines, and AC-09 all lines exce
 P1 `disputed` line. STEP 0 on `feat/phase7-refunds` tip `e9f1d89` recorded 312 tests;
 its multi-transaction/refunded-order gap is now closed by
 `wallet/tests.py::WalletDerivationMultiTransactionTests::test_ac09_seller_with_several_transactions_including_one_refunded`.
-**Still open (not claimed):** SEC-11 automated frequency alerts for frequent IBAN
-changes and many refunds; settings-change UI/audit and AC-11 (P1); reports, financial
-dashboard, Demo Controls and the actual G4 end-to-end rehearsal (Phase 9).
+**Still open (not claimed):** reports, financial dashboard, Demo Controls/reset and the
+actual G4 end-to-end rehearsal (Phase 9); settings-change UI/audit and AC-11 (P1).
+**Phase 8 STEP 0b fixes (2026-12-18, branch `feat/phase9-reports-demo-tools`,
+commits `a1ac9c7..7984825` + `bed924b`):** added named AC-02 tests
+(`wallet/tests_ac02.py`), T-20 hold tests (`wallet/tests_t20.py`), AC-09 line-by-line
+evidence (`AC09_EVIDENCE.md`, `wallet/tests_ac09.py`); missing/invalid
+`PAYOUT_ENCRYPTION_KEY` now shows a safe message on seller/admin pages (never 500/leak,
+`core.W001` system check + key-free startup warning, `wallet/tests_missing_key.py`);
+live-mode simulated payout button hidden and `DEMO-…`/empty references rejected
+(`wallet/tests_live_sim.py`); unused `_require_approved_seller` removed; UTF-8 BOMs
+stripped with `scripts/check_encoding.py` + `core/tests_encoding.py`; authenticated
+wrong-role requests write `security.role_mismatch` with no personal data and the same
+404 (`accounts/tests_role_mismatch.py`); SEC-11 alerts implemented with named design
+thresholds (`core/alerts.py`, `core/tests_alerts.py`) and listed admin-only. Full suite
+at this point: **377 tests, 370 subtests** (Django 377 OK).
 
 ### Reports and demo tooling (F-16, F-17) — **PARTLY DONE** (was NOT STARTED; seed data now exists, re-verified 2026-12-02)
 

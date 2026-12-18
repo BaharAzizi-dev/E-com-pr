@@ -9,14 +9,20 @@ the server can notice a price change (PRD 5.7), never to derive money from.
 import uuid
 
 from django.contrib import messages
+from django.core.paginator import Paginator
+from django.db import connection
+from django.db.models import Q
 from django.http import Http404, HttpResponse, HttpResponseNotAllowed
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.csrf import csrf_protect
 
+from accounts.mixins import get_client_ip
 from accounts.permissions import role_required
 from cart.services import cart_summary
 from core.alerts import list_security_alerts
+from core.models import Store, User
 from core.settings_reader import get_system_setting
 from orders.checkout import (
     CALLBACK_PATH,
@@ -24,7 +30,7 @@ from orders.checkout import (
     checkout,
     retry_payment,
 )
-from orders.models import Order
+from orders.models import Order, Payment
 from orders.services import (
     OrderTransitionError,
     admin_can_cancel,
@@ -408,30 +414,196 @@ def buyer_order_received(request, order_id):
 # Admin orders and refund_failed queue (PRD 7.5, T-16)
 # ---------------------------------------------------------------------------
 
+ADMIN_ORDERS_PER_PAGE = 20
+UNKNOWN_PAYMENT_REASON_LABELS = {
+    'gateway_error': 'خطای ارتباط با درگاه هنگام تأیید',
+    'verify_error': 'پاسخ نامشخص درگاه هنگام تأیید',
+    'amount_mismatch': 'عدم تطابق مبلغ پرداخت با سفارش',
+    'order_not_accepting': 'پرداخت پس از پایان مهلت سفارش',
+}
+ADMIN_STATUS_FILTER_LABELS = {
+    **ORDER_STATUS_LABELS,
+    **{
+        key: value
+        for key, value in PAYMENT_STATUS_LABELS.items()
+        if key not in ORDER_STATUS_LABELS
+    },
+    **{
+        key: value
+        for key, value in SETTLEMENT_STATUS_LABELS.items()
+        if key not in ORDER_STATUS_LABELS
+        and key not in PAYMENT_STATUS_LABELS
+        and key != 'not_applicable'
+    },
+}
+
+
+def _order_payment_events(order_id):
+    """Read-only payment events for one order (raw SQL over payment_event)."""
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT pe.id, pe.payment_id, pe.event_type, pe.summary, pe.created_at '
+            'FROM payment_event pe JOIN payment p ON p.id = pe.payment_id '
+            'WHERE p.order_id = %s ORDER BY pe.created_at, pe.id',
+            [order_id],
+        )
+        rows = cur.fetchall()
+    return [
+        {
+            'id': row[0],
+            'payment_id': row[1],
+            'event_type': row[2],
+            'summary': row[3] or {},
+            'created_at': row[4],
+        }
+        for row in rows
+    ]
+
+
 @role_required('admin')
 def admin_orders(request):
-    """Admin order list with the three axes and a reasoned cancel action."""
+    """Admin orders/payments page: three axes, event history, filters, queue."""
     if request.method != 'GET':
         return HttpResponseNotAllowed(['GET'])
     now = timezone.now()
-    orders = list(
+    orders_qs = (
         Order.objects.select_related('store', 'buyer')
         .order_by('-created_at', '-id')
     )
-    for order in orders:
+    status = (request.GET.get('status') or '').strip()
+    if status not in ADMIN_STATUS_FILTER_LABELS:
+        status = ''
+    if status:
+        orders_qs = orders_qs.filter(
+            Q(order_status=status)
+            | Q(payment_status=status)
+            | Q(settlement_status=status)
+        )
+    seller = (request.GET.get('seller') or '').strip()
+    if seller:
+        if seller.isdigit():
+            orders_qs = orders_qs.filter(seller_id=int(seller))
+        else:
+            orders_qs = orders_qs.filter(store__name__icontains=seller)
+
+    paginator = Paginator(orders_qs, ADMIN_ORDERS_PER_PAGE)
+    page_obj = paginator.get_page(request.GET.get('page'))
+    for order in page_obj.object_list:
         _decorate_order(order, now=now)
         order.can_cancel = admin_can_cancel(order)
         order.latest_refund = order.refunds.order_by('-id').first()
+        order.history_rows = _decorate_history(
+            list(order.status_history.all())
+        )
+        payment_rows = list(order.payments.order_by('id'))
+        for payment in payment_rows:
+            payment.status_label = PAYMENT_STATUS_LABELS.get(
+                payment.status, payment.status
+            )
+            payment.last_inquiry_label = PAYMENT_STATUS_LABELS.get(
+                payment.last_inquiry_result, payment.last_inquiry_result
+            )
+        order.payment_rows = payment_rows
+        order.payment_events = _order_payment_events(order.id)
+
+    unknown_payments = list(
+        Payment.objects.filter(status='unknown')
+        .select_related('order', 'order__store', 'order__buyer')
+        .order_by('created_at', 'id')
+    )
+    for payment in unknown_payments:
+        payment.status_label = PAYMENT_STATUS_LABELS.get(
+            payment.status, payment.status
+        )
+        payment.order_payment_label = PAYMENT_STATUS_LABELS.get(
+            payment.order.payment_status, payment.order.payment_status
+        )
+        payment.failure_label = UNKNOWN_PAYMENT_REASON_LABELS.get(
+            payment.failure_reason, payment.failure_reason or '—'
+        )
+
+    store_names = {}
+    for seller_id, store_name in (
+        Store.objects.order_by('seller_id', 'id').values_list('seller_id', 'name')
+    ):
+        store_names.setdefault(seller_id, store_name)
+    seller_names = dict(
+        User.objects.filter(pk__in=store_names.keys())
+        .values_list('id', 'display_name')
+    )
+    seller_options = [
+        {
+            'id': seller_id,
+            'label': f'{seller_names.get(seller_id) or store_name or ("#" + str(seller_id))} — {store_name}',
+            'selected': str(seller_id) == seller,
+        }
+        for seller_id, store_name in store_names.items()
+    ]
+
+    params = request.GET.copy()
+    params.pop('page', None)
     failed_count = Refund.objects.filter(status=STATUS_FAILED).count()
     return render(
         request,
         'orders/admin_orders.html',
         {
-            'orders': orders,
+            'orders': page_obj.object_list,
+            'page_obj': page_obj,
+            'paginator': paginator,
+            'querystring': params.urlencode(),
+            'status_filter': status,
+            'seller_filter': seller,
+            'status_options': sorted(ADMIN_STATUS_FILTER_LABELS.items()),
+            'seller_options': seller_options,
+            'unknown_payments': unknown_payments,
             'failed_count': failed_count,
             'security_alerts': list_security_alerts(),
         },
     )
+
+
+@role_required('admin')
+@csrf_protect
+def admin_payment_reconcile(request, payment_id):
+    """US-A03: ask the real gateway about one unknown payment (no override)."""
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    payment = Payment.objects.filter(pk=payment_id).first()
+    if payment is None:
+        raise Http404()
+    before_status = payment.status
+    from payments.reconciliation import reconcile_payment
+
+    after = reconcile_payment(
+        payment_id,
+        actor_user_id=request.user.id,
+        ip=get_client_ip(request),
+    )
+    if after is None:
+        raise Http404()
+    if before_status not in ('unknown', 'initiated', 'verifying'):
+        messages.info(
+            request, 'این پرداخت دیگر در صف بررسی نیست و هیچ تغییری اعمال نشد.'
+        )
+    elif after.status == 'paid':
+        messages.success(
+            request, 'پرداخت با استعلام از درگاه تأیید و برای سفارش ثبت شد.'
+        )
+    elif after.status == 'failed':
+        messages.warning(
+            request,
+            'درگاه پرداخت را ناموفق اعلام کرد؛ سفارش تا پایان مهلت قابل '
+            'تلاش دوباره است.',
+        )
+    elif after.last_inquiry_result == 'error':
+        messages.warning(request, 'استعلام از درگاه در این لحظه ممکن نشد.')
+    elif after.status == 'unknown':
+        messages.info(
+            request, 'نتیجهٔ استعلام هنوز مشخص نیست؛ پرداخت در صف بررسی ماند.'
+        )
+    else:
+        messages.info(request, 'وضعیت پرداخت پس از استعلام به‌روزرسانی شد.')
+    return redirect(reverse('admin_orders') + '#unknown-payments')
 
 
 @role_required('admin')

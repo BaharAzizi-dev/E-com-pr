@@ -1,58 +1,253 @@
 {% extends 'base.html' %}
 {% load persian_tags %}
-{% block title %}سفارش‌های سیستم{% endblock %}
+{% block title %}سفارش‌ها و پرداخت‌ها{% endblock %}
 {% block content %}
-<h1>سفارش‌های سیستم</h1>
+<h1>سفارش‌ها و پرداخت‌ها</h1>
 <p>
   <a href="{% url 'admin_refund_failed' %}">صف بازپرداخت‌های ناموفق{% if failed_count %} ({{ failed_count }}){% endif %}</a>
-  ·
+  —
   <a href="{% url 'admin_seller_applications' %}">درخواست‌های فروشندگی</a>
+  —
+  <a href="{% url 'admin_reports' %}">داشبورد مالی</a>
+  —
+  <a href="{% url 'admin_payouts' %}">صف پرداخت‌ها</a>
 </p>
+
+<section aria-labelledby="unknown-payments-heading" id="unknown-payments">
+  <h2 id="unknown-payments-heading">صف پرداخت‌های نامشخص</h2>
+  <p>برای هر پرداخت نامشخص می‌توانید وضعیت واقعی را از درگاه استعلام کنید؛ وضعیت هرگز مستقیماً توسط مدیر تغییر نمی‌کند و نتیجهٔ درگاه از همان مسیر تأیید/ناموفق ثبت می‌شود.</p>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">پرداخت</th>
+          <th scope="col">سفارش</th>
+          <th scope="col">خریدار</th>
+          <th scope="col">فروشگاه</th>
+          <th scope="col">مبلغ</th>
+          <th scope="col">دلیل</th>
+          <th scope="col">آخرین استعلام</th>
+          <th scope="col">تاریخ ایجاد</th>
+          <th scope="col">اقدام</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for payment in unknown_payments %}
+        <tr>
+          <td>#{{ payment.id }} — {{ payment.status_label }}</td>
+          <td>{{ payment.order.order_number }} ({{ payment.order_payment_label }})</td>
+          <td>{{ payment.order.buyer.display_name|default:'—'|escape }}</td>
+          <td>{{ payment.order.store.name|escape }}</td>
+          <td>{{ payment.amount|toman }} تومان</td>
+          <td>{{ payment.failure_label|escape }}</td>
+          <td>
+            {% if payment.last_inquired_at %}
+              {{ payment.last_inquired_at|jalali }}
+              {% if payment.last_inquiry_label %}({{ payment.last_inquiry_label }}){% endif %}
+            {% else %}—{% endif %}
+          </td>
+          <td>{{ payment.created_at|jalali }}</td>
+          <td>
+            <form method="post" action="{% url 'admin_payment_reconcile' payment.id %}">
+              {% csrf_token %}
+              <button type="submit">بررسی دوباره با درگاه</button>
+            </form>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="9">پرداخت نامشخصی در صف نیست.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <h2>فیلتر سفارش‌ها</h2>
+  <form method="get" action="{% url 'admin_orders' %}" class="search-form">
+    <p>
+      <label for="status-filter">وضعیت (سفارش، پرداخت یا تسویه)</label>
+      <select id="status-filter" name="status">
+        <option value="">همهٔ وضعیت‌ها</option>
+        {% for value, label in status_options %}
+        <option value="{{ value }}"{% if value == status_filter %} selected{% endif %}>{{ value }} — {{ label }}</option>
+        {% endfor %}
+      </select>
+    </p>
+    <p>
+      <label for="seller-filter">فروشنده</label>
+      <select id="seller-filter" name="seller">
+        <option value="">همهٔ فروشندگان</option>
+        {% for option in seller_options %}
+        <option value="{{ option.id }}"{% if option.selected %} selected{% endif %}>{{ option.label }}</option>
+        {% endfor %}
+      </select>
+    </p>
+    <p>
+      <button type="submit">اعمال فیلتر</button>
+      <a href="{% url 'admin_orders' %}">حذف فیلترها</a>
+    </p>
+  </form>
+</section>
+
 {% if security_alerts %}
 <section>
   <h2>هشدارهای امنیتی</h2>
   <ul>
     {% for alert in security_alerts %}
     <li>
-      {{ alert.created_at }} — {{ alert.action }} — {{ alert.reason }}
+      {{ alert.created_at|jalali }} — {{ alert.action }} — {{ alert.reason }}
       {% if alert.target_type %}({{ alert.target_type }} #{{ alert.target_id }}){% endif %}
     </li>
     {% endfor %}
   </ul>
 </section>
 {% endif %}
-<div class="table-wrap">
-<table border="1" cellpadding="4">
-  <tr>
-    <th scope="col">شماره</th>
-    <th scope="col">خریدار</th>
-    <th scope="col">فروشگاه</th>
-    <th scope="col">وضعیت سفارش</th>
-    <th scope="col">وضعیت پرداخت</th>
-    <th scope="col">وضعیت تسویه</th>
-    <th scope="col">مبلغ</th>
-    <th scope="col">اقدام</th>
-  </tr>
-  {% for order in orders %}
-  <tr>
-    <td>{{ order.order_number }}</td>
-    <td>{{ order.buyer.display_name|default:order.buyer.phone }}</td>
-    <td>{{ order.store.name|escape }}</td>
-    <td>{{ order.order_status_label }}</td>
-    <td>{{ order.payment_status_label }}</td>
-    <td>{{ order.settlement_status_label }}</td>
-    <td>{{ order.amount_a|toman }} تومان</td>
-    <td>
-      {% if order.can_cancel %}
-      <form method="post" action="{% url 'admin_order_cancel' order.id %}">
-        {% csrf_token %}
-        <input type="text" name="reason" placeholder="دلیل لغو (الزامی)" aria-label="دلیل لغو" required>
-        <button type="submit">لغو سفارش</button>
-      </form>
-      {% else %}-{% endif %}
-    </td>
-  </tr>
-  {% empty %}<tr><td colspan="8">موردی نیست.</td></tr>{% endfor %}
-</table>
-</div>
+
+<section>
+  <h2>سفارش‌ها</h2>
+  <p>نمایش {{ page_obj.start_index }} تا {{ page_obj.end_index }} از {{ paginator.count }} سفارش.</p>
+  <div class="table-wrap">
+    <table border="1" cellpadding="4">
+      <thead>
+        <tr>
+          <th scope="col">سفارش</th>
+          <th scope="col">خریدار</th>
+          <th scope="col">فروشگاه</th>
+          <th scope="col">وضعیت سفارش</th>
+          <th scope="col">وضعیت پرداخت</th>
+          <th scope="col">وضعیت تسویه</th>
+          <th scope="col">مبلغ کل</th>
+          <th scope="col">کمیسیون / سهم فروشنده</th>
+          <th scope="col">تاریخ ثبت</th>
+          <th scope="col">لغو</th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for order in orders %}
+        <tr>
+          <td>{{ order.order_number }}</td>
+          <td>{{ order.buyer.display_name|default:order.buyer.phone }}</td>
+          <td>{{ order.store.name|escape }}</td>
+          <td>{{ order.order_status_label }}</td>
+          <td>{{ order.payment_status_label }}</td>
+          <td>{{ order.settlement_status_label }}</td>
+          <td>{{ order.amount_a|toman }} تومان</td>
+          <td>{{ order.commission_c|toman }} / {{ order.seller_net_s|toman }} تومان</td>
+          <td>{{ order.created_at|jalali }}</td>
+          <td>
+            {% if order.can_cancel %}
+            <form method="post" action="{% url 'admin_order_cancel' order.id %}">
+              {% csrf_token %}
+              <label for="cancel-reason-{{ order.id }}" class="visually-hidden">دلیل لغو سفارش</label>
+              <input id="cancel-reason-{{ order.id }}" type="text" name="reason" placeholder="دلیل لغو (الزامی)" required>
+              <button type="submit">لغو سفارش</button>
+            </form>
+            {% else %}—{% endif %}
+          </td>
+        </tr>
+        <tr>
+          <td colspan="10">
+            <details>
+              <summary>تاریخچهٔ رویدادها و پرداخت‌های سفارش {{ order.order_number }}</summary>
+              <h3>تاریخچهٔ وضعیت سفارش</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th scope="col">از</th><th scope="col">به</th><th scope="col">توسط</th><th scope="col">دلیل</th><th scope="col">زمان</th></tr>
+                  </thead>
+                  <tbody>
+                  {% for row in order.history_rows %}
+                    <tr>
+                      <td>{{ row.from_label }}</td>
+                      <td>{{ row.to_label }}</td>
+                      <td>{{ row.actor_label }}</td>
+                      <td>{{ row.reason|default:'—'|escape }}</td>
+                      <td>{{ row.created_at|jalali }}</td>
+                    </tr>
+                  {% empty %}
+                    <tr><td colspan="5">هنوز رویداد وضعیتی ثبت نشده است.</td></tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              <h3>پرداخت‌ها</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">شناسه</th>
+                      <th scope="col">وضعیت</th>
+                      <th scope="col">مبلغ</th>
+                      <th scope="col">کارمزد درگاه</th>
+                      <th scope="col">مرجع بانکی</th>
+                      <th scope="col">آخرین استعلام</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                  {% for payment in order.payment_rows %}
+                    <tr>
+                      <td>#{{ payment.id }}</td>
+                      <td>{{ payment.status_label }}</td>
+                      <td>{{ payment.amount|toman }} تومان</td>
+                      <td>{% if payment.gateway_fee is not None %}{{ payment.gateway_fee|toman }} تومان{% else %}—{% endif %}</td>
+                      <td>{{ payment.ref_id|default:'—' }}</td>
+                      <td>{% if payment.last_inquired_at %}{{ payment.last_inquired_at|jalali }} — {{ payment.last_inquiry_label|default:'—' }}{% else %}—{% endif %}</td>
+                    </tr>
+                  {% empty %}
+                    <tr><td colspan="6">برای این سفارش پرداختی ثبت نشده است.</td></tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+              <h3>رویدادهای پرداخت</h3>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr><th scope="col">پرداخت</th><th scope="col">رویداد</th><th scope="col">خلاصه</th><th scope="col">زمان</th></tr>
+                  </thead>
+                  <tbody>
+                  {% for event in order.payment_events %}
+                    <tr>
+                      <td>#{{ event.payment_id }}</td>
+                      <td>{{ event.event_type }}</td>
+                      <td>
+                        {% if event.summary.status %}وضعیت: {{ event.summary.status }}{% endif %}
+                        {% if event.summary.status_param %} — Status: {{ event.summary.status_param }}{% endif %}
+                        {% if event.summary.ref_id %} — مرجع: {{ event.summary.ref_id }}{% endif %}
+                        {% if event.summary.reason %} — دلیل: {{ event.summary.reason }}{% endif %}
+                        {% if event.summary.ip %} — IP: {{ event.summary.ip }}{% endif %}
+                      </td>
+                      <td>{{ event.created_at|jalali }}</td>
+                    </tr>
+                  {% empty %}
+                    <tr><td colspan="4">رویداد پرداختی ثبت نشده است.</td></tr>
+                  {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+            </details>
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="10">سفارشی با این فیلترها یافت نشد.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  {% if paginator.num_pages > 1 %}
+  <nav aria-label="صفحه‌بندی سفارش‌ها">
+    <p>
+      {% if page_obj.has_previous %}
+      <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">صفحهٔ قبلی</a>
+      {% endif %}
+      صفحهٔ {{ page_obj.number }} از {{ paginator.num_pages }}
+      {% if page_obj.has_next %}
+      <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">صفحهٔ بعدی</a>
+      {% endif %}
+    </p>
+  </nav>
+  {% endif %}
+</section>
 {% endblock %}

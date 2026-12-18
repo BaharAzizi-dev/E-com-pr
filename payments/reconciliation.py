@@ -94,6 +94,80 @@ def _apply_inquiry(payment_id, result, *, now):
         return payment
 
 
+def reconcile_payment(payment_id, *, now=None, actor_user_id=None, ip=None):
+    """Re-check one selected payment with the gateway (US-A03 admin retry).
+
+    This never sets a status from the admin's request. It asks the real
+    adapter with ``inquire`` and applies the gateway's answer through the same
+    locked helpers as the reconciliation job. The before/after statuses are
+    recorded in the Audit Log. A payment that is not reconcilable (for example
+    already ``paid``) is returned unchanged with no gateway call.
+    """
+    now = now or timezone.now()
+    payment = Payment.objects.filter(pk=payment_id).first()
+    if payment is None:
+        return None
+    if payment.status not in RECONCILABLE_STATUSES:
+        return payment
+    with transaction.atomic():
+        locked = (
+            Payment.objects.select_for_update()
+            .filter(pk=payment_id, status__in=RECONCILABLE_STATUSES)
+            .first()
+        )
+        if locked is None:
+            return Payment.objects.get(pk=payment_id)
+        authority = locked.authority
+        before_status = locked.status
+
+    try:
+        result = get_gateway().inquire(authority=authority)
+    except GatewayError as exc:
+        logger.warning(
+            'payment_reconcile_unreachable payment=%s error=%s', payment_id, exc
+        )
+        with transaction.atomic():
+            locked = Payment.objects.select_for_update().get(pk=payment_id)
+            after_status = locked.status
+            if after_status in RECONCILABLE_STATUSES:
+                locked.last_inquired_at = now
+                locked.last_inquiry_result = 'error'
+                locked.save(update_fields=[
+                    'last_inquired_at', 'last_inquiry_result', 'updated_at'
+                ])
+                write_payment_event(
+                    payment_id, 'inquiry', {'status': 'error'}
+                )
+        write_audit(
+            actor_user_id,
+            'payment.reconciled',
+            target_type='payment',
+            target_id=payment_id,
+            before_state={'status': before_status},
+            after_state={'status': after_status, 'result': 'error'},
+            reason='admin requested payment reconciliation; gateway unreachable',
+            ip=ip,
+        )
+        return Payment.objects.get(pk=payment_id)
+
+    after = _apply_inquiry(payment_id, result, now=now)
+    write_audit(
+        actor_user_id,
+        'payment.reconciled',
+        target_type='payment',
+        target_id=payment_id,
+        before_state={'status': before_status},
+        after_state={
+            'status': after.status,
+            'result': result.status,
+            'ref_id': result.ref_id,
+        },
+        reason='admin requested payment reconciliation',
+        ip=ip,
+    )
+    return after
+
+
 def reconcile_payments(*, now=None, older_than_minutes=None, limit=200):
     """Run one reconciliation pass; return the ids whose state changed.
 

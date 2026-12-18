@@ -30,6 +30,10 @@ urlpatterns = [
         name='admin_order_cancel',
     ),
     path(
+        'manage/payments/<int:payment_id>/reconcile/',
+        views.admin_payment_reconcile, name='admin_payment_reconcile',
+    ),
+    path(
         'manage/refunds/', views.admin_refund_failed, name='admin_refund_failed',
     ),
     path(

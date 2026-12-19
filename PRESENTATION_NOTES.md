@@ -187,7 +187,7 @@ refusal and system check warning, Demo Controls/reset restricted to mock+admin w
 typed confirmation and re-armed triggers, and a passing backup/restore test.
 *Not proven/not built:* no live payment provider adapter exists; there is no
 penetration test; role-mismatch evidence is automated tests, not production telemetry;
-the browser/keyboard/screen-reader audit and second-device check were not performed;
+the browser/keyboard/screen-reader audit and second-device check were not performed; Phase 10 step 2 now adds an automated real-Chrome Playwright pass for keyboard login/focus and 390px layout, while human Safari/Firefox, screen-reader, contrast and second-device rehearsal remain open;
 no independent financial audit or two-admin separation exists yet.
 
 **Q: Will it scale?**

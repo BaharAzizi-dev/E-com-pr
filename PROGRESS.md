@@ -2,6 +2,70 @@
 
 ## Phase 10 - demo hardening - work log
 
+### Step 2 - real-browser Playwright checks
+
+Installed Python `playwright==1.66.1` from the configured pip mirror and added it
+to `requirements.txt`. `playwright install chromium` could not download the
+bundled Chromium (CDN returned HTTP 403 in this location), so the tests launch
+the locally installed **Google Chrome 159.0.8154.108** by executable path; the
+helper also accepts installed Microsoft Edge (158.0.4370.61 is present) as a
+fallback. No browser was faked or downloaded.
+
+Added `core/tests_browser.py` (`RealBrowserDemoTests`, 4 tests, real
+`StaticLiveServerTestCase` HTTP server, real seeded test database, real Chrome
+via Playwright, 3 isolated browser contexts for buyer/seller/admin). Each test
+seeds through `manage.py seed_demo` and, because unmanaged tables are not
+cleared by Django's flush, cleans only its committed domain rows in `tearDown`
+(append-only triggers disabled only inside that test-cleanup transaction and
+re-enabled immediately; system-setting defaults restored).
+
+What the real browser tests actually do and assert:
+
+1. `test_prd_12_7_core_demo_flow_in_real_browser` — OTP login via the real
+   forms + Dev Inbox for seller `0011`, admin `0000`, buyer `0001`; admin
+   approves pending seller `0013` through the review form; buyer browses,
+   adds to cart, sees checkout, pays **S1** on the mock page (no password/card
+   input), lands on the real callback; seller accepts and marks ready through
+   `/sell/orders/` buttons; buyer sees delivery note and clicks Received;
+   seller submits fake identity/IBAN on the wallet form (masked only, raw
+   values absent) and requests 600,000; admin approves payout details and
+   marks paid; seller sees `DEMO-<id>` reference and masked IBAN; admin loads
+   reports (tables present, seller listed), Audit Log (`payout.paid`), and
+   Demo Controls forged callback (security event written, ledger tx count
+   unchanged).
+2. `test_s5_lost_callback_run_jobs_now_and_s6_duplicate_callback` — buyer pays
+   **S5**; payment stays `initiated`/order `pending_payment`; test backdates
+   only the payment's `created_at` past the 5-minute reconciliation threshold
+   and admin clicks the real **Run jobs now** button; payment becomes `paid`,
+   order `awaiting_seller`, exactly one `payment_paid` ledger transaction.
+   Then **S6** duplicate callback: one paid payment and one `payment_paid`
+   transaction.
+3. `test_phone_width_layouts_have_no_page_horizontal_overflow` — 390×844
+   viewport; buyer/seller/admin visit 16 pages (home, product, cart, checkout,
+   buyer orders, seller products/orders/wallet, admin orders/payouts/refunds/
+   reports/audit/demo controls, Dev Inbox, mock gateway); every page is
+   `<400`, `dir=rtl`, has `width=device-width` viewport meta, and
+   `documentElement.scrollWidth`/`body.scrollWidth` do not exceed
+   `window.innerWidth + 1` (no page-level horizontal overflow).
+4. `test_keyboard_only_login_and_focus_visibility` — first Tab focuses the skip
+   link and Enter moves focus to `<main id="main-content">`; Tab reaches
+   `#id_phone`, focus outline is visible, typing and Enter submits the OTP
+   request; Tab reaches `#id_code`, typing and Enter logs in; across 9 demo
+   pages every link/button/visible input/select/textarea has a non-empty
+   accessible name, no positive `tabindex` and no disabled control.
+
+Run output: `pytest -q -s core/tests_browser.py` → **4 passed in 41.47s**
+(individual runs: 18.53s, 12.80s, 19.98s for the other three).
+Manual Safari/Firefox, screen-reader, contrast-tool and second-device checks
+are still human/hardware items and stay unticked; see `REHEARSAL_SHEET.md`.
+
+Five checks after step 2 (sequential, exit 0 each, 2026-12-19, logs under
+`%TEMP%\p10_step2_checks`): `pytest -q -s` **423 passed, 1 warning, 434
+subtests passed in 135.32s**; `manage.py test` **Found 423 / Ran 423, OK**
+(T-02 100/100, AC-03 20/20); `ruff check .` **All checks passed!**;
+`manage.py check` exit 0 with only the intentional `core.W001`;
+`makemigrations --check --dry-run` **No changes detected**.
+
 Branch `feat/phase10-demo-hardening` created from Phase 9 tip `c338f29`
 (includes STEP 1 fixes and `PHASE9_REPORT_ADDENDUM.md`). G4 manual rehearsal
 items stay unticked until real rehearsal results are reported.

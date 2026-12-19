@@ -495,6 +495,26 @@ machine before claiming it for the current tree. Always run the scripts with
 `&`; redirecting stderr makes PowerShell treat a harmless `dropdb ... does not
 exist, skipping` NOTICE as a failure.
 
+### 8.11 Real-browser checks (Chrome, Playwright)
+
+With the virtualenv dependencies installed (`playwright==1.66.1`) and Google
+Chrome installed locally, run the real-browser demo checks:
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q -s core/tests_browser.py
+```
+
+Last recorded run (2026-12-19): **4 passed** in Google Chrome 159.0.8154.108
+(no Playwright-bundled browser was downloadable here, so the test launches the
+installed Chrome by path, with installed Edge as a fallback). The tests cover
+OTP login via the UI + Dev Inbox, cart/checkout, mock S1, seller
+accept/ready, buyer Received, payout details/approval/request/mark-paid,
+reports, Audit Log, forged callback, S5 + Run jobs now, S6 duplicate
+callback, a 390×844 phone-width pass over 16 pages, and keyboard-only login
+plus focus/accessible-name checks. They are automated checks only: manual
+Safari/Firefox, screen-reader, contrast-tool and second-device checks remain
+on `REHEARSAL_SHEET.md` and stay unticked.
+
 ---
 
 ## Quick checklist before a demo

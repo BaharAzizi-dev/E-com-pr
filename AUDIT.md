@@ -129,7 +129,7 @@ sub-items missing/half-finished · **NOT STARTED** = no code.
 | Secrets from env; `.env` ignored by git | **DONE** | `.gitignore` contains `.env`; `.env.example` documents the variables; `git log --all -- .env` is empty. Unchanged, re-verified 2026-12-02 |
 | One scheduler process (NFR-05) | **DONE (Phase 7, 2026-12-16)** | `core/management/commands/run_scheduler.py` runs one `BlockingScheduler` and registers five real jobs: `expire_reservations`, `reconcile_payments`, `enforce_seller_sla`, `auto_complete_orders`, `poll_refunds`. **Live demo run 2026-12-16 (~32 s):** all five added; `poll_refunds` executed successfully at 15 s (`refund_poll_run started=0 finished=0`), alongside the four earlier jobs |
 | Persian RTL shell, Jalali helper, toman formatter, digit input | **DONE (was PARTIAL)** | `templates/base.html` has `lang="fa" dir="rtl"`; `core/templatetags/persian_tags.py` exposes `jalali` / `toman` / `rials`, used in home, search, product detail, seller products and admin applications; `normalize_digits` is used in the login/catalog paths; Vazirmatn is self-hosted in `static/fonts/`. Re-verified 2026-12-02 |
-| Responsive base layout on phone width | **PARTIAL** | media queries now exist (`@media (max-width: 600px)`) and `catalog/tests.py::test_phone_layout_markers` asserts the marker text, but no real browser was used and no Playwright/Selenium is installed. Re-checked 2026-12-02 |
+| Responsive base layout on phone width | **PARTIAL — automated Chrome pass added 2026-12-19 (Phase 10 step 2)** | `core/tests_browser.py::RealBrowserDemoTests::test_phone_width_layouts_have_no_page_horizontal_overflow` drives installed Google Chrome 159.0.8154.108 at 390×844 across 16 pages: no page-level horizontal overflow, `dir=rtl`, viewport meta present. Safari/Firefox and human phone-width rehearsal not done; stays unticked. Earlier marker-only status: media queries (`@media (max-width: 600px)`) + `catalog/tests.py::test_phone_layout_markers` |
 | Structured logger never prints OTPs/secrets | **DONE (was PARTIAL)** | `core/logging_filters.py` now writes JSON lines with a request ID and redacts phones, card numbers, OTP/code values and exception text; `core/tests_logging.py` (8 tests) forces a failure containing a phone/code and asserts neither is logged. Re-verified 2026-12-02 |
 | Seed script skeleton (PRD 12.4) | **DONE (was NOT STARTED)** | `core/management/commands/seed_demo.py` is fully implemented and mock-only. On a brand-new database it created `users=8 categories=4 seller_profiles=3 stores=2 products=8`; a second run created nothing (idempotent). `core/tests_seed.py` covers it. Re-verified 2026-12-02 |
 
@@ -510,9 +510,9 @@ at this point: **377 tests, 370 subtests** (Django 377 OK).
 | PRV-02 delivery info, PRV-04 buyer display name | **DONE (Phase 9 for PRV-04)** | delivery info/contact shows only to the owning buyer from `accepted` (`orders/tests_fulfilment.py`); seller reports `/sell/wallet/` and `/sell/orders/` show buyer display name with `—` fallback and never phone/`buyer_note` (`wallet/tests_seller_reports.py`) |
 | PRV-06 rules page | **DONE (was NOT STARTED)** | `/rules/` renders `templates/rules.html` and is linked from the footer; `core/tests_rules.py` passes |
 | NFR-01 Persian RTL on every screen | **DONE (was PARTIAL)** | base layout `lang="fa" dir="rtl"`; Jalali/toman/rial template filters wired into catalog/admin templates; `TIME_ZONE='Asia/Tehran'`; no raw datetimes found in templates |
-| NFR-02 phone width | **PARTIAL** | media-query markers exist; never tested in a real browser. No Playwright/Selenium installed |
+| NFR-02 phone width | **PARTIAL — automated Chrome pass added 2026-12-19** | `core/tests_browser.py` (real Chrome 159, Playwright, 390×844, 16 pages): no page-level horizontal overflow, RTL and viewport present; Safari/Firefox and human phone-width check not done |
 | NFR-07 backup/restore | **DONE (was NOT STARTED; deepened 2026-12-19)** | `scripts/backup_db.ps1`, `restore_db.ps1`, `test_restore.ps1` and Phase 10 `scripts/test_backup_restore.ps1` + `core/tests_backup_restore.py`; the deep round trip compares 38 tables / 277 rows / ledger invariants / `v_seller_wallet` + `v_platform_summary` / 8 triggers / 384 constraints / encrypted payout bytes and scans the dump for key + plaintext (PASS on 2026-12-19) |
-| NFR-08 accessibility | **PARTIAL** | skip link, focus styles, labels, `aria-live`, `role="alert"` and `scope="col"` are in place (`core/tests_accessibility.py`, 5 tests); no keyboard/screen-reader/contrast-tool pass; checkout/result pages **BLOCKED BY Phase 3/4** |
+| NFR-08 accessibility | **PARTIAL — automated keyboard/name pass added 2026-12-19** | skip link, visible focus and keyboard-only OTP login verified in real Chrome; 9 pages checked for accessible control names/no positive tabindex (`core/tests_browser.py`); no screen-reader or contrast-tool pass; remains unticked |
 | NFR-06 logs without OTPs | **DONE (was PARTIAL)** | JSON logs with request IDs; phone/card/OTP redaction in messages and exception text; `core/tests_logging.py` (8 tests) proves it |
 
 ### P0 test gate / demo rehearsal / P1 — **PARTIAL (tests) / NOT STARTED (demo, P1)** — *2026-12-02 snapshot; superseded by the 2026-12-16 status below*
@@ -1024,6 +1024,27 @@ settings UI, transaction-history pages, data-health page, S7/S8/S9/S11,
 admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
 G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
 unticked. No push, PR or `gh` was performed.
+
+### Phase 10 step 2 — real-browser Playwright checks (2026-12-19)
+
+Added `playwright==1.66.1` to `requirements.txt` and `core/tests_browser.py`
+(4 tests using a real `StaticLiveServerTestCase`, real seeded test database and
+installed Google Chrome 159.0.8154.108 via Playwright; Playwright's bundled
+Chromium download returned HTTP 403 here, Edge 158 is an installed fallback).
+Covered in real browser: OTP UI login via Dev Inbox, seller-application
+approval, browse/cart/checkout, mock S1, seller accept/ready, buyer Received,
+fake encrypted payout details/approval/request/mark-paid/masked display,
+reports, Audit Log, forged callback security event, S5 + Run jobs now (only
+payment `created_at` backdated past the 5-minute threshold), S6 duplicate
+callback (one credit), 390×844 phone-width overflow over 16 pages, skip link +
+keyboard-only OTP login + visible focus + accessible control names/no positive
+tabindex over 9 pages. Run: `pytest -q -s core/tests_browser.py` **4 passed**.
+Five checks after step 2, sequential, exit 0 each: `pytest` **423 passed,
+1 warning, 434 subtests**; `manage.py test` **Found 423 / Ran 423, OK** (T-02
+100/100, AC-03 20/20); `ruff` **All checks passed!**; `manage.py check` exit 0
+(only intentional `core.W001`); `makemigrations --check --dry-run` **No changes
+detected**. Manual Safari/Firefox, screen-reader, contrast and second-device
+checks remain unticked.
 
 ### Phase 10 step 1 — deep backup/restore round trip (2026-12-19)
 

@@ -2,6 +2,57 @@
 
 ## Phase 10 - demo hardening - work log
 
+### Step 4 - live-mode safety verification
+
+Verified only; no live gateway adapter, P1 item or live admin bootstrap was built.
+
+Real defect found and fixed in commit `61ab1de`: `core/settings_reader.py`
+documented that `MOCK_REFUND_MODE` is refused in live mode, but
+`core/startup.py::DEMO_ONLY_ENV_VARS` omitted it and `get_mock_refund_mode()`
+still read the environment variable and `demo.setting` row outside mock mode.
+`MOCK_REFUND_MODE` is now a refused live-mode override, and
+`get_mock_refund_mode()` returns its default immediately outside mock mode.
+
+New/updated automated proof:
+
+- `core/tests_live_safety.py` (4 tests, 40 subtests): live startup refuses
+  `DEV_INBOX_ENABLED`, `MOCK_PAYMENT_GATEWAY_ENABLED`, all three
+  `DEMO_*` timer variables and `MOCK_REFUND_MODE`, while a safe live
+  configuration passes; every mock gateway, Dev Inbox, Demo Controls and reset
+  route (GET/POST) returns 404 in live mode for admin and anonymous clients
+  even with enabling query strings, headers and cookies, leaving audit,
+  `demo.setting`, mock-transaction and inbox rows unchanged; live readers and
+  control state never execute a `demo.setting` query even with sentinel rows
+  and demo env overrides present; live admin/buyer pages do not query
+  `demo.setting` at all.
+- `core/tests_startup.py::LiveModeStartupGuardTests::test_live_mode_refuses_demo_timer_and_refund_mode_overrides`
+  explicitly includes `MOCK_REFUND_MODE`.
+- `wallet/tests_live_sim.py::LiveModeSimulatedPayoutTests::test_live_mode_never_generates_or_stores_a_simulated_reference`:
+  live payout HTML has no simulated mark-paid label or `DEMO-` reference;
+  service and HTTP attempts with blank or `DEMO-<id>` references are rejected,
+  leaving status, reference, wallet hold, ledger transactions and audit count
+  unchanged.
+- Existing live-mode coverage remains green: `core/tests_demo_controls.py`,
+  `core/tests_demo_reset.py`, `payments/tests_phase4_named.py`,
+  `payments/tests_mock_gateway.py`, `wallet/tests_live_sim.py`.
+
+SEC-09 status reported honestly: `seed_demo` creates two mock-mode demo admins
+(`09000000000`, `09000000009`), but there is no live-mode two-admin bootstrap
+and no separation-of-duties enforcement. No bootstrap was built; the user must
+decide whether one is wanted.
+
+Five checks after step 4 (sequential, exit 0 each, 2026-12-19, logs under
+`%TEMP%\p10_step4_checks`): `pytest -q -s` **439 passed, 1 warning, 494
+subtests passed in 129.24s**; `manage.py test` **Found 439 / Ran 439, OK** in
+122.204s (`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`,
+`AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.`, cold start
+`COLD START (HTTP-only): migrate=3.17s seed=2.45s server+scheduler=3.16s
+demo_flow=9.08s total=18.22s`); `ruff check .` **All checks passed!**;
+`manage.py check` exit 0 with only the intentional `core.W001` missing-key
+warning; `makemigrations --check --dry-run` **No changes detected**. Fix loop:
+the first step-4 run had ruff exit 1 with two SIM117 nested-`with` errors in
+`core/tests_live_safety.py`; both were combined and all five checks then passed.
+
 ### Step 3 - demo hardening automation and failure cases
 
 Commit `52e1a22` adds `core/tests_demo_hardening.py` (15 tests, 13 subtests)

@@ -505,7 +505,7 @@ at this point: **377 tests, 370 subtests** (Django 377 OK).
 | Idempotency via unique keys | **DONE through Phase 8 (2026-12-17)** | checkout/payment idempotency, refund `order:<id>:full` UNIQUE key, and Phase 8 payouts (unique `payout_ref`, `one_open_payout_per_seller` partial unique index + profile row lock for requests, row-locked idempotent mark-paid) are tested, including PostgreSQL barrier tests in `wallet/tests_concurrency.py` |
 | Audit Log cannot be edited/deleted | **DONE** | DB triggers verified live again with `scripts/check_db_guards.sql` (UPDATE/DELETE rejected) |
 | Alerts for suspicious patterns (SEC-11) | **DONE (2026-12-18)** | Unknown-payment alerts and refund failure/confirmation logs exist. `core/alerts.py` now writes deterministic `security.alert.*` Audit Log rows with named design constants (not PRD facts): payout-details changes > 3 / 24h per seller, failed payments > 3 / 24h per buyer, refunds > 5 / 24h platform-wide; rows carry only counts/threshold/window/dedupe key (no personal data) and are listed admin-only. `core/tests_alerts.py` covers each strict boundary, dedupe and admin list. |
-| Two admin accounts planned | **PARTIAL / not done as written** | `seed_demo` creates two **mock-mode demo** admins (`09000000000`, `09000000009`); there is no live-mode admin bootstrap and no two-admin separation of duties |
+| Two admin accounts planned | **PARTIAL / not done as written (re-checked Phase 10 step 4, 2026-12-19)** | `seed_demo` creates two **mock-mode demo** admins (`09000000000`, `09000000009`) and refuses to run outside mock mode; there is no live-mode two-admin bootstrap or separation-of-duties mechanism. Reported to the user; no bootstrap built pending a decision. |
 | PRV-01 dorm hidden | **DONE** | tested by `test_prv01_dorm_hidden`; a 2026-12-02 template scan found no dorm/room/identity fields on public pages |
 | PRV-02 delivery info, PRV-04 buyer display name | **DONE (Phase 9 for PRV-04)** | delivery info/contact shows only to the owning buyer from `accepted` (`orders/tests_fulfilment.py`); seller reports `/sell/wallet/` and `/sell/orders/` show buyer display name with `—` fallback and never phone/`buyer_note` (`wallet/tests_seller_reports.py`) |
 | PRV-06 rules page | **DONE (was NOT STARTED)** | `/rules/` renders `templates/rules.html` and is linked from the footer; `core/tests_rules.py` passes |
@@ -1024,6 +1024,35 @@ settings UI, transaction-history pages, data-health page, S7/S8/S9/S11,
 admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
 G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
 unticked. No push, PR or `gh` was performed.
+
+### Phase 10 step 4 — live-mode safety verification (2026-12-19)
+
+Commit `61ab1de`. Fixed a real doc/code gap: `MOCK_REFUND_MODE` was missing
+from `core/startup.py::DEMO_ONLY_ENV_VARS`, and
+`core/settings_reader.py::get_mock_refund_mode` read the env override and
+`demo.setting` row outside mock mode despite its docstring. Now live startup
+refuses `MOCK_REFUND_MODE` and the getter returns the default immediately in
+live mode. No live gateway adapter or admin bootstrap was built.
+
+Evidence: `core/tests_live_safety.py` (4 tests, 40 subtests) proves safe live
+startup/refusal of every mock setting and demo override, 404 with unchanged
+state for every mock gateway / Dev Inbox / Demo Controls / reset route under
+admin and anonymous clients with enabling query/header/cookie inputs, zero
+`demo.setting` SQL across live readers/control state and live admin/buyer
+pages even with sentinel rows and env overrides; `core/tests_startup.py`
+includes `MOCK_REFUND_MODE`; `wallet/tests_live_sim.py` proves live payout
+HTML has no simulated label and service/HTTP reject blank or `DEMO-<id>`
+references without changing status, reference, hold, ledger or audit. SEC-09:
+`seed_demo` creates two mock-mode demo admins, but no live-mode two-admin
+bootstrap exists; reported and awaiting user decision.
+
+Actual final five checks (sequential, exit 0 each, logs
+`%TEMP%\p10_step4_checks`): `pytest` **439 passed, 1 warning, 494 subtests
+passed in 129.24s**; `manage.py test` **Ran 439, OK** in 122.204s (T-02
+100/100, AC-03 20/20, cold start total 18.22s); `ruff` **All checks passed!**;
+`manage.py check` exit 0 (only intentional `core.W001`);
+`makemigrations --check --dry-run` **No changes detected**. One fix loop: first
+ruff run failed on two SIM117 nested-`with` statements in the new test file.
 
 ### Phase 10 step 3 — demo hardening automation and failure cases (2026-12-19)
 

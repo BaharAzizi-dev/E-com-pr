@@ -89,7 +89,8 @@ Copy that value into `.env` as `PAYOUT_ENCRYPTION_KEY=...`.
   `DEMO_SELLER_SLA_MIN`, `DEMO_AUTO_COMPLETE_MIN`) and `MOCK_REFUND_MODE` take
   precedence over values stored from Demo Controls. Leave them unset during the
   demo if you want to change values from the Demo Controls page. `core/startup.py`
-  refuses demo timer env vars when `PAYMENT_MODE=live`.
+  refuses demo timer env vars and `MOCK_REFUND_MODE` when `PAYMENT_MODE=live`,
+  and live-mode pages never read `demo.setting` rows.
 
 If `.env` currently comes from the older example, also check that
 `PAYMENT_MODE=mock` and `DEV_INBOX_ENABLED=true`. `manage.py check` is expected to

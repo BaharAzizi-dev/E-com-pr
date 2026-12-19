@@ -456,20 +456,43 @@ wrong-role requests write `security.role_mismatch` with no personal data and the
 thresholds (`core/alerts.py`, `core/tests_alerts.py`) and listed admin-only. Full suite
 at this point: **377 tests, 370 subtests** (Django 377 OK).
 
-### Reports and demo tooling (F-16, F-17) — **IN PROGRESS (Phase 9)**
+### Reports and demo tooling (F-16, F-17) - **DONE, mock mode only (Phase 9, 2026-12-18)**
 
-- Reports: seller order/wallet reports (step 1), ledger-derived admin financial
-  dashboard (step 2), admin orders/payments page with per-payment real-inquiry retry
-  (step 3) and admin Audit Log search/filter with redaction (step 4) are implemented
-  and tested (`wallet/tests_seller_reports.py`, `reports/tests.py`,
-  `orders/tests_admin.py`, `reports/tests_audit.py`). Demo Controls/reset remain in
-  progress; P1 report items (CSV export F-27, data-health page) deliberately not built.
-- Demo tooling: **no Demo Controls page**, no "run jobs now", no reset, no mock-refund
-  switch. **BLOCKED BY Phase 9 / Phases 4 and 7.**
-- **Seed data: DONE (new).** `manage.py seed_demo` on a fresh database created
-  `users=8 categories=4 seller_profiles=3 stores=2 products=8`, refused to run in live
-  mode, and a second run created nothing (idempotent). `core/tests_seed.py` covers it.
-  The Dev Inbox still works; it remains the only demo UI.
+- Reports: seller order/wallet reports (`/sell/orders/`, `/sell/wallet/`) with
+  ledger-equal totals, buyer display-name only (PRV-04) and seller-isolation
+  tests; ledger-derived admin financial dashboard `/manage/reports/`; admin
+  orders/payments page `/manage/orders/` with the three status axes, history
+  and per-payment real-inquiry retry for unknown payments; admin Audit Log
+  search/filter `/manage/audit/` with redaction. Tests:
+  `wallet/tests_seller_reports.py`, `reports/tests.py`, `reports/tests_audit.py`,
+  `orders/tests_admin.py`. P1 report items (CSV export F-27, data-health page)
+  deliberately not built.
+- Demo tooling (mock mode + active admin only; 404 in live mode and to every
+  non-admin even with enabling query/header/cookie inputs):
+  `/demo/controls/` with default scenario selector, refund-mode switch
+  (`success`/`delayed`/`fail`, `MOCK_REFUND_MODE` env precedence), real timer
+  overrides persisted in mock-only `demo.setting`, "Run jobs now" calling all
+  five real scheduler jobs, forged-callback button hitting the real
+  `/payment/callback/` and recording `security.forged_callback`, links to Dev
+  Inbox and Mock Gateway, and one-click reset (`RESET-DEMO` + reason, POST-only,
+  CSRF) running transactional `core/demo_reset.py::reset_demo_data`: locks
+  tables, briefly disables USER triggers only on the three append-only tables
+  inside the mock-only transaction and re-enables them, FK-ordered DELETEs (no
+  `TRUNCATE ... CASCADE`), restores 8 system settings, runs real `seed_demo`,
+  writes `demo.reset` audit. Evidence: `core/tests_demo_controls.py` (12 tests
+  incl. T-36/T-23), `core/tests_demo_reset.py` (5 tests),
+  `payments/tests_ac12.py` (scenario matrix S1-S6/S10 and S12 refund modes),
+  `core/tests_demo_walkthrough.py` (automated PRD 12.7 walk-through).
+- **Seed data: DONE.** `manage.py seed_demo` on a fresh database created
+  `users=8 categories=4 seller_profiles=3 stores=2 products=8`, refused to run
+  in live mode, and a second run created nothing (idempotent).
+  `core/tests_seed.py` covers it; seller `0011`'s starting balance comes from a
+  real completed mock-mode order (no hand-written ledger row).
+- **Not built by instruction:** P1 items (CSV export F-27, notifications,
+  disputes, admin settings UI, transaction-history pages, data-health page,
+  S7/S8/S9/S11, admin adjustment UI/BR-36), Phase 10, and the live gateway
+  adapter. **Not run:** the manual two-pass G4 rehearsal on a real browser/
+  device; G4 therefore stays unticked.
 
 ### Cross-cutting: security, privacy, NFRs — **PARTIAL** (several items fixed; re-verified 2026-12-02)
 
@@ -478,13 +501,13 @@ at this point: **377 tests, 370 subtests** (Django 377 OK).
 | Input validation / XSS / parameterized queries / CSRF | **DONE (existing surface)** | Django forms validate; templates auto-escape (tested `test_xss_escaped`); all raw SQL uses `%s` params; CSRF tested. Unchanged, re-verified 2026-12-02 |
 | HTTPS / HSTS | **DONE (was NOT STARTED)** | `config/settings.py:22-25` sets `SECURE_SSL_REDIRECT`, one-year HSTS (subdomains/preload) and secure cookies when `DEBUG` is off; `core/tests_security.py` checks it. Re-verified 2026-12-02 |
 | Callback rate limiting / disclosure | **DONE (2026-12-10)** | Phase 4 step 6: `/payment/callback/` rate limits per IP (30/h) and per authority (10/h) **before** any lookup via `core/ratelimit.py` (the OTP windowed counter, moved unchanged out of `accounts.otp`), rejects unknown/foreign authorities with one fixed 404 sentence that reflects nothing, and logs `security.callback_rate_limited` / `security.forged_callback`; tests `test_rate_limit_blocks_a_callback_flood_before_any_lookup`, `test_rejection_discloses_nothing` |
-| Mock endpoints only in mock mode | **DONE (2026-12-06)** | Dev Inbox 404s in live (tested); the startup guard (`core/startup.py`) refuses to start live with mock switches; and since Phase 4 step 4 the five `/mock-gateway/*` endpoints are included only when `PAYMENT_MODE=mock` **and** re-checked per view — `test_every_mock_endpoint_is_404_in_live_mode` sweeps all six method/path combos in live mode |
+| Mock endpoints only in mock mode | **DONE through Phase 9 (2026-12-18)** | Dev Inbox, Demo Controls/reset and the five `/mock-gateway/*` routes are 404 in live mode (even with enabling query/header/cookie inputs, admin and anonymous); the startup guard (`core/startup.py`) refuses to start live with mock switches/demo overrides; `test_every_mock_endpoint_is_404_in_live_mode` sweeps all five endpoints and `core/tests_demo_controls.py::AccessControlTests` covers the Phase 9 routes |
 | Idempotency via unique keys | **DONE through Phase 8 (2026-12-17)** | checkout/payment idempotency, refund `order:<id>:full` UNIQUE key, and Phase 8 payouts (unique `payout_ref`, `one_open_payout_per_seller` partial unique index + profile row lock for requests, row-locked idempotent mark-paid) are tested, including PostgreSQL barrier tests in `wallet/tests_concurrency.py` |
 | Audit Log cannot be edited/deleted | **DONE** | DB triggers verified live again with `scripts/check_db_guards.sql` (UPDATE/DELETE rejected) |
 | Alerts for suspicious patterns (SEC-11) | **DONE (2026-12-18)** | Unknown-payment alerts and refund failure/confirmation logs exist. `core/alerts.py` now writes deterministic `security.alert.*` Audit Log rows with named design constants (not PRD facts): payout-details changes > 3 / 24h per seller, failed payments > 3 / 24h per buyer, refunds > 5 / 24h platform-wide; rows carry only counts/threshold/window/dedupe key (no personal data) and are listed admin-only. `core/tests_alerts.py` covers each strict boundary, dedupe and admin list. |
 | Two admin accounts planned | **PARTIAL / not done as written** | `seed_demo` creates two **mock-mode demo** admins (`09000000000`, `09000000009`); there is no live-mode admin bootstrap and no two-admin separation of duties |
 | PRV-01 dorm hidden | **DONE** | tested by `test_prv01_dorm_hidden`; a 2026-12-02 template scan found no dorm/room/identity fields on public pages |
-| PRV-02 delivery info, PRV-04 buyer display name | **PRV-02 DONE 2026-12-15** | delivery info/contact shows only to the owning buyer from `accepted` (`orders/tests_fulfilment.py`); PRV-04 display names in reports remain Phase 9 |
+| PRV-02 delivery info, PRV-04 buyer display name | **DONE (Phase 9 for PRV-04)** | delivery info/contact shows only to the owning buyer from `accepted` (`orders/tests_fulfilment.py`); seller reports `/sell/wallet/` and `/sell/orders/` show buyer display name with `—` fallback and never phone/`buyer_note` (`wallet/tests_seller_reports.py`) |
 | PRV-06 rules page | **DONE (was NOT STARTED)** | `/rules/` renders `templates/rules.html` and is linked from the footer; `core/tests_rules.py` passes |
 | NFR-01 Persian RTL on every screen | **DONE (was PARTIAL)** | base layout `lang="fa" dir="rtl"`; Jalali/toman/rial template filters wired into catalog/admin templates; `TIME_ZONE='Asia/Tehran'`; no raw datetimes found in templates |
 | NFR-02 phone width | **PARTIAL** | media-query markers exist; never tested in a real browser. No Playwright/Selenium installed |
@@ -507,9 +530,9 @@ G3). Re-checked 2026-12-02.
 | **G1 Login** (week 1) | All three roles sign in with OTP from Dev Inbox | **MET for all three roles.** On a fresh database: admin `09000000000`, seller `09000000011` and buyer `09000000001` all requested an OTP, read it from `/dev/inbox/`, verified (302 → `/`), and reached their role pages (admin 200 / seller 404; seller 200 / admin 404; buyer home 200 / admin 404) |
 | **G2 Stock** (week 4) | T-02 passes 100/100 | **MET 2026-12-03** — `inventory/tests_concurrency.py` printed `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).` T-03 expiry also passes |
 | **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Met 2026-12-13.** T-04 (incl. its ledger half), T-05, T-06, T-07, T-18, T-32 and T-34 (incl. S4 TTL release) pass; the paid event posts the PRD 5.4 entries in the same DB transaction and every transaction sums to zero (`ledger/tests.py`, `payments/tests_jobs.py`) |
-| **G4 Demo** (week 10) | Demo script end to end | **Not met** — code through Phase 8 (payouts) exists and is tested, but Phase 9 reports/Demo Controls and a real end-to-end rehearsal are still missing. **BLOCKED BY Phase 9** |
+| **G4 Demo** (week 10) | Demo script end to end | **Not met (updated 2026-12-18)** - code through Phase 9 exists and is tested, and an automated mock-mode PRD 12.7 walk-through passes (`core/tests_demo_walkthrough.py`), but the manual two-pass rehearsal on a real browser/device has not been run, so G4 stays unticked. |
 
-**Updated 2026-12-17:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the 2026-12-17 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 added the double-entry ledger, paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 added the full order machine, history, completion posting, seller dashboard, delivery info/timeline and SLA/auto-complete jobs. Phase 7 (`feat/phase7-refunds`, tip `e9f1d89`) added cancellation/refund rules, the refund service and ledger posting, the failed-refund admin queue and `poll_refunds`. Phase 8 (`feat/phase8-wallet-payouts`) adds the wallet page, encrypted payout details and approval, payout request/hold, admin payout queue and simulated mark-paid/bank-return flows, admin-adjustment service only, and real-order demo wallet seed: **347 tests**, T-01/T-21/T-22/T-28/T-23 wallet and AC-02/AC-09 payout lines covered. G4 still needs Phase 9 reports/Demo Controls and the actual end-to-end rehearsal.
+**Updated 2026-12-17:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the 2026-12-17 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 added the double-entry ledger, paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 added the full order machine, history, completion posting, seller dashboard, delivery info/timeline and SLA/auto-complete jobs. Phase 7 (`feat/phase7-refunds`, tip `e9f1d89`) added cancellation/refund rules, the refund service and ledger posting, the failed-refund admin queue and `poll_refunds`. Phase 8 (`feat/phase8-wallet-payouts`) adds the wallet page, encrypted payout details and approval, payout request/hold, admin payout queue and simulated mark-paid/bank-return flows, admin-adjustment service only, and real-order demo wallet seed: **347 tests**, T-01/T-21/T-22/T-28/T-23 wallet and AC-02/AC-09 payout lines covered. Phase 9 (`feat/phase9-reports-demo-tools`) adds seller reports, the ledger-derived admin dashboard, admin orders/payments, audit-log search, mock-only Demo Controls and the one-click reset, with named AC-10/AC-12/T-23/T-36 tests and an automated PRD 12.7 walk-through: **417 tests** (both runners, 2026-12-19). G4 still needs the manual two-pass end-to-end rehearsal; the code and automated walk-through are in place.
 
 ---
 
@@ -828,8 +851,11 @@ command** — the steps are manual.
   **The demo seed is now implemented** (was a stub): `manage.py seed_demo` on a fresh
   database created `users=8 categories=4 seller_profiles=3 stores=2 products=8`, and a
   second run created nothing. It refuses to run unless `PAYMENT_MODE=mock`.
-- **Still missing:** no one-click reset command (Demo Controls is **BLOCKED BY Phase 9**).
-  Backup/restore and `.env.example` are no longer missing — both were added.
+- **Reset:** one-click reset now exists (Phase 9, 2026-12-18): mock-mode admin
+  POST `/demo/controls/reset/` with typed `RESET-DEMO` + reason runs
+  `core/demo_reset.py::reset_demo_data` transactionally and restores fresh
+  `seed_demo` semantics; five tests in `core/tests_demo_reset.py`.
+  Backup/restore and `.env.example` are present.
 
 ### Security basics
 | Area | Status | Where |
@@ -905,7 +931,7 @@ Every "done" claim maps to evidence in Step 2/3; gaps are stated as gaps.
 | 6 | Fulfilment, delivery info, timeline (F-11, F-12) | **DONE (2026-12-15)** — full state machine, history, seller dashboard/SLA, delivery info, timeline, jobs; refund money added in Phase 7 |
 | 7 | Cancellation and refunds (F-13) | **DONE (2026-12-16)** — PRD 7.5 cancellation table, full refund service and ledger posting, admin refund_failed queue, delayed/failed modes, `poll_refunds` job; see the F-13 section above |
 | 8 | Seller wallet and payouts (F-15) | **DONE (2026-12-17)** — wallet page, encrypted details/approval, payout request/hold, admin queue, mark-paid/reject/bank-return, adjustment service only, real-order seed; P1 adjustment UI/BR-36 not built |
-| 9 | Reports and demo tooling (F-16, F-17) | **PARTLY DONE (changed)** — demo seed data exists; reports, Demo Controls and reset still NOT STARTED |
+| 9 | Reports and demo tooling (F-16, F-17) | **DONE, mock mode only (updated 2026-12-18)** - seller reports, admin financial dashboard, admin orders/payments, audit-log search, Demo Controls and one-click reset are built and tested; P1 report items and the manual G4 rehearsal remain open |
 | 10 | Cross-cutting security/privacy/NFR | **PARTIAL** — HTTPS/HSTS, backups, rules page, logging, Jalali filters, accessibility markers and Phase 8 IBAN/national-ID encryption are in place; real-browser/keyboard pass, SEC-11 frequency alerts and the AC-01 security-event row remain open |
 | 11 | P0 test gate (T-01…T-37) | **PARTIAL (updated 2026-12-17)** — T-01…T-07, T-13…T-18, T-20, T-21, T-22, T-23, T-27, T-28, T-32, T-34, T-36, T-37, AC-01, AC-03…AC-08, AC-02 payout lines and AC-09 except its P1 dispute line are covered (347 tests); Phase 9 report/Demo Controls tests and P1 lines remain |
 | 12 | Demo rehearsal / definition of done | **NOT STARTED** — backup/restore only |
@@ -969,3 +995,32 @@ wallet/payout code is built and tested).
 - **2026-12-02/03 documentation pass:** added the current verified facts to
   `PROGRESS.md`, re-checked every checklist phase, and revised this audit in place. No
   secrets were printed and no code was changed.
+
+---
+
+## Phase 9 final verification addendum (2026-12-19, branch `feat/phase9-reports-demo-tools`)
+
+Five checks run sequentially on the final tree (exit 0 for each; logs under
+`%TEMP%\phase9_step8_final`):
+
+| Command | Result |
+|---|---|
+| `.venv\Scripts\python.exe -m pytest -q -s` | **417 passed, 1 warning, 434 subtests passed in 87.25s** (warning: expected Pillow `DecompressionBombWarning` test) |
+| `.venv\Scripts\python.exe manage.py test` | **Ran 417 tests in 81.248s, OK**; `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`; `AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.` |
+| `.venv\Scripts\ruff.exe check .` | **All checks passed!** |
+| `.venv\Scripts\python.exe manage.py check` | exit 0; only the intentional `core.W001` warning when `PAYOUT_ENCRYPTION_KEY` is unset in the operator shell (tests generate their own test key) |
+| `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` | **No changes detected** |
+
+Phase 9 scope delivered: seller reports (F-16), admin financial dashboard,
+admin orders/payments, audit-log search, mock-only Demo Controls and one-click
+reset (F-17), rewritten `DEMO_RUNBOOK.md` / corrected `PRESENTATION_NOTES.md`,
+and named tests (`core/tests_demo_controls.py`, `core/tests_demo_reset.py`,
+`wallet/tests_seller_reports.py`, `reports/tests.py`, `reports/tests_audit.py`,
+`orders/tests_admin.py`, `payments/tests_ac12.py`, `core/tests_phase9_named.py`,
+`core/tests_demo_walkthrough.py`).
+
+Deliberately not built: P1 items (CSV export F-27, notifications, disputes,
+settings UI, transaction-history pages, data-health page, S7/S8/S9/S11,
+admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
+G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
+unticked. No push, PR or `gh` was performed.

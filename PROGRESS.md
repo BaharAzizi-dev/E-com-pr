@@ -35,7 +35,7 @@ Work log (one commit per item, each with tests; Phase 8 tests kept):
 
 Full five-check re-run after item 10 (2026-12-18): `pytest -q -s` **377 passed, 1 warning, 370 subtests passed**; `manage.py test` **Found 377 / Ran 377, OK**; `ruff` flagged one style issue in `wallet/tests_ac02.py` (fixed in `bed924b`; `ruff check` then passed); `manage.py check` exit 0 (reports only the intentional `core.W001` missing-key warning in this dev environment); `makemigrations --check --dry-run` no changes. The style fix was re-tested with `pytest wallet/tests_ac02.py` (4 passed, 6 subtests). A final full five-check run is recorded with the Phase 9 work log below.
 
-## Phase 9 — reports and demo tooling — IN PROGRESS (2026-12-18)
+## Phase 9 - reports and demo tooling - IMPLEMENTED (mock mode; G4 rehearsal not run) 2026-12-18
 
 Branch `feat/phase9-reports-demo-tools`, started from Phase 8 docs/step-0b tip `e9fd935`.
 Build order and scope are in PRD 12.3/12.5/12.6/12.7 and the Phase 9 work log below.
@@ -227,8 +227,81 @@ missing-key warning); `makemigrations --check --dry-run` No changes detected.
   74.166s, OK**; `ruff` All checks passed; `manage.py check` exit 0 (only
   intentional `core.W001`); `makemigrations --check --dry-run` No changes
   detected.
+- **Step 8 - named acceptance/access/walk-through tests, commit `a31c623`.** Added
+  new Phase 9 tests; no existing acceptance assertion was weakened (three
+  existing no-card-field scans got the test-only CSRF-token strip fix noted
+  below):
+  - `core/tests_demo_controls.py::AccessControlTests` adds two named tests:
+    `test_t36_live_mode_all_mock_and_demo_routes_404_even_with_enabling_inputs`
+    (live mode: `/demo/controls/` GET+POST, all demo action POSTs including
+    reset with a valid token/reason, `/dev/inbox/`, `/mock-gateway/` and every
+    mock endpoint are 404 for admin and anonymous even with enabling
+    query/header/cookie inputs, state unchanged) and
+    `test_t23_demo_tools_404_for_non_admins_and_enabling_inputs_change_nothing`
+    (buyer/seller/anonymous 404 on Demo Controls routes, demo settings
+    unchanged, no `demo.*` or `security.forged_callback` audit row; only
+    `security.role_mismatch` for authenticated wrong-role attempts).
+  - `payments/tests_ac12.py`: scenario matrix through real checkout/pay
+    page/callback/reconciliation/expiry/refund services. Covers S1 (paid once,
+    one balanced ledger set, wallet pending), S2 (decline, retry new authority,
+    one ledger set), S3 (fail + TTL release), S4 (abandoned -> failed then TTL
+    release), S5 (lost callback -> reconcile paid), S6 (duplicate callbacks
+    credit once), S10 (forged callback rejected, `security.forged_callback`,
+    no money movement), no card fields on the pay page, and S12
+    `MOCK_REFUND_MODE` success/delayed/fail through the refund flow (balanced
+    ledger or `refund_failed` admin queue with no invented rows).
+  - `core/tests_phase9_named.py::T23Phase9NamedTests`: Phase 9 admin pages/
+    actions and Demo Controls/reset are admin-only (404 to buyer/seller,
+    anonymous redirect except demo 404, CSRF 403 with no change, unknown IDs
+    404); seller A cannot use seller B's order IDs or tamper with `seller_id`
+    query/header on `/sell/wallet/` and `/sell/orders/`, and the wallet page
+    does not leak seller B's order/buyer data.
+  - `core/tests_demo_walkthrough.py::Prd127DemoWalkthroughTests`: automated
+    PRD 12.7 mock-mode walk-through on a fresh `seed_demo` with a generated
+    test Fernet key: OTP login via Dev Inbox for admin/seller/buyer, approve
+    pending seller 0013, seller products, browse/add to cart, checkout
+    breakdown, S1 on the mock pay page (no card fields), callback verify,
+    admin dashboard, seller accept/ready, buyer sees delivery info and taps
+    Received, wallet available, report/admin dashboard checks, payout details
+    with fake identity/IBAN shown masked only, admin approval, payout request
+    with hold, admin simulated mark-paid with `DEMO-<id>`, wallet history,
+    forged callback from Demo Controls rejected with security event and no
+    ledger rows, Audit Log search page, then one-click `RESET-DEMO` + reason
+    restoring the fresh seed semantics (8 users, 4 categories, 8 products,
+    pending 0013, stock-1/stock-0/inactive, wallet >500,000 from real order,
+    default settings, `demo.reset` audit row) and keeping the admin logged in.
+  - `PROGRESS.md`/`Checklist.md`/`AUDIT.md` updated to the real final state;
+    manual G4 rehearsal, P1 and Phase 10 items remain unticked/not built.
+  - Test-reliability fix surfaced by a final run: the pay/result/checkout
+    "no card fields" scans searched the whole HTML including the random hidden
+    CSRF token value, which can randomly contain `cvv`. The scans now strip
+    only `<input ... name="csrfmiddlewaretoken" ...>` before checking markers
+    (`payments/tests_ac12.py`, `payments/tests_mock_gateway.py`,
+    `payments/tests_callback.py`, `orders/tests_checkout.py`,
+    `core/tests_demo_walkthrough.py`); no assertion was weakened and all
+    non-token HTML is still checked.
+  Final five checks on the final tree (2026-12-19, sequential, logs in
+  `%TEMP%\phase9_step8_final`): `pytest -q -s` **417 passed, 1 warning, 434
+  subtests passed in 87.25s** (exit 0; warning is the expected Pillow
+  DecompressionBombWarning); `manage.py test` **Ran 417 tests in 81.248s, OK**
+  (exit 0; T-02 100/100, AC-03 20/20); `ruff check .` **All checks passed!**
+  (exit 0); `manage.py check` exit 0 with only the intentional `core.W001`
+  missing-`PAYOUT_ENCRYPTION_KEY` warning (tests set their own key);
+  `makemigrations --check --dry-run` **No changes detected** (exit 0).
 
-## Phase 8 — seller wallet and payouts (F-15) — IMPLEMENTED 2026-12-17
+### Phase 9 final state (2026-12-19)
+
+Implemented on `feat/phase9-reports-demo-tools`: seller reports (F-16),
+admin financial dashboard, admin orders/payments queues, audit-log search,
+mock-only Demo Controls with one-click reset (F-17), docs, and named tests.
+The 417-test suite covers AC-10, AC-12 (S1-S6/S10/S12), T-23 and T-36 for the
+new surfaces. **Deliberately not built:** P1 items (CSV export F-27,
+notifications, disputes, settings UI, transaction history, data-health page,
+S7/S8/S9/S11, admin adjustment UI, BR-36), Phase 10, real live-gateway
+adapter. **Still unrun:** the manual two-pass G4 rehearsal on a real browser/
+device, so G4 remains unticked. No push/PR was made.
+
+## Phase 8 - seller wallet and payouts (F-15) - IMPLEMENTED 2026-12-17
 
 Branch `feat/phase8-wallet-payouts`, started clean from Phase 7 docs tip `bf0b3e5`.
 All seven Phase 8 steps are implemented; P1 admin-adjustment UI/negative-balance rules

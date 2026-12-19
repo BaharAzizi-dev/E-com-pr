@@ -1045,13 +1045,14 @@ screenshots to gitignored `browser_screenshots/`, and skip link + keyboard-only
 OTP login/search/add-to-cart + visible focus + accessible control names/no
 positive tabindex over 9 pages. Also fixed missing favicon link in
 `templates/base.html` (console 404). Run: `pytest -q -s core/browser_checks.py`
-**4 passed in 58.67s**.
-Five checks after step 2, sequential, exit 0 each: `pytest` **423 passed,
-1 warning, 434 subtests**; `manage.py test` **Found 423 / Ran 423, OK** (T-02
-100/100, AC-03 20/20); `ruff` **All checks passed!**; `manage.py check` exit 0
-(only intentional `core.W001`); `makemigrations --check --dry-run` **No changes
-detected**. Manual Safari/Firefox, screen-reader, contrast and second-device
-checks remain unticked.
+**4 passed in 58.67s** (separate browser command; excluded from the normal
+five checks). Five checks after step 2, sequential, exit 0 each: `pytest`
+**419 passed, 1 warning, 434 subtests**; `manage.py test` **Found 419 / Ran
+419, OK** (T-02 100/100, AC-03 20/20); `ruff` **All checks passed!**;
+`manage.py check` exit 0 (only intentional `core.W001`);
+`makemigrations --check --dry-run` **No changes detected**. Manual
+Safari/Firefox/WebKit, screen-reader, contrast and second-device checks remain
+unticked.
 
 ### Phase 10 step 1 — deep backup/restore round trip (2026-12-19)
 

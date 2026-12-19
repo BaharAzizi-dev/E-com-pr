@@ -3,6 +3,7 @@
 {% block content %}
 <h1>{% if mode == 'edit' %}ویرایش محصول{% else %}افزودن محصول{% endif %}</h1>
 <form method="post">{% csrf_token %}
+  <input type="hidden" name="once_token" value="{{ once_token }}">
   {{ form.as_p }}
   <p>توجه: موجودی فیزیکی نمی‌تواند کمتر از موجودی رزروشده باشد. (موجودی رزروشده توسط سیستم مدیریت می‌شود.)</p>
   <button type="submit">ذخیره</button>
@@ -17,6 +18,7 @@
   </ul>
   {% if images|length < 3 %}
   <form method="post" enctype="multipart/form-data" action="{% url 'seller_product_image_upload' product.id %}">{% csrf_token %}
+    <input type="hidden" name="image_once_token" value="{{ image_once_token }}">
     <label for="product-image">تصویر محصول</label>
     <input id="product-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
     <button type="submit">بارگذاری تصویر</button>

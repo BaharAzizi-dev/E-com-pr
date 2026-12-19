@@ -516,22 +516,28 @@ def retry_payment(user_id, *, order_id, callback_url):
             raise CheckoutError(
                 'این سفارش دیگر پرداخت نمی‌پذیرد.', code='order_not_pending'
             )
-        if order.payment_status != 'failed':
-            raise CheckoutError(
-                'پرداخت این سفارش قابل تلاش مجدد نیست.', code='not_retryable'
-            )
         if timezone.now() >= order.expires_at:
             raise CheckoutError(
                 'مهلت پرداخت این سفارش تمام شده است.', code='order_expired'
             )
         latest = order.payments.order_by('-id').first()
-        if latest is not None and latest.status == 'initiated':
-            # Double click or a reopened page: the session already exists.
+        if (
+            order.payment_status == 'initiated'
+            and latest is not None
+            and latest.status == 'initiated'
+            and (latest.idempotency_key or '').startswith(f'retry:{order.id}:')
+        ):
+            # A double-clicked retry already started this retry session:
+            # answer with the same payment instead of an error message.
             return CheckoutResult(
                 order=order,
                 payment=latest,
                 pay_url=(latest.raw_response or {}).get('pay_url'),
                 replayed=True,
+            )
+        if order.payment_status != 'failed':
+            raise CheckoutError(
+                'پرداخت این سفارش قابل تلاش مجدد نیست.', code='not_retryable'
             )
         if latest is not None and latest.status == 'created':
             if timezone.now() - latest.created_at < timedelta(seconds=120):

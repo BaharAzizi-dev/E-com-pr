@@ -9,6 +9,7 @@
 </p>
 <h2>افزودن</h2>
 <form method="post" action="{% url 'admin_category_create' %}">{% csrf_token %}
+  <input type="hidden" name="once_token" value="{{ once_token }}">
   {{ form.as_p }}
   <button type="submit">افزودن</button>
 </form>

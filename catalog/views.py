@@ -33,6 +33,7 @@ from catalog.services import (
     require_approved_seller,
     update_product,
 )
+from core import form_tokens
 from core.audit import write_audit
 from core.models import Product, Store
 from core.persian import format_toman, normalize_digits
@@ -123,19 +124,36 @@ def admin_seller_application_review(request, user_id):
 @csrf_protect
 def admin_categories(request):
     cats = Category.objects.all().order_by('sort_order', 'id')
-    return render(request, 'catalog/admin_categories.html', {'cats': cats, 'form': AdminCategoryForm()})
+    return render(request, 'catalog/admin_categories.html', {
+        'cats': cats, 'form': AdminCategoryForm(),
+        'once_token': form_tokens.new_token(),
+    })
 
 
 @role_required('admin')
 @csrf_protect
 @require_POST
 def admin_category_create(request):
+    once_token = request.POST.get('once_token', '')
+    if form_tokens.is_replayed(request, once_token):
+        return redirect('admin_categories')
     form = AdminCategoryForm(request.POST)
     if form.is_valid():
-        Category.objects.create(name=form.cleaned_data['name'].strip(), is_active=form.cleaned_data['is_active'], sort_order=form.cleaned_data['sort_order'])
-        return redirect('admin_categories')
+        name = form.cleaned_data['name'].strip()
+        if Category.objects.filter(name=name).exists():
+            form.add_error('name', 'دسته‌بندی با این نام از قبل وجود دارد.')
+        else:
+            Category.objects.create(
+                name=name, is_active=form.cleaned_data['is_active'],
+                sort_order=form.cleaned_data['sort_order'],
+            )
+            form_tokens.remember(request, once_token)
+            return redirect('admin_categories')
     cats = Category.objects.all().order_by('sort_order', 'id')
-    return render(request, 'catalog/admin_categories.html', {'cats': cats, 'form': form})
+    return render(request, 'catalog/admin_categories.html', {
+        'cats': cats, 'form': form,
+        'once_token': once_token or form_tokens.new_token(),
+    })
 
 
 @role_required('admin')
@@ -145,11 +163,15 @@ def admin_category_edit(request, cat_id):
     if request.method == 'POST':
         form = AdminCategoryForm(request.POST)
         if form.is_valid():
-            cat.name = form.cleaned_data['name'].strip()
-            cat.is_active = form.cleaned_data['is_active']
-            cat.sort_order = form.cleaned_data['sort_order']
-            cat.save()
-            return redirect('admin_categories')
+            new_name = form.cleaned_data['name'].strip()
+            if Category.objects.filter(name=new_name).exclude(id=cat.id).exists():
+                form.add_error('name', 'دسته‌بندی با این نام از قبل وجود دارد.')
+            else:
+                cat.name = new_name
+                cat.is_active = form.cleaned_data['is_active']
+                cat.sort_order = form.cleaned_data['sort_order']
+                cat.save()
+                return redirect('admin_categories')
     else:
         form = AdminCategoryForm(initial={'name': cat.name, 'is_active': cat.is_active, 'sort_order': cat.sort_order})
     return render(request, 'catalog/admin_category_edit.html', {'cat': cat, 'form': form})
@@ -258,6 +280,7 @@ def product_detail(request, product_id):
         'price_toman': format_toman(product.price),
         'stock_label': _stock_label(available),
         'available': available,
+        'once_token': form_tokens.new_token(),
     })
 
 
@@ -274,8 +297,9 @@ def seller_store(request):
     store = Store.objects.filter(seller_id=request.user.id).first()
     if request.method == 'POST':
         if store is not None:
-            from django.core.exceptions import PermissionDenied
-            raise PermissionDenied
+            # A double-clicked stale create form must not become a 403: the
+            # store already exists, so the second click is a plain redirect.
+            return redirect('seller_store')
         form = StoreForm(request.POST)
         if form.is_valid():
             try:
@@ -321,7 +345,11 @@ def seller_product_create(request):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
+    once_token = form_tokens.new_token()
     if request.method == 'POST':
+        once_token = request.POST.get('once_token', '')
+        if form_tokens.is_replayed(request, once_token):
+            return redirect('seller_products')
         form = ProductForm(request.POST)
         if form.is_valid():
             try:
@@ -335,12 +363,16 @@ def seller_product_create(request):
                     is_active=form.cleaned_data.get('is_active', False),
                     ip=get_client_ip(request),
                 )
+                form_tokens.remember(request, once_token)
                 return redirect('seller_products')
             except ServiceError as e:
                 form.add_error(None, str(e))
     else:
         form = ProductForm()
-    return render(request, 'catalog/seller_product_form.html', {'form': form, 'store': store, 'mode': 'create'})
+    return render(request, 'catalog/seller_product_form.html', {
+        'form': form, 'store': store, 'mode': 'create',
+        'once_token': once_token or form_tokens.new_token(),
+    })
 
 
 @role_required('seller')
@@ -354,7 +386,11 @@ def seller_product_edit(request, product_id):
     store = get_object_or_404(Store, seller_id=request.user.id)
     product = get_object_or_404(Product.objects.select_related('store'), id=product_id, store_id=store.id)
     images = list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order'))
+    once_token = form_tokens.new_token()
     if request.method == 'POST':
+        once_token = request.POST.get('once_token', '')
+        if form_tokens.is_replayed(request, once_token):
+            return redirect('seller_products')
         form = ProductForm(request.POST)
         if form.is_valid():
             try:
@@ -368,6 +404,7 @@ def seller_product_edit(request, product_id):
                     is_active=form.cleaned_data.get('is_active', False),
                     ip=get_client_ip(request),
                 )
+                form_tokens.remember(request, once_token)
                 return redirect('seller_products')
             except ServiceError as e:
                 form.add_error(None, str(e))
@@ -376,7 +413,11 @@ def seller_product_edit(request, product_id):
             'name': product.name, 'category': str(product.category_id), 'description': product.description,
             'price': str(product.price), 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active,
         })
-    return render(request, 'catalog/seller_product_form.html', {'form': form, 'store': store, 'product': product, 'images': images, 'mode': 'edit'})
+    return render(request, 'catalog/seller_product_form.html', {
+        'form': form, 'store': store, 'product': product, 'images': images, 'mode': 'edit',
+        'once_token': once_token or form_tokens.new_token(),
+        'image_once_token': form_tokens.new_token(),
+    })
 
 
 @role_required('seller')
@@ -390,22 +431,25 @@ def seller_product_image_upload(request, product_id):
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
     product = get_object_or_404(Product, id=product_id, store_id=store.id)
+    image_once_token = request.POST.get('image_once_token', '')
+    if form_tokens.is_replayed(request, image_once_token):
+        return redirect('seller_product_edit', product_id=product.id)
+    edit_context = {
+        'form': ProductForm(initial={'name': product.name, 'category': str(product.category_id), 'description': product.description, 'price': str(product.price), 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active}),
+        'store': store, 'product': product, 'images': list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order')),
+        'mode': 'edit', 'once_token': form_tokens.new_token(),
+        'image_once_token': image_once_token or form_tokens.new_token(),
+    }
     if ProductImage.objects.filter(product_id=product.id).count() >= 3:
-        return render(request, 'catalog/seller_product_form.html', {
-            'form': ProductForm(initial={'name': product.name, 'category': str(product.category_id), 'description': product.description, 'price': str(product.price), 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active}),
-            'store': store, 'product': product, 'images': list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order')),
-            'mode': 'edit', 'image_error': 'حداکثر ۳ تصویر مجاز است.',
-        })
+        edit_context['image_error'] = 'حداکثر ۳ تصویر مجاز است.'
+        return render(request, 'catalog/seller_product_form.html', edit_context)
     upload = request.FILES.get('image')
     try:
         payload, fname = validate_and_reencode(upload)
         saved = save_private_image(payload, fname)
     except ImageValidationError as e:
-        return render(request, 'catalog/seller_product_form.html', {
-            'form': ProductForm(initial={'name': product.name, 'category': str(product.category_id), 'description': product.description, 'price': str(product.price), 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active}),
-            'store': store, 'product': product, 'images': list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order')),
-            'mode': 'edit', 'image_error': str(e),
-        })
+        edit_context['image_error'] = str(e)
+        return render(request, 'catalog/seller_product_form.html', edit_context)
     # next sort order
     used = set(ProductImage.objects.filter(product_id=product.id).values_list('sort_order', flat=True))
     slot = next((i for i in range(1, 4) if i not in used), None)
@@ -414,6 +458,7 @@ def seller_product_image_upload(request, product_id):
         return redirect('seller_product_edit', product_id=product.id)
     ProductImage.objects.create(product_id=product.id, file_path=saved, sort_order=slot)
     write_audit(request.user.id, 'product_image.uploaded', target_type='product', target_id=product.id, after_state={'slot': slot}, ip=get_client_ip(request))
+    form_tokens.remember(request, image_once_token)
     return redirect('seller_product_edit', product_id=product.id)
 
 

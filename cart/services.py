@@ -65,16 +65,21 @@ def add_to_cart(user_id, product_id, *, quantity=1, replace=False):
     now = timezone.now()
     with transaction.atomic():
         cart = Cart.objects.select_for_update().filter(user_id=user_id).first()
-        if cart is not None and cart.store_id != product.store_id:
-            if not replace:
+        if cart is not None:
+            if cart.store_id != product.store_id and not replace:
                 raise StoreConflict(
                     current_store=cart.store,
                     new_store=product.store,
                     product=product,
                     quantity=qty,
                 )
-            CartItem.objects.filter(cart_id=cart.id).delete()
-            cart.store_id = product.store_id
+            if replace:
+                # Explicit replacement means the cart ends up with exactly
+                # this request's product/quantity, even when the old cart was
+                # already from the same store (a double-clicked Replace must
+                # not add the quantity twice).
+                CartItem.objects.filter(cart_id=cart.id).delete()
+                cart.store_id = product.store_id
 
         if cart is None:
             cart = Cart.objects.create(user_id=user_id, store_id=product.store_id)

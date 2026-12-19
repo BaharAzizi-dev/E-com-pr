@@ -11,6 +11,7 @@ from cart.services import (
     cart_summary,
     remove_from_cart,
 )
+from core import form_tokens
 
 
 @role_required('buyer', 'seller')
@@ -23,6 +24,9 @@ def cart_detail(request):
 def cart_add(request):
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
+    submitted_token = request.POST.get('once_token', '')
+    if form_tokens.is_replayed(request, submitted_token):
+        return redirect('cart_detail')
     try:
         quantity = request.POST.get('qty', '1')
         product_id = int(request.POST.get('product_id', ''))
@@ -34,6 +38,7 @@ def cart_add(request):
     except (CartError, TypeError, ValueError) as exc:
         messages.error(request, str(exc))
         return redirect('cart_detail')
+    form_tokens.remember(request, submitted_token)
     return redirect('cart_detail')
 
 

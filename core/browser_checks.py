@@ -539,6 +539,66 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
             1,
         )
 
+    def test_browser_back_after_payment_cannot_pay_twice(self):
+        buyer_context = self._context(viewport={'width': 1280, 'height': 800})
+        buyer = self._page(buyer_context)
+        self._login(buyer, BUYER_PHONE)
+        buyer_user = User.objects.get(phone=BUYER_PHONE)
+        product = Product.objects.filter(
+            is_active=True, stock_on_hand__gte=1
+        ).order_by('id').first()
+        buyer.goto(self.live_server_url + f'/products/{product.id}/')
+        self._submit_and_wait(
+            buyer,
+            buyer.locator('form[action="/cart/items/add/"] button[type=submit]'),
+        )
+        self._submit_and_wait(buyer, buyer.locator('a[href="/checkout/"]'))
+        self._submit_and_wait(buyer, buyer.locator('#pay-btn'))
+        pay_url = buyer.url
+        self.assertIn('/mock-gateway/pay/', pay_url)
+        self._submit_and_wait(
+            buyer, buyer.locator('button[name="scenario"][value="S1"]').last
+        )
+        self.assertIn('/payment/callback/', buyer.url)
+        order = Order.objects.filter(buyer_id=buyer_user.id).latest('id')
+        self.assertEqual(order.payments.latest('id').status, 'paid')
+        self.assertEqual(order.order_status, 'awaiting_seller')
+        payments_before = Payment.objects.filter(order_id=order.id).count()
+        ledger_before = LedgerTransaction.objects.count()
+
+        # The browser Back button returns to the mock pay page. Chrome may
+        # refetch it (already-paid state) or restore it from its cache; in both
+        # cases the buyer must not be able to pay the same order twice.
+        buyer.go_back(wait_until='load')
+        self.assertEqual(buyer.url, pay_url)
+        self._check_page(
+            buyer, 'chromium', 'desktop', 'back-after-payment',
+            check_layout=False,
+        )
+
+        scenario = buyer.locator('button[name="scenario"][value="S1"]')
+        if scenario.count() and not scenario.last.is_disabled():
+            with buyer.expect_response(
+                lambda response: response.request.method == 'POST'
+                and '/mock-gateway/pay/' in response.url,
+                timeout=5000,
+            ) as response_info:
+                scenario.last.click()
+            # The mock gateway refuses to pay an already-paid transaction.
+            self.assertEqual(response_info.value.status, 400)
+
+        self.assertEqual(
+            buyer.locator('button[name="scenario"]:not([disabled])').count(), 0
+        )
+        order.refresh_from_db()
+        self.assertEqual(order.payments.filter(status='paid').count(), 1)
+        self.assertEqual(
+            Payment.objects.filter(order_id=order.id).count(), payments_before
+        )
+        self.assertEqual(order.order_status, 'awaiting_seller')
+        self.assertEqual(LedgerTransaction.objects.count(), ledger_before)
+        self._assert_no_console_errors(buyer, 'back-after-payment')
+
     def test_phone_and_desktop_layouts_labels_controls_and_console(self):
         product = Product.objects.filter(
             is_active=True, stock_on_hand__gte=1

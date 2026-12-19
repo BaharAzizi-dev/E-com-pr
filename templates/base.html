@@ -123,6 +123,28 @@
       <a href="{% url 'rules' %}">قوانین و حریم خصوصی</a>
     </div>
   </footer>
+  <script>
+    // Phase 10: a double-clicked submit button must not send the form twice.
+    // The server-side guards (idempotency keys, state checks and one-shot
+    // form tokens on create forms) remain the authority; this only prevents
+    // an accidental browser double-submit. Buttons are disabled after the
+    // submit event so the clicked button's name/value is still submitted.
+    document.addEventListener('submit', function (event) {
+      var form = event.target;
+      if (!form || form.tagName !== 'FORM') { return; }
+      if (form.dataset.submitting === '1') {
+        event.preventDefault();
+        return;
+      }
+      form.dataset.submitting = '1';
+      window.setTimeout(function () {
+        if (!form.isConnected) { return; }
+        form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (button) {
+          button.disabled = true;
+        });
+      }, 0);
+    });
+  </script>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

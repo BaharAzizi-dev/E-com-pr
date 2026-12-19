@@ -7,6 +7,7 @@ import os
 from datetime import timedelta
 from unittest import mock
 
+from django.db import connection
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -104,6 +105,134 @@ class AccessControlTests(DemoControlsBase):
         # The mock gateway landing page is live-mode 404 too.
         self.assertEqual(Client().get('/mock-gateway/').status_code, 404)
         self.assertEqual(Client().get('/dev/inbox/').status_code, 404)
+
+    def _demo_settings(self):
+        with connection.cursor() as cur:
+            cur.execute('SELECT key, value FROM demo.setting ORDER BY key')
+            return cur.fetchall()
+
+    def _demo_state(self):
+        with connection.cursor() as cur:
+            cur.execute('SELECT count(*) FROM mock_gateway.mock_transaction')
+            mock_tx = cur.fetchone()[0]
+            cur.execute('SELECT count(*) FROM demo.dev_inbox')
+            inbox = cur.fetchone()[0]
+        return {
+            'audit': AuditLog.objects.count(),
+            'demo': self._demo_settings(),
+            'mock_tx': mock_tx,
+            'inbox': inbox,
+        }
+
+    @override_settings(PAYMENT_MODE='live')
+    def test_t36_live_mode_all_mock_and_demo_routes_404_even_with_enabling_inputs(self):
+        """T-36 / AC-12 live line: every mock/demo URL is 404 and inert in live.
+
+        Covers the mock gateway endpoints and landing page, Dev Inbox, Demo
+        Controls, every Demo Controls POST action (including reset with the
+        valid typed token) and enabling-looking query/header/cookie inputs.
+        """
+        client = self.admin_client()
+        anonymous = Client()
+        # The routes were imported under mock mode in the test process; every
+        # view re-checks PAYMENT_MODE, and a real live process also skips
+        # registering them in config/urls.py. Both layers end in a plain 404.
+        before = self._demo_state()
+        enabling_query = '?PAYMENT_MODE=mock&demo=1&admin=1&mock=1'
+        enabling_headers = {
+            'HTTP_X_PAYMENT_MODE': 'mock',
+            'HTTP_X_DEMO': '1',
+            'HTTP_X_ADMIN': '1',
+            'HTTP_COOKIE': 'PAYMENT_MODE=mock; demo=1; admin=1',
+        }
+        requests = [
+            ('get', '/demo/controls/' + enabling_query, {}),
+            ('post', '/demo/controls/' + enabling_query, {'demo': '1'}),
+            ('post', reverse('demo_set_scenario') + enabling_query,
+             {'scenario': 'S1'}),
+            ('post', reverse('demo_set_refund_mode') + enabling_query,
+             {'mode': 'fail'}),
+            ('post', reverse('demo_set_timers') + enabling_query,
+             {'reservation_ttl_min': '1', 'seller_sla_min': '1',
+              'auto_complete_min': '1'}),
+            ('post', reverse('demo_run_jobs') + enabling_query, {}),
+            ('post', reverse('demo_forged_callback') + enabling_query, {}),
+            ('post', reverse('demo_reset') + enabling_query,
+             {'confirmation': 'RESET-DEMO', 'reason': 'live must refuse'}),
+            ('get', '/dev/inbox/' + enabling_query, {}),
+            ('post', '/dev/inbox/' + enabling_query, {'phone': '09000000000'}),
+            ('get', '/mock-gateway/' + enabling_query, {}),
+            ('post', '/mock-gateway/request', {
+                'amount': '100000', 'callback_url': 'http://testserver/cb',
+                'order_id': '1', 'scenario': 'S1',
+            }),
+            ('get', '/mock-gateway/pay/LIVE-T36' + enabling_query, {}),
+            ('post', '/mock-gateway/pay/LIVE-T36' + enabling_query,
+             {'scenario': 'S1'}),
+            ('post', '/mock-gateway/verify', {
+                'authority': 'LIVE-T36', 'amount': '100000',
+            }),
+            ('post', '/mock-gateway/inquire', {'authority': 'LIVE-T36'}),
+            ('post', '/mock-gateway/refund', {
+                'ref_id': 'LIVE-T36', 'amount': '100000', 'reason': 'x',
+            }),
+        ]
+        for actor, c in (('admin', client), ('anonymous', anonymous)):
+            for method, path, data in requests:
+                with self.subTest(actor=actor, method=method, path=path):
+                    response = getattr(c, method)(
+                        path, data, **enabling_headers
+                    )
+                    self.assertEqual(response.status_code, 404)
+                    self.assertNotContains(
+                        response, 'کنترل‌های نمایش', status_code=404
+                    )
+        self.assertEqual(self._demo_state(), before)
+
+    def test_t23_demo_tools_404_for_non_admins_and_enabling_inputs_change_nothing(self):
+        """T-23: no buyer/seller/anonymous read/write on any Demo Controls route."""
+        before_settings = self._demo_settings()
+        before_audit = AuditLog.objects.count()
+        requests = [
+            ('get', '/demo/controls/'),
+            ('post', '/demo/controls/'),
+            ('post', reverse('demo_set_scenario')),
+            ('post', reverse('demo_set_refund_mode')),
+            ('post', reverse('demo_set_timers')),
+            ('post', reverse('demo_run_jobs')),
+            ('post', reverse('demo_forged_callback')),
+            ('post', reverse('demo_reset')),
+        ]
+        for user in (None, self.buyer, self.seller):
+            client = Client()
+            if user is not None:
+                client.force_login(user)
+            for method, path in requests:
+                with self.subTest(user=user, method=method, path=path):
+                    data = {
+                        'scenario': 'S10', 'mode': 'fail',
+                        'reservation_ttl_min': '1', 'seller_sla_min': '1',
+                        'auto_complete_min': '1',
+                        'confirmation': 'RESET-DEMO', 'reason': 'non admin',
+                    }
+                    response = getattr(client, method)(
+                        path + '?PAYMENT_MODE=mock&demo=1&admin=1',
+                        data,
+                        HTTP_X_PAYMENT_MODE='mock',
+                        HTTP_X_DEMO='1',
+                        HTTP_X_ADMIN='1',
+                        HTTP_COOKIE='PAYMENT_MODE=mock; demo=1; admin=1',
+                    )
+                    self.assertEqual(response.status_code, 404)
+        self.assertEqual(self._demo_settings(), before_settings)
+        new_rows = list(AuditLog.objects.order_by('id')[before_audit:])
+        # Authenticated wrong-role requests may write only the plain
+        # security.role_mismatch row; no demo action is recorded and nothing
+        # financial or settings-related changed.
+        actions = {row.action for row in new_rows}
+        self.assertTrue(actions <= {'security.role_mismatch'}, actions)
+        self.assertFalse(AuditLog.objects.filter(action__startswith='demo.').exists())
+        self.assertFalse(AuditLog.objects.filter(action='security.forged_callback').exists())
 
 
 class ScenarioAndRefundModeTests(DemoControlsBase):

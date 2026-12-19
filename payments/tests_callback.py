@@ -591,7 +591,9 @@ class CallbackSecurityTests(CallbackTestBase):
         self.pay(result, 'S1', follow=True)
         response = self.fire(result.payment.authority)
         html = response.content.decode()
-        lowered = html.lower()
+        lowered = re.sub(
+            r'<input[^>]*name="csrfmiddlewaretoken"[^>]*>', '', html
+        ).lower()
         for marker in NO_CARD_MARKERS:
             with self.subTest(marker=marker):
                 self.assertNotIn(marker, lowered)

@@ -201,7 +201,10 @@ class CheckoutPageTests(CheckoutTestBase):
         for tag in inputs:
             self.assertIn('type="hidden"', tag)
         for needle in ('cvv', 'card_number', 'type="password"', 'type="tel"'):
-            self.assertNotIn(needle, html)
+            self.assertNotIn(
+                needle,
+                re.sub(r'<input[^>]*name="csrfmiddlewaretoken"[^>]*>', '', html),
+            )
 
     def test_empty_cart_page_says_so(self):
         self.clear_cart(self.buyer.id)

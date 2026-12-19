@@ -274,7 +274,9 @@ class MockEndpointTests(TestCase):
         for tag in inputs:
             with self.subTest(input=tag):
                 self.assertIn('type="hidden"', tag)  # only csrf tokens
-        lowered = html.lower()
+        lowered = re.sub(
+            r'<input[^>]*name="csrfmiddlewaretoken"[^>]*>', '', html
+        ).lower()
         for marker in ('cvv', 'card_number', 'type="password"', 'type="tel"'):
             with self.subTest(marker=marker):
                 self.assertNotIn(marker, lowered)

@@ -351,7 +351,9 @@ Decisions (2026-11-06): (1) Reapply after rejection allowed: update the single `
 > orders/payments, audit-log search, Demo Controls and the one-click
 > mock-only reset are built and covered by automated tests. The live-mode
 > routes stay 404, P1 items (CSV export, notifications, S9, etc.) and the
-> manual team rehearsal remain open.
+> manual team rehearsal remain open. The 2026-12-19 STEP 0/STEP 1 verification
+> (`PHASE9_REPORT_ADDENDUM.md`) fixed three test-only defects in commit
+> `2d5e4c3`; the final five checks are green (417 tests).
 
 - [x] Seller: orders list with status, `P`, `C`, `S` — `/sell/orders/` (`orders/views.py::seller_orders`, `templates/orders/seller_orders.html`), tested in `wallet/tests_seller_reports.py` (step 1, commit `0484c50`)
 - [x] Seller: wallet summary and payout requests with status and bank reference — `/sell/wallet/` (`wallet/views.py`, `templates/wallet/seller_wallet.html`), tested in `wallet/tests_seller_reports.py` and `wallet/tests_views.py`

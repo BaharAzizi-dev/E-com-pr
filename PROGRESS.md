@@ -35,6 +35,32 @@ Work log (one commit per item, each with tests; Phase 8 tests kept):
 
 Full five-check re-run after item 10 (2026-12-18): `pytest -q -s` **377 passed, 1 warning, 370 subtests passed**; `manage.py test` **Found 377 / Ran 377, OK**; `ruff` flagged one style issue in `wallet/tests_ac02.py` (fixed in `bed924b`; `ruff check` then passed); `manage.py check` exit 0 (reports only the intentional `core.W001` missing-key warning in this dev environment); `makemigrations --check --dry-run` no changes. The style fix was re-tested with `pytest wallet/tests_ac02.py` (4 passed, 6 subtests). A final full five-check run is recorded with the Phase 9 work log below.
 
+## Phase 9 STEP 0 / STEP 1 verification and addendum — 2026-12-19
+
+Verified the Phase 9 tip `8aa331a` on `feat/phase9-reports-demo-tools` before
+starting Phase 10. STEP 0 re-ran all five checks and the named tests, re-ran the
+AC-12 file (**5 passed**) and the exact AC-09 cited set (**14 passed, 5 subtests
+passed**), and re-ran the STEP 0b item files (**30 passed, 12 subtests passed**).
+The full evidence, the 11-item STEP 0b table, the AC-09 line-by-line table, the
+recorded fix loops and the exact commands/URLs/env-var names are in
+`PHASE9_REPORT_ADDENDUM.md`.
+
+STEP 1 found and fixed three small Phase 9 test defects in commit `2d5e4c3`:
+the duplicate `demo_reset` action name, the `NoReverseMatch` order dependency in
+the two live-mode Demo Controls tests when run alone (the URLconf is now resolved
+under mock mode before entering live settings), and the CSRF-token false-positive
+risk in the pay-page no-card scan. Run jobs now, forged-callback/timer/refund-mode
+live isolation and reset trigger re-arming were verified and needed no code fix
+(the reset test asserts all eight user triggers on the three append-only tables
+are enabled after normal, refused and failed-reset paths).
+
+Five checks after the STEP 1 fix (2026-12-19, sequential, exit 0 each, logs under
+`%TEMP%\phase9_fix_final`): `pytest -q -s` **417 passed, 1 warning, 434 subtests
+passed in 77.41s**; `manage.py test` **Found 417 / Ran 417, OK** (T-02 100/100,
+AC-03 20/20); `ruff check .` **All checks passed!**; `manage.py check` exit 0 with
+only the intentional `core.W001` missing-key warning; `makemigrations --check
+--dry-run` **No changes detected**. No push/PR was made (no remote, no `gh`).
+
 ## Phase 9 - reports and demo tooling - IMPLEMENTED (mock mode; G4 rehearsal not run) 2026-12-18
 
 Branch `feat/phase9-reports-demo-tools`, started from Phase 8 docs/step-0b tip `e9fd935`.

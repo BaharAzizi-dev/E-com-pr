@@ -1024,3 +1024,21 @@ settings UI, transaction-history pages, data-health page, S7/S8/S9/S11,
 admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
 G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
 unticked. No push, PR or `gh` was performed.
+
+### STEP 0 / STEP 1 verification addendum (2026-12-19)
+
+STEP 0 re-verified the tip `8aa331a` with all five checks and named tests; the
+STEP 0b item files gave **30 passed, 12 subtests passed**, AC-12 **5 passed** and
+the exact AC-09 cited set **14 passed, 5 subtests passed**. STEP 1 fixed three
+test-only defects in commit `2d5e4c3`: duplicate `demo_reset` action, the
+order-dependent live-mode `NoReverseMatch` in two Demo Controls tests when run
+alone, and the CSRF-token false-positive risk in the pay-page no-card scan. Run
+jobs now, forged callback/timer/refund-mode live isolation and reset trigger
+re-arming were verified (the reset test asserts all eight user triggers on the
+three append-only tables are enabled after normal, refused and failed paths). The
+full 11-item STEP 0b table, AC-09 line-by-line table, fix-loop record and exact
+commands/URLs/env-var names are in `PHASE9_REPORT_ADDENDUM.md`. Final five checks
+after the fix (2026-12-19, sequential): `pytest` **417 passed, 434 subtests**;
+`manage.py test` **Ran 417, OK** (T-02 100/100, AC-03 20/20); `ruff` all checks
+passed; `check` exit 0 (only the intentional `core.W001`); `makemigrations
+--check --dry-run` no changes.

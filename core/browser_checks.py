@@ -1,17 +1,26 @@
 """Phase 10 step 2: real-browser (Playwright) checks for the demo.
 
-These tests start Django's real live HTTP server on the test database, seed it
-through ``manage.py seed_demo`` and drive the actual pages in an installed
-Chrome/Edge with Playwright: OTP login through the Dev Inbox, catalog/cart/
-checkout, the mock gateway's S1 and S5 scenarios, seller fulfilment, buyer
-receipt, wallet/payout details and admin approval/mark-paid, reports, the
-forged-callback control, phone-width responsiveness and keyboard operation.
+Run this file explicitly, separately from the normal five checks:
 
-The browser is the locally installed Google Chrome (or Microsoft Edge as a
-fallback); no Playwright-downloaded browser is required. When Playwright or a
-supported installed browser is unavailable the browser tests skip rather than
-fake a result. Test identities/IBANs are obviously fake; no real secret,
-national ID or IBAN is used or printed.
+    .venv\\Scripts\\python.exe -m pytest -q -s core/browser_checks.py
+
+(The filename/class are intentionally outside pytest's default discovery and
+Django's ``test*.py`` discovery so the normal five checks never need a browser.)
+
+These tests start Django's real live HTTP server on the test database, seed it
+through ``manage.py seed_demo`` and drive the actual pages in the locally
+installed Chromium-based browser with Playwright: OTP login through the Dev
+Inbox, catalog/cart/checkout, the mock gateway's S1 and S5 scenarios, seller
+fulfilment, buyer receipt, wallet/payout details and admin approval/mark-paid,
+reports, Audit Log, Demo Controls, phone/desktop responsiveness, labels,
+reachable controls, keyboard-only forms, JavaScript console errors and
+screenshots under the gitignored ``browser_screenshots/`` folder.
+
+The browser is the locally installed Google Chrome (Microsoft Edge is accepted
+as a fallback); Playwright's bundled Chromium download was blocked (HTTP 403)
+on this machine. System Firefox/WebKit are not Playwright's patched builds and
+are not claimed as run. Test identities/IBANs are obviously fake; no real
+secret, national ID or IBAN is used or printed.
 """
 import os
 import re
@@ -19,6 +28,7 @@ import shutil
 import unittest
 from datetime import timedelta
 from io import StringIO
+from pathlib import Path
 
 from cryptography.fernet import Fernet
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -63,6 +73,88 @@ FAKE_LEGAL_NAME = 'Demo Browser Seller'
 FAKE_IBAN = valid_iban('0011223344556677889900')
 FAKE_REASON = 'browser fixture check reason'
 FAKE_DELIVERY_NOTE = 'browser fixture delivery note'
+SCREENSHOT_ROOT = Path(__file__).resolve().parent.parent / 'browser_screenshots'
+
+
+def _overflow_problems(page):
+    """Return objective page-level layout problems for the current page."""
+    return page.evaluate(
+        """() => {
+            const problems = [];
+            const doc = document.documentElement;
+            const body = document.body;
+            const inner = window.innerWidth;
+            if (getComputedStyle(doc).direction !== 'rtl') {
+                problems.push('direction is not rtl');
+            }
+            const viewport = document.querySelector('meta[name="viewport"]');
+            if (!viewport || !(viewport.content || '').includes('width=device-width')) {
+                problems.push('missing width=device-width viewport meta');
+            }
+            if (doc.scrollWidth > inner + 1) {
+                problems.push(`document horizontal overflow: ${doc.scrollWidth} > ${inner}`);
+            }
+            if (body && body.scrollWidth > inner + 1) {
+                problems.push(`body horizontal overflow: ${body.scrollWidth} > ${inner}`);
+            }
+            return problems;
+        }"""
+    )
+
+
+def _label_and_reachability_problems(page):
+    """Check form labels and that visible buttons/links are not covered."""
+    return page.evaluate(
+        """() => {
+            const problems = [];
+            const fields = document.querySelectorAll(
+                'input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=reset]), select, textarea'
+            );
+            for (const el of fields) {
+                const labelled = (
+                    (el.labels && el.labels.length > 0) ||
+                    el.getAttribute('aria-label') ||
+                    el.getAttribute('aria-labelledby') ||
+                    el.getAttribute('title')
+                );
+                if (!labelled) {
+                    problems.push('unlabelled field: ' + el.outerHTML.slice(0, 140));
+                }
+            }
+            const controls = document.querySelectorAll('a[href], button');
+            for (const el of controls) {
+                // The skip link is intentionally off-screen until it receives
+                // keyboard focus; it is keyboard reachable (tested separately).
+                if (el.classList.contains('skip-link') && document.activeElement !== el) {
+                    continue;
+                }
+                const style = getComputedStyle(el);
+                const rect = el.getBoundingClientRect();
+                if (
+                    style.display === 'none' ||
+                    style.visibility === 'hidden' ||
+                    rect.width === 0 ||
+                    rect.height === 0
+                ) {
+                    continue;
+                }
+                el.scrollIntoView({block: 'center', inline: 'center'});
+                const r = el.getBoundingClientRect();
+                const x = Math.min(window.innerWidth - 1, Math.max(1, r.left + r.width / 2));
+                const y = Math.min(window.innerHeight - 1, Math.max(1, r.top + r.height / 2));
+                const hit = document.elementFromPoint(x, y);
+                if (hit && hit !== el && !el.contains(hit) && !hit.contains(el)) {
+                    problems.push(
+                        'covered control: ' +
+                        el.outerHTML.slice(0, 100) +
+                        ' hit=' +
+                        hit.outerHTML.slice(0, 100)
+                    );
+                }
+            }
+            return problems;
+        }"""
+    )
 
 
 def _browser_executable():
@@ -90,10 +182,13 @@ def _browser_executable():
     'real-browser Playwright checks need playwright and installed Chrome/Edge',
 )
 @override_settings(PAYMENT_MODE='mock')
-class RealBrowserDemoTests(StaticLiveServerTestCase):
+class TestRealBrowserDemo(StaticLiveServerTestCase):
     @classmethod
     def setUpClass(cls):
         super().setUpClass()
+        # Screenshots are written to a gitignored folder and refreshed each run.
+        shutil.rmtree(SCREENSHOT_ROOT, ignore_errors=True)
+        SCREENSHOT_ROOT.mkdir(parents=True, exist_ok=True)
         # Playwright's sync API keeps an asyncio loop alive in this thread;
         # allow ordinary synchronous ORM asserts alongside it in this test
         # process only.
@@ -104,6 +199,7 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
         cls._browser = cls._playwright.chromium.launch(
             executable_path=_browser_executable(), headless=True
         )
+        cls._browser_version = cls._browser.version
 
     @classmethod
     def tearDownClass(cls):
@@ -120,6 +216,8 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
     def setUp(self):
         self._old_key = os.environ.get(KEY_ENV)
         os.environ[KEY_ENV] = Fernet.generate_key().decode('ascii')
+        self._console_errors = {}
+        self._screenshots = []
         call_command('seed_demo', stdout=StringIO())
 
     def tearDown(self):
@@ -154,6 +252,44 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
         self.addCleanup(context.close)
         return context
 
+    def _page(self, context):
+        page = context.new_page()
+        errors = []
+        self._console_errors[id(page)] = errors
+
+        def on_console(message):
+            if message.type != 'error':
+                return
+            text = message.text or ''
+            # A missing favicon is a resource 404, not a JavaScript error.
+            if 'favicon.ico' in text:
+                return
+            errors.append('console: ' + text)
+
+        page.on('console', on_console)
+        page.on('pageerror', lambda exc: errors.append('pageerror: ' + str(exc)))
+        return page
+
+    def _assert_no_console_errors(self, page, label):
+        self.assertEqual(self._console_errors.get(id(page), []), [], label)
+
+    def _capture(self, page, browser_name, viewport_name, slug):
+        folder = SCREENSHOT_ROOT / browser_name / viewport_name
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f'{slug}.png'
+        page.screenshot(path=str(path), full_page=True)
+        self.assertGreater(path.stat().st_size, 0, f'empty screenshot {path}')
+        self._screenshots.append(path)
+        return path
+
+    def _check_page(self, page, browser_name, viewport_name, slug, *, check_layout=True):
+        if check_layout:
+            problems = _overflow_problems(page)
+            problems.extend(_label_and_reachability_problems(page))
+            self.assertEqual(problems, [], f'layout/label/cover problems on {slug}')
+        self._capture(page, browser_name, viewport_name, slug)
+        self._assert_no_console_errors(page, slug)
+
     def _login(self, page, phone):
         page.goto(self.live_server_url + '/accounts/otp/request/')
         page.fill('#id_phone', phone)
@@ -180,9 +316,9 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
         seller_context = self._context()
         admin_context = self._context()
         buyer_context = self._context()
-        seller = seller_context.new_page()
-        admin = admin_context.new_page()
-        buyer = buyer_context.new_page()
+        seller = self._page(seller_context)
+        admin = self._page(admin_context)
+        buyer = self._page(buyer_context)
 
         # 1. OTP logins through the real pages and Dev Inbox; seller sees the
         # store/products and admin approves pending seller 0013.
@@ -335,8 +471,8 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
     def test_s5_lost_callback_run_jobs_now_and_s6_duplicate_callback(self):
         buyer_context = self._context()
         admin_context = self._context()
-        buyer = buyer_context.new_page()
-        admin = admin_context.new_page()
+        buyer = self._page(buyer_context)
+        admin = self._page(admin_context)
         self._login(buyer, BUYER_PHONE)
         self._login(admin, ADMIN_PHONE)
         buyer_user = User.objects.get(phone=BUYER_PHONE)
@@ -403,71 +539,92 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
             1,
         )
 
-    def test_phone_width_layouts_have_no_page_horizontal_overflow(self):
-        viewport = {'width': 390, 'height': 844}
-        buyer_context = self._context(viewport=viewport)
-        seller_context = self._context(viewport=viewport)
-        admin_context = self._context(viewport=viewport)
-        buyer = buyer_context.new_page()
-        seller = seller_context.new_page()
-        admin = admin_context.new_page()
-        self._login(buyer, BUYER_PHONE)
-        self._login(seller, SELLER_PHONE)
-        self._login(admin, ADMIN_PHONE)
-
+    def test_phone_and_desktop_layouts_labels_controls_and_console(self):
         product = Product.objects.filter(
             is_active=True, stock_on_hand__gte=1
         ).order_by('id').first()
-        buyer.goto(self.live_server_url + f'/products/{product.id}/')
-        self._submit_and_wait(buyer, buyer.locator('form[action="/cart/items/add/"] button[type=submit]'))
-
-        pages = [
-            (buyer, '/'),
-            (buyer, f'/products/{product.id}/'),
-            (buyer, '/cart/'),
-            (buyer, '/checkout/'),
-            (buyer, '/orders/'),
-            (seller, '/sell/products/'),
-            (seller, '/sell/orders/'),
-            (seller, '/sell/wallet/'),
-            (admin, '/manage/orders/'),
-            (admin, '/manage/payouts/'),
-            (admin, '/manage/refunds/'),
-            (admin, '/manage/reports/'),
-            (admin, '/manage/audit/'),
-            (admin, '/demo/controls/'),
-            (admin, '/dev/inbox/'),
-            (admin, '/mock-gateway/'),
+        self.assertIsNotNone(product)
+        browser_name = 'chromium'
+        viewports = [
+            ('phone', {'width': 375, 'height': 812}),
+            ('desktop', {'width': 1280, 'height': 800}),
         ]
-        for page, path in pages:
-            response = page.goto(self.live_server_url + path)
-            self.assertIsNotNone(response)
-            self.assertLess(response.status, 400, f'{path} returned {response.status}')
-            metrics = page.evaluate(
-                """() => ({
-                    docScroll: document.documentElement.scrollWidth,
-                    bodyScroll: document.body.scrollWidth,
-                    inner: window.innerWidth,
-                    dir: getComputedStyle(document.documentElement).direction,
-                    viewport: document.querySelector('meta[name="viewport"]')?.content || ''
-                })"""
+        buyer_context = self._context(viewport=viewports[0][1])
+        seller_context = self._context(viewport=viewports[0][1])
+        admin_context = self._context(viewport=viewports[0][1])
+        buyer = self._page(buyer_context)
+        seller = self._page(seller_context)
+        admin = self._page(admin_context)
+        self._login(buyer, BUYER_PHONE)
+        self._login(seller, SELLER_PHONE)
+        self._login(admin, ADMIN_PHONE)
+        for viewport_name, viewport in viewports:
+            for page_obj in (buyer, seller, admin):
+                page_obj.set_viewport_size(viewport)
+
+            def visit(page, slug, path, *, _viewport_name=viewport_name):
+                response = page.goto(self.live_server_url + path)
+                self.assertIsNotNone(response, f'{_viewport_name} {slug}')
+                self.assertLess(
+                    response.status,
+                    400,
+                    f'{_viewport_name} {path} returned {response.status}',
+                )
+                self._check_page(page, browser_name, _viewport_name, slug)
+
+            visit(buyer, 'home', '/')
+            visit(buyer, 'search', '/search/?q=Demo')
+            visit(buyer, 'product', f'/products/{product.id}/')
+            self._submit_and_wait(
+                buyer,
+                buyer.locator(
+                    'form[action="/cart/items/add/"] button[type=submit]'
+                ),
             )
-            self.assertEqual(metrics['dir'], 'rtl', path)
-            self.assertIn('width=device-width', metrics['viewport'], path)
-            self.assertLessEqual(
-                metrics['docScroll'],
-                metrics['inner'] + 1,
-                f'horizontal overflow on {path}: {metrics}',
+            self._check_page(buyer, browser_name, viewport_name, 'cart')
+            self._submit_and_wait(buyer, buyer.locator('a[href="/checkout/"]'))
+            self._check_page(buyer, browser_name, viewport_name, 'checkout')
+            self._submit_and_wait(buyer, buyer.locator('#pay-btn'))
+            self.assertIn('/mock-gateway/pay/', buyer.url)
+            self._check_page(buyer, browser_name, viewport_name, 'mock-pay')
+            self._submit_and_wait(
+                buyer,
+                buyer.locator('button[name="scenario"][value="S1"]').last,
             )
-            self.assertLessEqual(
-                metrics['bodyScroll'],
-                metrics['inner'] + 1,
-                f'body horizontal overflow on {path}: {metrics}',
-            )
+            self.assertIn('/payment/callback/', buyer.url)
+            buyer_user = User.objects.get(phone=BUYER_PHONE)
+            order = Order.objects.filter(buyer_id=buyer_user.id).latest('id')
+            self.assertEqual(order.payments.latest('id').status, 'paid')
+
+            pages = [
+                (buyer, 'orders', '/orders/'),
+                (buyer, 'order-timeline', f'/orders/{order.id}/'),
+                (seller, 'seller-products', '/sell/products/'),
+                (seller, 'seller-orders', '/sell/orders/'),
+                (seller, 'seller-wallet', '/sell/wallet/'),
+                (admin, 'admin-orders', '/manage/orders/'),
+                (admin, 'admin-payouts', '/manage/payouts/'),
+                (admin, 'admin-refunds', '/manage/refunds/'),
+                (admin, 'admin-reports', '/manage/reports/'),
+                (admin, 'audit-log', '/manage/audit/'),
+                (admin, 'demo-controls', '/demo/controls/'),
+                (admin, 'dev-inbox', '/dev/inbox/'),
+                (admin, 'mock-gateway', '/mock-gateway/'),
+            ]
+            for page_obj, slug, path in pages:
+                visit(page_obj, slug, path)
+            for page_obj in (buyer, seller, admin):
+                self._assert_no_console_errors(page_obj, viewport_name)
+        self.assertTrue(
+            (SCREENSHOT_ROOT / 'chromium' / 'phone' / 'home.png').is_file()
+        )
+        self.assertTrue(
+            (SCREENSHOT_ROOT / 'chromium' / 'desktop' / 'home.png').is_file()
+        )
 
     def test_keyboard_only_login_and_focus_visibility(self):
         context = self._context(viewport={'width': 1280, 'height': 800})
-        page = context.new_page()
+        page = self._page(context)
         page.goto(self.live_server_url + '/accounts/otp/request/')
 
         # The first Tab reaches the skip link; Enter moves focus to <main>.
@@ -511,6 +668,44 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
             page.keyboard.press('Enter')
         self.assertTrue(page.url.rstrip('/') == self.live_server_url.rstrip('/'))
 
+        # Keyboard-only search form (Tab + Enter).
+        for _ in range(40):
+            if page.evaluate("() => document.activeElement.id") == 'home-search':
+                break
+            page.keyboard.press('Tab')
+        self.assertEqual(
+            page.evaluate("() => document.activeElement.id"), 'home-search'
+        )
+        page.keyboard.type('Demo')
+        with page.expect_navigation():
+            page.keyboard.press('Enter')
+        self.assertIn('/search/?q=Demo', page.url)
+
+        # Keyboard-only add-to-cart form (Tab + Space).
+        product = Product.objects.filter(
+            is_active=True, stock_on_hand__gte=1
+        ).order_by('id').first()
+        page.goto(self.live_server_url + f'/products/{product.id}/')
+        for _ in range(60):
+            if page.evaluate(
+                """() => document.activeElement.matches(
+                    'form[action="/cart/items/add/"] button[type=submit]'
+                )"""
+            ):
+                break
+            page.keyboard.press('Tab')
+        self.assertTrue(
+            page.evaluate(
+                """() => document.activeElement.matches(
+                    'form[action="/cart/items/add/"] button[type=submit]'
+                )"""
+            )
+        )
+        with page.expect_navigation():
+            page.keyboard.press('Space')
+        self.assertIn('/cart/', page.url)
+        self.assertIn(product.name, page.content())
+
         # Every interactive control on the main demo pages has an accessible
         # name, no positive tabindex, and controls receive visible focus.
         pages = [
@@ -519,9 +714,9 @@ class RealBrowserDemoTests(StaticLiveServerTestCase):
             (page, '/orders/'),
         ]
         seller_context = self._context(viewport={'width': 1280, 'height': 800})
-        seller = seller_context.new_page()
+        seller = self._page(seller_context)
         admin_context = self._context(viewport={'width': 1280, 'height': 800})
-        admin = admin_context.new_page()
+        admin = self._page(admin_context)
         self._login(seller, SELLER_PHONE)
         self._login(admin, ADMIN_PHONE)
         pages.extend(

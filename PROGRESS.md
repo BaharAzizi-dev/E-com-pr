@@ -11,13 +11,16 @@ the locally installed **Google Chrome 159.0.8154.108** by executable path; the
 helper also accepts installed Microsoft Edge (158.0.4370.61 is present) as a
 fallback. No browser was faked or downloaded.
 
-Added `core/tests_browser.py` (`RealBrowserDemoTests`, 4 tests, real
+Added `core/browser_checks.py` (`TestRealBrowserDemo`, 4 tests, real
 `StaticLiveServerTestCase` HTTP server, real seeded test database, real Chrome
-via Playwright, 3 isolated browser contexts for buyer/seller/admin). Each test
-seeds through `manage.py seed_demo` and, because unmanaged tables are not
-cleared by Django's flush, cleans only its committed domain rows in `tearDown`
-(append-only triggers disabled only inside that test-cleanup transaction and
-re-enabled immediately; system-setting defaults restored).
+via Playwright, 3 isolated browser contexts for buyer/seller/admin). The file
+and class are intentionally outside pytest's default discovery and Django's
+`test*.py` discovery, so the normal five checks need no browser; run it
+separately with `pytest -q -s core/browser_checks.py`. Each test seeds through
+`manage.py seed_demo` and, because unmanaged tables are not cleared by Django's
+flush, cleans only its committed domain rows in `tearDown` (append-only
+triggers disabled only inside that test-cleanup transaction and re-enabled
+immediately; system-setting defaults restored).
 
 What the real browser tests actually do and assert:
 
@@ -40,28 +43,42 @@ What the real browser tests actually do and assert:
    order `awaiting_seller`, exactly one `payment_paid` ledger transaction.
    Then **S6** duplicate callback: one paid payment and one `payment_paid`
    transaction.
-3. `test_phone_width_layouts_have_no_page_horizontal_overflow` — 390×844
-   viewport; buyer/seller/admin visit 16 pages (home, product, cart, checkout,
-   buyer orders, seller products/orders/wallet, admin orders/payouts/refunds/
-   reports/audit/demo controls, Dev Inbox, mock gateway); every page is
-   `<400`, `dir=rtl`, has `width=device-width` viewport meta, and
-   `documentElement.scrollWidth`/`body.scrollWidth` do not exceed
-   `window.innerWidth + 1` (no page-level horizontal overflow).
+3. `test_phone_and_desktop_layouts_labels_controls_and_console` — resizes the
+   logged-in buyer/seller/admin pages to **375×812 phone** and **1280×800
+   desktop**; visits home, search, product, cart, checkout, mock gateway pay
+   page, orders, order timeline, seller products/orders/wallet, admin orders/
+   payouts/refunds/reports/audit/Demo Controls, Dev Inbox and mock gateway index
+   (19 pages per viewport). Every page: `<400`, `dir=rtl`,
+   `width=device-width`, no `documentElement`/`body` horizontal overflow, every
+   visible form field labelled, every visible link/button not covered by
+   another element (skip link checked separately when focused), and no browser
+   console/page errors. Screenshots are saved under the gitignored
+   `browser_screenshots/chromium/{phone,desktop}/` folder.
 4. `test_keyboard_only_login_and_focus_visibility` — first Tab focuses the skip
    link and Enter moves focus to `<main id="main-content">`; Tab reaches
    `#id_phone`, focus outline is visible, typing and Enter submits the OTP
-   request; Tab reaches `#id_code`, typing and Enter logs in; across 9 demo
-   pages every link/button/visible input/select/textarea has a non-empty
-   accessible name, no positive `tabindex` and no disabled control.
+   request; Tab reaches `#id_code`, typing and Enter logs in; search form works
+   with Tab + Enter and add-to-cart form with Tab + Space; across 9 demo pages
+   every link/button/visible input/select/textarea has a non-empty accessible
+   name, no positive `tabindex` and no disabled control.
 
-Run output: `pytest -q -s core/tests_browser.py` → **4 passed in 41.47s**
-(individual runs: 18.53s, 12.80s, 19.98s for the other three).
-Manual Safari/Firefox, screen-reader, contrast-tool and second-device checks
-are still human/hardware items and stay unticked; see `REHEARSAL_SHEET.md`.
+The browser test also found and fixed one small real defect:
+`templates/base.html` had no favicon link, so the browser console logged a
+404 for `/favicon.ico` on every page; a `data:` icon link was added.
+
+Run output: `pytest -q -s core/browser_checks.py` → **4 passed in 58.67s**;
+38 screenshots were written under `browser_screenshots/chromium/{phone,desktop}/`
+(home, search, product, cart, checkout, mock-pay, orders, order-timeline,
+seller-products, seller-orders, seller-wallet, admin-orders, admin-payouts,
+admin-refunds, admin-reports, audit-log, demo-controls, dev-inbox,
+mock-gateway). Manual Safari/Firefox/WebKit, screen-reader, contrast-tool and
+second-device checks are still human/hardware items and stay unticked; see
+`REHEARSAL_SHEET.md`.
 
 Five checks after step 2 (sequential, exit 0 each, 2026-12-19, logs under
-`%TEMP%\p10_step2_checks`): `pytest -q -s` **423 passed, 1 warning, 434
-subtests passed in 135.32s**; `manage.py test` **Found 423 / Ran 423, OK**
+`%TEMP%\p10_step2b_checks`; browser checks are separate and not part of these
+normal five checks): `pytest -q -s` **419 passed, 1 warning, 434
+subtests passed in 103.92s**; `manage.py test` **Found 419 / Ran 419, OK**
 (T-02 100/100, AC-03 20/20); `ruff check .` **All checks passed!**;
 `manage.py check` exit 0 with only the intentional `core.W001`;
 `makemigrations --check --dry-run` **No changes detected**.

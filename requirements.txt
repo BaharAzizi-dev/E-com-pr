@@ -20,5 +20,5 @@ Pillow==12.1.1
 # Phase 8 wallet payout encryption (PRV-03)
 cryptography==51.0.1
 
-# Phase 10 real-browser Playwright tests (uses installed Chrome/Edge)
+# Phase 10 real-browser Playwright checks (run separately: pytest core/browser_checks.py; uses installed Chrome/Edge)
 playwright==1.66.1

@@ -501,19 +501,24 @@ With the virtualenv dependencies installed (`playwright==1.66.1`) and Google
 Chrome installed locally, run the real-browser demo checks:
 
 ```powershell
-.venv\Scripts\python.exe -m pytest -q -s core/tests_browser.py
+.venv\Scripts\python.exe -m pytest -q -s core/browser_checks.py
 ```
 
-Last recorded run (2026-12-19): **4 passed** in Google Chrome 159.0.8154.108
-(no Playwright-bundled browser was downloadable here, so the test launches the
-installed Chrome by path, with installed Edge as a fallback). The tests cover
-OTP login via the UI + Dev Inbox, cart/checkout, mock S1, seller
-accept/ready, buyer Received, payout details/approval/request/mark-paid,
-reports, Audit Log, forged callback, S5 + Run jobs now, S6 duplicate
-callback, a 390×844 phone-width pass over 16 pages, and keyboard-only login
-plus focus/accessible-name checks. They are automated checks only: manual
-Safari/Firefox, screen-reader, contrast-tool and second-device checks remain
-on `REHEARSAL_SHEET.md` and stay unticked.
+The browser checks live outside default pytest/`manage.py test` discovery so the
+normal five checks never need a browser. Last recorded run (2026-12-19): **4
+passed in 58.67s** in Google Chrome 159.0.8154.108 (no Playwright-bundled
+browser was downloadable here, so the test launches installed Chrome by path,
+with installed Edge as a fallback; system Firefox/WebKit were not driven). The
+tests cover OTP login via the UI + Dev Inbox, search, cart/checkout, mock S1,
+seller accept/ready, buyer Received, payout details/approval/request/mark-paid,
+reports, Audit Log, forged callback, S5 + Run jobs now, S6 duplicate callback,
+375×812 phone and 1280×800 desktop passes over 19 pages (overflow, RTL, labels,
+uncovered controls, console errors), and keyboard-only login, search and
+add-to-cart plus focus/accessible-name checks. Screenshots are saved under the
+gitignored `browser_screenshots/chromium/{phone,desktop}/` folder. These are
+automated checks only: manual Safari/Firefox/WebKit, screen-reader,
+contrast-tool and second-device checks remain on `REHEARSAL_SHEET.md` and stay
+unticked.
 
 ---
 

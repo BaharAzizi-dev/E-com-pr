@@ -1025,6 +1025,46 @@ admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
 G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
 unticked. No push, PR or `gh` was performed.
 
+### Phase 10 step 3 — demo hardening automation and failure cases (2026-12-19)
+
+Commit `52e1a22` adds `core/tests_demo_hardening.py` (15 tests, 13 subtests)
+and fixes the real defects found: retry double-click replay in
+`orders/checkout.py::retry_payment`, deleted-actor foreign-key 500 in
+`core/audit.py::write_audit`, same-store cart replace duplication in
+`cart/services.py::add_to_cart`, duplicate category-name 500 and seller-store
+second-click 403 in `catalog/views.py`, plus one-shot tokens for simple create
+forms (`core/form_tokens.py`, cart/product/image/category templates) and a
+browser submit guard in `templates/base.html`.
+
+New evidence: ten consecutive fresh-reset PRD 12.7 walk-throughs with every run
+named by `walkthrough_run=1..10`; every `MOCK_REFUND_MODE` (`success`,
+`delayed`, `fail`) through rejection, `poll_refunds`, admin queue/retry and
+reset; scheduler-not-running honesty plus documented Run jobs now recovery;
+missing `PAYOUT_ENCRYPTION_KEY` clear message/no crash/no stored data; stale
+session after another admin resets (clean 404/redirect, fresh login works) and
+deleted-actor audit regression; two concurrent admin resets behind a PostgreSQL
+barrier leaving one consistent fresh seed; browser Back after payment in HTTP
+and real Chrome; double-click POST coverage for every POST form/button
+(`DoubleClickEveryPostButtonTests`, 6 tests); and an HTTP-only cold start that
+creates a scratch PostgreSQL database, runs real migrate/seed, starts real
+`runserver`/`run_scheduler` subprocesses and drives the whole demo with stdlib
+HTTP only.
+
+Actual outputs (2026-12-19): `pytest -q -s core/tests_demo_hardening.py`
+**15 passed, 13 subtests passed in 39.39s**; cold start
+`COLD START (HTTP-only): migrate=3.06s seed=2.43s server+scheduler=3.14s
+demo_flow=8.67s total=17.65s` (and `18.68s` in the `manage.py test` run);
+`pytest -q -s core/browser_checks.py` **5 passed in 58.53s** with the new
+`test_browser_back_after_payment_cannot_pay_twice` in Chrome 159.0.8154.108.
+Five checks after step 3, sequential, exit 0 each (logs
+`%TEMP%\p10_step3_checks`): `pytest -q -s` **434 passed, 1 warning, 447
+subtests passed in 130.64s**; `manage.py test` **Found 434 / Ran 434, OK** in
+123.221s (`T-02 result: 100/100 ...`, `AC-03 result: 20/20 ...`); `ruff check .`
+**All checks passed!**; `manage.py check` exit 0 (only intentional `core.W001`);
+`makemigrations --check --dry-run` **No changes detected**. `DEMO_RUNBOOK.md`
+sections 8.12 and 8.13 document cold start and every failure/recovery case.
+Manual G4/human/hardware/team/keyboard/live-mode items stay unticked.
+
 ### Phase 10 step 2 — real-browser Playwright checks (2026-12-19)
 
 Added `playwright==1.66.1` to `requirements.txt` and `core/browser_checks.py`

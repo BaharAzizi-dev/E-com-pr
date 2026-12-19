@@ -505,20 +505,89 @@ Chrome installed locally, run the real-browser demo checks:
 ```
 
 The browser checks live outside default pytest/`manage.py test` discovery so the
-normal five checks never need a browser. Last recorded run (2026-12-19): **4
-passed in 58.67s** in Google Chrome 159.0.8154.108 (no Playwright-bundled
-browser was downloadable here, so the test launches installed Chrome by path,
-with installed Edge as a fallback; system Firefox/WebKit were not driven). The
-tests cover OTP login via the UI + Dev Inbox, search, cart/checkout, mock S1,
-seller accept/ready, buyer Received, payout details/approval/request/mark-paid,
-reports, Audit Log, forged callback, S5 + Run jobs now, S6 duplicate callback,
-375×812 phone and 1280×800 desktop passes over 19 pages (overflow, RTL, labels,
-uncovered controls, console errors), and keyboard-only login, search and
-add-to-cart plus focus/accessible-name checks. Screenshots are saved under the
-gitignored `browser_screenshots/chromium/{phone,desktop}/` folder. These are
-automated checks only: manual Safari/Firefox/WebKit, screen-reader,
-contrast-tool and second-device checks remain on `REHEARSAL_SHEET.md` and stay
-unticked.
+normal five checks never need a browser. Last recorded run (2026-12-19, Phase
+10 step 3): **5 passed in 58.53s** in Google Chrome 159.0.8154.108 (no
+Playwright-bundled browser was downloadable here, so the test launches
+installed Chrome by path, with installed Edge as a fallback; system
+Firefox/WebKit were not driven). The tests cover OTP login via the UI + Dev
+Inbox, search, cart/checkout, mock S1, seller accept/ready, buyer Received,
+payout details/approval/request/mark-paid, reports, Audit Log, forged callback,
+S5 + Run jobs now, S6 duplicate callback, browser **Back after payment**
+(`test_browser_back_after_payment_cannot_pay_twice`), 375×812 phone and
+1280×800 desktop passes over 19 pages (overflow, RTL, labels, uncovered
+controls, console errors), and keyboard-only login, search and add-to-cart plus
+focus/accessible-name checks. Screenshots are saved under the gitignored
+`browser_screenshots/chromium/{phone,desktop}/` folder. These are automated
+checks only: manual Safari/Firefox/WebKit, screen-reader, contrast-tool and
+second-device checks remain on `REHEARSAL_SHEET.md` and stay unticked.
+
+### 8.12 Cold start (fresh database, HTTP only)
+
+To prove the demo can start from nothing, run the cold-start test (it creates
+its own throw-away PostgreSQL database, migrates and seeds it through the real
+management commands, starts real `runserver`/`run_scheduler` subprocesses and
+drives the complete demo with plain HTTP requests only, then drops everything):
+
+```powershell
+.venv\Scripts\python.exe -m pytest -q -s core/tests_demo_hardening.py -k cold_start
+```
+
+Last recorded output (2026-12-19):
+
+```text
+COLD START (HTTP-only): migrate=3.06s seed=2.43s server+scheduler=3.14s demo_flow=8.67s total=17.65s
+```
+
+The manual equivalent on a fresh empty database is the same order as section 3:
+`manage.py migrate --noinput`, `manage.py seed_demo`, then the two terminals in
+section 5. Never type real staff identities or production keys on the demo
+machine; the test uses only generated test values.
+
+### 8.13 Failure cases and recovery during the demo
+
+The automated hardening suite (`core/tests_demo_hardening.py`) restarts the
+walkthrough ten consecutive times from a fresh reset, runs each refund mode,
+and exercises every failure case below; all 15 tests pass on 2026-12-19.
+
+- **Scheduler is not running.** Pages stay honest: an S5 payment remains
+  `initiated` / `pending_payment` with no paid ledger row, and a `refund_pending`
+  order is not shown as refunded or failed before a job runs. Do not claim the
+  payment succeeded. Either restart `manage.py run_scheduler` in terminal 2, or
+  as admin open `/demo/controls/` and click **همین حالا کارها را اجرا کن (Run jobs
+  now)** after the job threshold (5 minutes for S5 reconciliation, or the delayed
+  refund due time). The page then updates from the real gateway inquiry.
+- **`PAYOUT_ENCRYPTION_KEY` is missing or invalid.** The wallet, payout-details
+  form, admin payout pages and Demo Controls stay up with a clear warning
+  (`PAYOUT_ENCRYPTION_KEY` and the Persian encryption warning). Submitting payout
+  details is refused with a clear message, stores nothing and never crashes or
+  prints the values. Fix `.env` with a valid generated Fernet key and restart the
+  server; never read the key aloud or show `.env`.
+- **Stale session after a reset.** If another admin resets the demo while a tab
+  is still logged in, the old tab's session refers to the removed seeded user;
+  protected pages return a clean 404/redirect to login (never a 500) and a
+  stale POST changes nothing. Log in again through OTP in that tab. Audit rows
+  whose actor was removed during a concurrent reset keep the event with an empty
+  actor instead of failing.
+- **Two admin tabs reset at the same time.** One reset wins and leaves exactly
+  one fresh seed (8 users, 4 categories, 8 products, one completed order, no
+  payouts/refunds, one `demo.reset` row, balanced ledger, all append-only
+  triggers enabled). The other tab either performs its own complete reset or
+  gets a clean 404 if its old session lost; no partial data is left. If unsure,
+  wait for both tabs to settle, run the reset once more, and check the seed
+  counts in section 3.
+- **Double-clicking any POST button.** Buttons are safe to submit twice: order,
+  payment, retry, cancel, refund, payout and reset actions are idempotent or
+  return a clean 4xx/redirect without a second ledger/payment/audit row, and the
+  create forms (cart add/replace, seller application, store, product create/edit,
+  image upload, admin category) use a one-shot form token or duplicate check so
+  the second click never creates a duplicate row. If a page was left open after
+  a successful submit, reload it before starting a new intentional action.
+- **Browser Back after a payment.** Going Back after paying returns to the mock
+  pay page. A fresh load shows the already-paid state with no pay buttons; if
+  Chrome restores a cached page and a stale button is clicked, the gateway
+  refuses it (HTTP 400) and the shop does not credit twice. Continue from the
+  order page or `/orders/`.
+
 
 ---
 
@@ -541,3 +610,5 @@ unticked.
    national ID/IBAN, or `.env` contents on screen.
 8. If the demo state is messy, use the Demo Controls reset above (admin, mock
    mode) before starting the walkthrough.
+9. Know the recovery steps in section 8.13 if the scheduler stops, the encryption
+   key is missing, a tab is stale after a reset, or a button is clicked twice.

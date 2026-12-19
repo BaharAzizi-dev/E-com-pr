@@ -2,6 +2,114 @@
 
 ## Phase 10 - demo hardening - work log
 
+### Step 3 - demo hardening automation and failure cases
+
+Commit `52e1a22` adds `core/tests_demo_hardening.py` (15 tests, 13 subtests)
+and fixes the real defects those tests found. No new feature or P1 item was
+built; all money still moves only through the existing services and test
+identities/IBANs/keys are obviously fake.
+
+Coverage added:
+
+- `RepeatedDemoWalkthroughTests::test_prd_12_7_walkthrough_ten_consecutive_fresh_reset_runs`:
+  reuses the real Phase 9 PRD 12.7 walk-through ten consecutive times, each
+  ending in the real one-click reset, with the run number in every subtest name
+  (`walkthrough_run=1..10`), then asserts the fresh seed state. No failures in
+  any of the ten runs.
+- `RefundModeDemoRunsTests::test_refund_demo_runs_for_every_mock_refund_mode`:
+  each `MOCK_REFUND_MODE` (`success`, `delayed`, `fail`) through a paid order,
+  seller rejection, `poll_refunds`, the admin failed-refund queue/retry and a
+  real reset at the end; delayed mode moves only the mock gateway due time.
+- `SchedulerNotRunningTests::test_s5_page_stays_honest_and_runbook_has_recovery_steps`:
+  S5 with no scheduler stays `initiated`/`pending_payment` with no paid ledger
+  row; `DEMO_RUNBOOK.md` names the scheduler, `/demo/controls/` and Run jobs now,
+  and the real Run jobs now button recovers it after the threshold.
+- `MissingPayoutKeyFailureTests::test_missing_key_shows_clear_message_and_never_crashes`:
+  empty `PAYOUT_ENCRYPTION_KEY` shows the clear key/encryption message on the
+  seller wallet, admin payouts and submit response (200, no crash, no stored
+  details, no plaintext IBAN/national ID).
+- `StaleSessionAfterResetTests::test_old_admin_session_after_another_admin_resets`:
+  after a second admin resets, the first tab's stale pre-reset session gets a
+  clean 404/redirect, changes nothing, and a fresh Dev Inbox login works.
+  `test_audit_write_for_deleted_actor_records_event_with_null_actor` covers
+  the deleted-actor audit path.
+- `ConcurrentAdminResetTests::test_two_admins_reset_at_the_same_time_one_consistent_seed`:
+  two threads behind a PostgreSQL barrier reset together; one final fresh seed,
+  one `demo.reset` row whose actor exists, balanced ledger/wallets, all
+  append-only triggers enabled.
+- `BrowserBackAfterPaymentTests::test_back_to_pay_page_after_payment_cannot_pay_twice`
+  plus real-Chrome `core/browser_checks.py::TestRealBrowserDemo::test_browser_back_after_payment_cannot_pay_twice`:
+  HTTP re-GET shows the already-paid page with no scenario form, a stale POST
+  gets 400 and never credits twice; Chrome's real Back button either refetches
+  the already-paid page or restores a cache state whose enabled stale button, if
+  clicked, gets 400, with no extra payment/ledger row and no console errors.
+- `DoubleClickEveryPostButtonTests` (6 tests) cover every POST form/button with
+  the exact same submission twice: OTP request/verify, logout-all, admin session
+  revoke, logout, cart add/replace/remove, checkout start (same idempotency key),
+  payment retry, buyer cancel, buyer Received, seller application and admin
+  approval, seller store create, product create/edit, image upload, admin
+  category create/edit, payout details/approve/request/mark paid/mark failed/
+  reject, seller order accept/ready/reject/cancel, admin order cancel, refund
+  retry, admin payment reconcile and mock pay scenario S1. Money/order actions
+  remain idempotent or return a clean 4xx/redirect with one row/ledger/audit.
+- `ColdStartHttpOnlyTests::test_cold_start_fresh_database_http_only_full_demo`:
+  creates a fresh scratch PostgreSQL database, runs real `manage.py migrate
+  --noinput` and `seed_demo`, starts real `runserver` and `run_scheduler`
+  subprocesses, waits for HTTP and the scheduler start line, and drives the
+  entire demo over plain stdlib HTTP only (no Django test client or ORM
+  shortcuts), then stops/drops everything.
+
+Defects found and fixed in `52e1a22`:
+
+1. `orders/checkout.py::retry_payment` refused a double-clicked Retry after S2
+   with "not retryable" instead of returning the same already-started retry
+   session. The replay branch now runs for an initiated retry payment after the
+   TTL check, returning the same payment/pay URL; existing refusal tests for an
+   initial live session, another buyer, expired orders and non-failed states
+   still pass.
+2. `core/audit.py::write_audit` raised a foreign-key error (500) when a stale
+   concurrent session wrote a role-mismatch event after its actor user row was
+   removed by reset. It now records the event with a NULL actor when the actor
+   no longer exists; regression test added.
+3. `cart/services.py::add_to_cart` treated `replace=True` as additive when the
+   existing cart was already from the same store, so a double-clicked Replace
+   could duplicate the line. Replace now always leaves exactly this request's
+   product/quantity.
+4. `catalog/views.py` admin category create/edit raised an unhandled
+   `IntegrityError` (500) on a duplicate category name; it now shows a Persian
+   form error and creates one row. Seller store create on the second click now
+   redirects instead of raising 403.
+5. Simple create forms (cart add, product create/edit, image upload, admin
+   category create) gained one-shot hidden form tokens in `core/form_tokens.py`
+   and their templates; a replayed token is a no-op redirect. All templates also
+   get a small `templates/base.html` submit guard that prevents an accidental
+   browser double-submit while submitting the clicked button's own value once.
+
+Real runs (2026-12-19):
+
+```text
+.venv\Scripts\python.exe -m pytest -q -s core/tests_demo_hardening.py
+15 passed, 13 subtests passed in 39.39s
+
+COLD START (HTTP-only): migrate=3.06s seed=2.43s server+scheduler=3.14s demo_flow=8.67s total=17.65s
+COLD START (HTTP-only): migrate=3.22s seed=2.38s server+scheduler=3.14s demo_flow=9.50s total=18.68s  (inside manage.py test)
+
+.venv\Scripts\python.exe -m pytest -q -s core/browser_checks.py
+5 passed in 58.53s
+```
+
+Five checks after step 3 (sequential, exit 0 each, 2026-12-19, logs under
+`%TEMP%\p10_step3_checks`; browser checks are separate and excluded from the
+normal five checks): `pytest -q -s` **434 passed, 1 warning, 447 subtests
+passed in 130.64s**; `manage.py test` **Found 434 / Ran 434, OK** in 123.221s
+(`T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`,
+`AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.`);
+`ruff check .` **All checks passed!**; `manage.py check` exit 0 with only the
+intentional `core.W001` missing-key warning in this shell; `makemigrations
+--check --dry-run` **No changes detected**. Documentation updated:
+`DEMO_RUNBOOK.md` (sections 8.12 cold start and 8.13 failure/recovery cases),
+`Checklist.md`, `AUDIT.md`, `PROGRESS.md`. Human/G4 checks remain unticked.
+
 ### Step 2 - real-browser Playwright checks
 
 Installed Python `playwright==1.66.1` from the configured pip mirror and added it

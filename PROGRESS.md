@@ -2,6 +2,22 @@
 
 ## Phase 10 - demo hardening - work log
 
+### Step 5 - human rehearsal sheet
+
+Created `REHEARSAL_SHEET.md` (Persian worksheet) from PRD sections 12.4–12.7,
+the Checklist demo rehearsal section and `DEMO_RUNBOOK.md` sections 8/8.13.
+It contains session identity and two complete run columns, a P1–P16
+pre-flight table, seed accounts/data, all PRD 12.7 steps with exact URLs,
+seed logins, expected results, pass/fail boxes, what-I-saw fields and
+tester/device/date fields, P1-not-built markers for dispute/CSV/data-health,
+the remaining human/device/team Checklist items (responsive Safari/Firefox/
+phone, keyboard/contrast/screen-reader, second device, team real-vs-simulated
+explanation, backup confirmation, SEC-09 gap), a strict G4 two-run signature
+condition, and an "if it breaks on stage" recovery page with stage-safe
+actions and commands. Every box is unticked; `Checklist.md` was not changed
+because no real user rehearsal results exist. Encoding check:
+`OK: 238 tracked text files have no BOM or mojibake`.
+
 ### Step 4 - live-mode safety verification
 
 Verified only; no live gateway adapter, P1 item or live admin bootstrap was built.

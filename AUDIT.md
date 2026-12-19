@@ -1025,6 +1025,17 @@ admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
 G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
 unticked. No push, PR or `gh` was performed.
 
+### Phase 10 step 5 — human rehearsal sheet (2026-12-19)
+
+Created `REHEARSAL_SHEET.md` in Persian with exact URLs, seed logins, expected
+results, unticked pass/fail boxes, what-I-saw and tester/device/date fields for
+every PRD 12.7 step, the pre-flight list, human/device/team Checklist items,
+strict two-run G4 sign-off, and an "if it breaks on stage" recovery page.
+P1 steps are marked not built; all boxes stay unticked and `Checklist.md` was
+not changed because no real user rehearsal results were provided.
+`scripts/check_encoding.py` passed (`OK: 238 tracked text files have no BOM or
+mojibake`).
+
 ### Phase 10 step 4 — live-mode safety verification (2026-12-19)
 
 Commit `61ab1de`. Fixed a real doc/code gap: `MOCK_REFUND_MODE` was missing

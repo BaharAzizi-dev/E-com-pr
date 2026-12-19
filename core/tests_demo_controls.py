@@ -4,6 +4,7 @@ Every change test drives the real HTTP page and asserts the persisted setting,
 its effect through the real service/adapter, and the Audit Log old/new values.
 """
 import os
+import re
 from datetime import timedelta
 from unittest import mock
 
@@ -51,7 +52,7 @@ class AccessControlTests(DemoControlsBase):
             self.assertEqual(client.post(url, {}).status_code, 404)
             for action in (
                 'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
-                'demo_run_jobs', 'demo_forged_callback', 'demo_reset', 'demo_reset',
+                'demo_run_jobs', 'demo_forged_callback', 'demo_reset',
             ):
                 self.assertEqual(
                     client.post(reverse(action), {}).status_code, 404,
@@ -88,23 +89,31 @@ class AccessControlTests(DemoControlsBase):
         ):
             self.assertEqual(client.get(reverse(action)).status_code, 405)
 
-    @override_settings(PAYMENT_MODE='live')
     def test_live_mode_is_404_for_admin_and_every_action_with_no_side_effects(self):
-        client = self.admin_client()
-        before = AuditLog.objects.count()
-        self.assertEqual(client.get('/demo/controls/').status_code, 404)
-        self.assertEqual(
-            client.get('/demo/controls/?PAYMENT_MODE=mock&demo=1').status_code, 404
+        # Resolve the URLconf under the usual mock settings first: a standalone
+        # run must not import config/urls.py with PAYMENT_MODE=live (the views
+        # and config/urls.py both enforce live mode, but reverse() needs the
+        # routes registered to exercise the 404).
+        actions = (
+            reverse('demo_set_scenario'), reverse('demo_set_refund_mode'),
+            reverse('demo_set_timers'), reverse('demo_run_jobs'),
+            reverse('demo_forged_callback'), reverse('demo_reset'),
         )
-        for action in (
-            'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
-            'demo_run_jobs', 'demo_forged_callback', 'demo_reset',
-        ):
-            self.assertEqual(client.post(reverse(action), {'scenario': 'S1'}).status_code, 404)
-        self.assertEqual(AuditLog.objects.count(), before)
-        # The mock gateway landing page is live-mode 404 too.
-        self.assertEqual(Client().get('/mock-gateway/').status_code, 404)
-        self.assertEqual(Client().get('/dev/inbox/').status_code, 404)
+        with self.settings(PAYMENT_MODE='live'):
+            client = self.admin_client()
+            before = AuditLog.objects.count()
+            self.assertEqual(client.get('/demo/controls/').status_code, 404)
+            self.assertEqual(
+                client.get('/demo/controls/?PAYMENT_MODE=mock&demo=1').status_code, 404
+            )
+            for action_url in actions:
+                self.assertEqual(
+                    client.post(action_url, {'scenario': 'S1'}).status_code, 404
+                )
+            self.assertEqual(AuditLog.objects.count(), before)
+            # The mock gateway landing page is live-mode 404 too.
+            self.assertEqual(Client().get('/mock-gateway/').status_code, 404)
+            self.assertEqual(Client().get('/dev/inbox/').status_code, 404)
 
     def _demo_settings(self):
         with connection.cursor() as cur:
@@ -124,7 +133,6 @@ class AccessControlTests(DemoControlsBase):
             'inbox': inbox,
         }
 
-    @override_settings(PAYMENT_MODE='live')
     def test_t36_live_mode_all_mock_and_demo_routes_404_even_with_enabling_inputs(self):
         """T-36 / AC-12 live line: every mock/demo URL is 404 and inert in live.
 
@@ -132,11 +140,21 @@ class AccessControlTests(DemoControlsBase):
         Controls, every Demo Controls POST action (including reset with the
         valid typed token) and enabling-looking query/header/cookie inputs.
         """
+        # Resolve the mock routes while still in mock mode so this test also
+        # passes when run alone (the URLconf is imported on first reverse()).
+        action_urls = {
+            name: reverse(name)
+            for name in (
+                'demo_set_scenario', 'demo_set_refund_mode', 'demo_set_timers',
+                'demo_run_jobs', 'demo_forged_callback', 'demo_reset',
+            )
+        }
+        with self.settings(PAYMENT_MODE='live'):
+            self._assert_t36_live_404(all_action_urls=action_urls)
+
+    def _assert_t36_live_404(self, *, all_action_urls):
         client = self.admin_client()
         anonymous = Client()
-        # The routes were imported under mock mode in the test process; every
-        # view re-checks PAYMENT_MODE, and a real live process also skips
-        # registering them in config/urls.py. Both layers end in a plain 404.
         before = self._demo_state()
         enabling_query = '?PAYMENT_MODE=mock&demo=1&admin=1&mock=1'
         enabling_headers = {
@@ -148,16 +166,16 @@ class AccessControlTests(DemoControlsBase):
         requests = [
             ('get', '/demo/controls/' + enabling_query, {}),
             ('post', '/demo/controls/' + enabling_query, {'demo': '1'}),
-            ('post', reverse('demo_set_scenario') + enabling_query,
+            ('post', all_action_urls['demo_set_scenario'] + enabling_query,
              {'scenario': 'S1'}),
-            ('post', reverse('demo_set_refund_mode') + enabling_query,
+            ('post', all_action_urls['demo_set_refund_mode'] + enabling_query,
              {'mode': 'fail'}),
-            ('post', reverse('demo_set_timers') + enabling_query,
+            ('post', all_action_urls['demo_set_timers'] + enabling_query,
              {'reservation_ttl_min': '1', 'seller_sla_min': '1',
               'auto_complete_min': '1'}),
-            ('post', reverse('demo_run_jobs') + enabling_query, {}),
-            ('post', reverse('demo_forged_callback') + enabling_query, {}),
-            ('post', reverse('demo_reset') + enabling_query,
+            ('post', all_action_urls['demo_run_jobs'] + enabling_query, {}),
+            ('post', all_action_urls['demo_forged_callback'] + enabling_query, {}),
+            ('post', all_action_urls['demo_reset'] + enabling_query,
              {'confirmation': 'RESET-DEMO', 'reason': 'live must refuse'}),
             ('get', '/dev/inbox/' + enabling_query, {}),
             ('post', '/dev/inbox/' + enabling_query, {'phone': '09000000000'}),
@@ -251,7 +269,12 @@ class ScenarioAndRefundModeTests(DemoControlsBase):
         self.assertEqual(pay_page.status_code, 200)
         self.assertContains(pay_page, 'اجرای سناریوی پیش‌فرض (S2)')
         self.assertContains(pay_page, 'value="S2"')
-        self.assertNotContains(pay_page, 'type="password"')
+        pay_html = re.sub(
+            r'<input[^>]*name="csrfmiddlewaretoken"[^>]*>', '',
+            pay_page.content.decode(),
+        )
+        self.assertNotIn('type="password"', pay_html)
+        self.assertNotIn('cvv', pay_html.lower())
 
         # The default button really applies S2 through the gateway.
         failed = Client().post(

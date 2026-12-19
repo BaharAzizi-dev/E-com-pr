@@ -530,7 +530,7 @@ G3). Re-checked 2026-12-02.
 | **G1 Login** (week 1) | All three roles sign in with OTP from Dev Inbox | **MET for all three roles.** On a fresh database: admin `09000000000`, seller `09000000011` and buyer `09000000001` all requested an OTP, read it from `/dev/inbox/`, verified (302 → `/`), and reached their role pages (admin 200 / seller 404; seller 200 / admin 404; buyer home 200 / admin 404) |
 | **G2 Stock** (week 4) | T-02 passes 100/100 | **MET 2026-12-03** — `inventory/tests_concurrency.py` printed `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).` T-03 expiry also passes |
 | **G3 Payment** (week 6) | T-04…T-34 pass, ledger sums to zero | **Met 2026-12-13.** T-04 (incl. its ledger half), T-05, T-06, T-07, T-18, T-32 and T-34 (incl. S4 TTL release) pass; the paid event posts the PRD 5.4 entries in the same DB transaction and every transaction sums to zero (`ledger/tests.py`, `payments/tests_jobs.py`) |
-| **G4 Demo** (week 10) | Demo script end to end | **Not met (updated 2026-12-18)** - code through Phase 9 exists and is tested, and an automated mock-mode PRD 12.7 walk-through passes (`core/tests_demo_walkthrough.py`), but the manual two-pass rehearsal on a real browser/device has not been run, so G4 stays unticked. |
+| **G4 Demo** (week 10) | Demo script end to end | **Not met (updated 2026-12-19)** - code through Phase 9 and Phase 10 automated hardening/live-safety/real-Chrome checks exist and are tested, and an automated mock-mode PRD 12.7 walk-through passes (`core/tests_demo_walkthrough.py`, ten repeats in `core/tests_demo_hardening.py`), but the manual two-pass rehearsal on a real browser/device has not been recorded on `REHEARSAL_SHEET.md`, so G4 stays unticked. |
 
 **Updated 2026-12-17:** G1, G2 and G3 are met. G1 was verified 2026-12-02; G2 2026-12-03 (re-confirmed by the 2026-12-17 run: `T-02 result: 100/100 …`, `AC-03 result: 20/20 …`). Phase 4 step 7 added the PRD-named tests. Phase 5 added the double-entry ledger, paid-event posting inside `payments/verify.py::_commit_paid`, reservation expiry + payment reconciliation in `JOBS`, and T-04/T-07/T-18/T-32/T-34/AC-05/AC-08 evidence. Phase 6 added the full order machine, history, completion posting, seller dashboard, delivery info/timeline and SLA/auto-complete jobs. Phase 7 (`feat/phase7-refunds`, tip `e9f1d89`) added cancellation/refund rules, the refund service and ledger posting, the failed-refund admin queue and `poll_refunds`. Phase 8 (`feat/phase8-wallet-payouts`) adds the wallet page, encrypted payout details and approval, payout request/hold, admin payout queue and simulated mark-paid/bank-return flows, admin-adjustment service only, and real-order demo wallet seed: **347 tests**, T-01/T-21/T-22/T-28/T-23 wallet and AC-02/AC-09 payout lines covered. Phase 9 (`feat/phase9-reports-demo-tools`) adds seller reports, the ledger-derived admin dashboard, admin orders/payments, audit-log search, mock-only Demo Controls and the one-click reset, with named AC-10/AC-12/T-23/T-36 tests and an automated PRD 12.7 walk-through: **417 tests** (both runners, 2026-12-19). G4 still needs the manual two-pass end-to-end rehearsal; the code and automated walk-through are in place.
 
@@ -1024,6 +1024,27 @@ settings UI, transaction-history pages, data-health page, S7/S8/S9/S11,
 admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
 G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
 unticked. No push, PR or `gh` was performed.
+
+### Phase 10 step 6 — final verification and docs (2026-12-19)
+
+Docs corrected where stale: `DEMO_RUNBOOK.md` (Phase 10 automation/live safety
+done, manual G4 open, `REHEARSAL_SHEET.md`, latest Chrome rerun/quick
+checklist), `PRESENTATION_NOTES.md` (19 Dec status, Phase 10 automated vs
+manual distinction, 375×812/1280×800 viewport, remaining gaps accurate),
+`Checklist.md` (439-test status and sheet reference, no human ticks). Real vs
+simulated split unchanged. Named rerun: **47 passed, 79 deselected, 129
+subtests passed in 27.80s** covering AC-10, T-23, T-36, T-37, AC-12, reset,
+PRD 12.7 walkthrough/ten-repeat, stale/concurrent reset and live safety.
+Three sequential full-suite runs all passed: **439 passed, 1 warning, 494
+subtests passed** in 128.39s / 126.27s / 126.75s (no flakes). Real-Chrome
+browser rerun: **5 passed in 59.15s**. Final five checks, sequential, exit 0
+each (logs `%TEMP%\p10_step6_checks`): `pytest` **439 passed, 1 warning, 494
+subtests passed in 124.12s**; `manage.py test` **Found 439 / Ran 439 in
+122.272s, OK** (T-02 100/100, AC-03 20/20, cold start total 18.58s); `ruff`
+**All checks passed!**; `manage.py check` exit 0 (only intentional `core.W001`);
+`makemigrations --check --dry-run` **No changes detected**. Human/G4 items
+remain unticked; SEC-09 live two-admin bootstrap not built, awaiting user
+decision.
 
 ### Phase 10 step 5 — human rehearsal sheet (2026-12-19)
 

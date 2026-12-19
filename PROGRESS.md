@@ -2,6 +2,69 @@
 
 ## Phase 10 - demo hardening - work log
 
+### Step 6 - final verification, docs and honest report
+
+Docs updated on 2026-12-19: `DEMO_RUNBOOK.md` (current Phase 10 automation/
+safety status, `REHEARSAL_SHEET.md`, latest browser rerun, quick-checklist
+items for rehearsal/live safety), `PRESENTATION_NOTES.md` only where stale
+(19 Dec status, Phase 10 automated hardening/live safety done vs manual G4
+open, Chrome viewport corrected to 375×812 and 1280×800, P1/live/listened
+gaps accurate), `Checklist.md` (439-test status and sheet reference; no human
+or G4 item ticked), `AUDIT.md`, and this log. Real vs simulated statements
+remain accurate: external card/SMS/live gateway and bank transfer are
+simulated/manual; app logic, ledger, escrow, reports, audit and DB guards are
+real.
+
+Named rerun (actual log `%TEMP%\p10_step6_named_tests.txt`, exit 0):
+**47 passed, 79 deselected, 129 subtests passed in 27.80s**. Included exact
+tests: AC-10 `wallet/tests_seller_reports.py::SellerReportTests::test_ac10_seller_report_totals_equal_ledger_and_tampering_ignored`
+and `reports/tests.py::AdminFinancialDashboardTests::test_ac10_dashboard_figures_reconcile_with_ledger_in_multi_seller_scenario`;
+T-23 `catalog/tests.py::IsolationTests::test_t23_seller_cannot_access_other_seller_resources`,
+`orders/tests_fulfilment.py::EndpointIsolationTests::test_t23_seller_a_cannot_read_or_change_seller_bs_order`
+and `test_t23_buyers_and_anonymous_users_cannot_use_seller_endpoints`,
+`wallet/tests_views.py::WalletIsolationAndVisibilityTests::test_t23_seller_pages_show_only_that_sellers_data`,
+`test_t23_other_roles_get_404_on_seller_and_admin_wallet_pages`,
+`test_t23_seller_b_cannot_change_seller_a_details_or_request_for_a`,
+`core/tests_phase9_named.py::T23Phase9NamedTests::test_t23_phase9_reports_admin_tools_and_cross_seller_ids_are_isolated`,
+`core/tests_demo_controls.py::AccessControlTests::test_t23_demo_tools_404_for_non_admins_and_enabling_inputs_change_nothing`;
+T-36 `payments/tests_phase4_named.py::Phase4NamedPaymentTests::test_t36_live_mode_mock_gateway_and_dev_inbox_are_404`
+and `core/tests_demo_controls.py::AccessControlTests::test_t36_live_mode_all_mock_and_demo_routes_404_even_with_enabling_inputs`;
+T-37 `accounts/tests_auth.py` OTP tests and `accounts/tests_flows.py` expired,
+five-wrong, resend cooldown, identical-response and rate-limit tests; AC-12
+all 5 tests in `payments/tests_ac12.py`; reset all 5 tests in
+`core/tests_demo_reset.py`; PRD 12.7 walkthrough
+`core/tests_demo_walkthrough.py::Prd127DemoWalkthroughTests::test_prd_12_7_full_demo_walkthrough_real_services_and_reset`
+plus the ten-run repeated walkthrough `core/tests_demo_hardening.py::RepeatedDemoWalkthroughTests::test_prd_12_7_walkthrough_ten_consecutive_fresh_reset_runs`,
+stale-session and concurrent-reset tests; live-safety tests in
+`core/tests_live_safety.py` and `wallet/tests_live_sim.py`.
+
+Flaky report: three full `pytest -q -s` runs sequentially (logs
+`%TEMP%\p10_step6_flaky\run1..3.log`) all exit 0:
+**439 passed, 1 warning, 494 subtests passed** in **128.39s**, **126.27s**,
+**126.75s**; no flakes, no failures, only the expected Pillow
+`DecompressionBombWarning`. Browser rerun
+`pytest -q -s core/browser_checks.py` (log `%TEMP%\p10_browser_step6.txt`)
+exit 0: **5 passed in 59.15s** (Google Chrome 159.0.8154.108; separate from
+the normal five checks).
+
+Final five checks on the final tree, sequential, exit 0 each, logs
+`%TEMP%\p10_step6_checks`:
+- `pytest -q -s` **439 passed, 1 warning, 494 subtests passed in 124.12s**
+  (warning: expected Pillow DecompressionBombWarning)
+- `manage.py test` **Found 439 / Ran 439 tests in 122.272s, OK**;
+  `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`;
+  `AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.`;
+  `COLD START (HTTP-only): migrate=3.37s seed=2.55s server+scheduler=3.25s
+  demo_flow=9.05s total=18.58s`
+- `ruff check .` **All checks passed!**
+- `manage.py check` exit 0, only the intentional `core.W001` missing
+  `PAYOUT_ENCRYPTION_KEY` warning in this shell
+- `makemigrations --check --dry-run` **No changes detected**
+
+Manual/human items remain unticked; SEC-09 live two-admin bootstrap remains
+missing and is awaiting the user's decision before any build. No push, PR or
+`gh` was performed.
+
 ### Step 5 - human rehearsal sheet
 
 Created `REHEARSAL_SHEET.md` (Persian worksheet) from PRD sections 12.4–12.7,

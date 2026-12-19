@@ -2,12 +2,15 @@
 
 Prepared for: a student who must defend this project in front of a professor who
 questions like an investor.
-Prepared on: **3 Dec 2026**; status updated: **18 Dec 2026** after Phases 3–9.
-Based on: the repository, the verification runs through 18 Dec 2026 (latest full
-suite results are at the top of `PROGRESS.md`), and the implementation evidence in
-`PROGRESS.md`/`Checklist.md`. **The manual end-to-end demo rehearsal (G4) has not
-been performed yet**, so the demo instructions are documented but not claimed as
-rehearsed. `AUDIT.md` keeps the historical audit snapshots.
+Prepared on: **3 Dec 2026**; status updated: **19 Dec 2026** after Phases 3–10
+automated hardening. Based on: the repository, the verification runs through 19
+Dec 2026 (latest full suite results are at the top of `PROGRESS.md`), and the
+implementation evidence in `PROGRESS.md`/`Checklist.md`. **The manual
+end-to-end demo rehearsal (G4) has not been performed yet**, so the demo
+instructions are documented and the automated mock-mode walk-through,
+real-Chrome Playwright checks and live-mode safety tests pass, but no manual
+rehearsal is claimed; use `REHEARSAL_SHEET.md` to record the two real runs.
+`AUDIT.md` keeps the historical audit snapshots.
 
 **Rule used throughout: no exaggeration. If it is not built, these notes say so.
 Anything I could not verify is marked "I couldn't verify this".**
@@ -30,7 +33,7 @@ Anything I could not verify is marked "I couldn't verify this".**
 > before handover, neither side has to trust a stranger — the system holds the money and
 > the rules.
 >
-> **Status (18 Dec 2026):** the P0 money flow is built and tested **in mock payment mode**:
+> **Status (19 Dec 2026):** the P0 money flow is built and tested **in mock payment mode**:
 > OTP login for all three roles, seller approval, catalog and stock, cart, checkout,
 > mock gateway (S1–S6/S10, no card fields), callback verification and reconciliation,
 > orders/fulfilment, full refunds, a balanced double-entry ledger with append-only
@@ -38,8 +41,9 @@ Anything I could not verify is marked "I couldn't verify this".**
 > payout requests, admin payout processing, Audit Log search, Demo Controls and a
 > mock-only reset. **No real money, bank, SMS or live payment provider is connected**:
 > SMS is replaced by the Dev Inbox and the gateway is the mock adapter. There is no
-> live gateway adapter (live mode refuses payment safely). P1 features, Phase 10 and
-> the manual G4 rehearsal are not done.
+> live gateway adapter (live mode refuses payment safely). P1 features and
+> the manual G4 rehearsal are not done; Phase 10 automated hardening, backup/
+> restore, real-Chrome and live-safety checks are done.
 
 ---
 
@@ -187,7 +191,7 @@ refusal and system check warning, Demo Controls/reset restricted to mock+admin w
 typed confirmation and re-armed triggers, and a passing backup/restore test.
 *Not proven/not built:* no live payment provider adapter exists; there is no
 penetration test; role-mismatch evidence is automated tests, not production telemetry;
-the browser/keyboard/screen-reader audit and second-device check were not performed; Phase 10 step 2 now adds an automated real-Chrome Playwright pass for keyboard login/focus and 390px layout, while human Safari/Firefox, screen-reader, contrast and second-device rehearsal remain open;
+the browser/keyboard/screen-reader audit and second-device check were not performed by a human; Phase 10 adds an automated real-Chrome Playwright pass (Chrome 159.0.8154.108, 375×812 phone and 1280×800 desktop, 19 pages) for keyboard login/search/add-to-cart, focus visibility and layout/labels/overflow, plus live-mode safety tests, while human Safari/Firefox/WebKit, screen-reader, contrast and second-device rehearsal remain open;
 no independent financial audit or two-admin separation exists yet.
 
 **Q: Will it scale?**
@@ -218,12 +222,16 @@ timeline, cancellation and full refunds with admin retry queue, double-entry led
 ledger-derived seller reports and admin financial dashboard, encrypted payout
 details/approval, payout request/hold/paid/rejected/bank-return, Audit Log search with
 redaction, Demo Controls (S1–S6/S10, refund-mode switch, timer overrides, run jobs now,
-forged callback) and mock-only one-click reset. **Not built:** P1 features (CSV export
-F-27, notifications, disputes, settings UI, buyer transaction-history page, data-health
-page, admin adjustment UI/BR-36, gateway scenarios S7/S8/S9/S11), Phase 10, a real live
-gateway adapter, and the manual G4 rehearsal. Gates G1, G2 and G3 are met by tests and
-recorded evidence; **G4 is not met** because the end-to-end script has not been
-performed in a real browser/session yet.
+forged callback) and mock-only one-click reset. Phase 10 adds automated
+hardening, live-mode safety (startup refusal, 404 isolation, no `demo.setting`
+reads, no simulated payout path), real-Chrome Playwright checks and a deep
+backup/restore round trip. **Not built:** P1 features (CSV export F-27,
+notifications, disputes, settings UI, buyer transaction-history page, data-health
+page, admin adjustment UI/BR-36, gateway scenarios S7/S8/S9/S11) and a real live
+gateway adapter. **Not rehearsed manually:** the two manual G4 runs on
+`REHEARSAL_SHEET.md`. Gates G1, G2 and G3 are met by tests and recorded evidence;
+**G4 is not met** because the manual end-to-end script has not been performed
+yet.
 
 **Q: What are the biggest risks?**
 1. **No real payment provider / no manual end-to-end rehearsal yet.** The money flow is
@@ -317,8 +325,9 @@ verified market data** — the business questions below must be answered by the 
 13. **"Why is so much of the checklist unticked?"** — The P0 build phases 0–9 are coded
     and tested in mock mode; the remaining ticks are P1 features (CSV export,
     notifications, disputes, settings UI, history/data-health pages, admin adjustments,
-    S7–S9/S11), Phase 10, live-provider prerequisites, and the manual G4 rehearsal. I am
-    not ticking the G4 demo gate until a person actually runs it.
+    S7-S9/S11), live-provider prerequisites, and the manual G4 rehearsal. Phase 10
+    automated hardening/safety is done; I am not ticking the G4 demo gate until a
+    person actually runs it (`REHEARSAL_SHEET.md`).
 14. **"What would you do first with more time?"** — (a) perform and record the G4 manual
     rehearsal in a real browser; (b) add a remote, push, open a PR and let CI run;
     (c) implement and contract-test a real payment adapter plus legal/ops approval;
@@ -437,8 +446,8 @@ calls those same five functions without waiting.
    idempotency.
 10. State plainly what is **not** built: real gateway/bank/SMS, P1 features (CSV,
     notifications, disputes, settings UI, history/data-health pages, admin adjustment
-    UI/BR-36, S7–S9/S11), Phase 10, and that the manual G4 rehearsal itself still needs
-    to be run and recorded.
+    UI/BR-36, S7-S9/S11), and that the manual G4 rehearsal itself still needs to be
+    run and recorded on `REHEARSAL_SHEET.md`.
 
 ### Evidence commands to finish
 

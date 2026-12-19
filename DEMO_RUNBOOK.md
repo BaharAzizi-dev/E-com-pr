@@ -5,10 +5,13 @@ The demo runs with **`PAYMENT_MODE=mock`**. The seed, mock gateway, Dev Inbox an
 Demo Controls exist only in mock mode; `seed_demo` refuses any other mode and
 every mock/demo URL returns 404 in live mode.
 
-> **Status verified 2026-12-18** on this machine with Python 3.13.5, Django 6.1.3
-> and PostgreSQL 18.6. The final five-check results and test counts are recorded
-> at the top of `PROGRESS.md`. This is a local mock-mode runbook; G4 (the manual
-> end-to-end rehearsal) remains unticked until someone actually performs it.
+> **Status verified 2026-12-19** on this machine with Python 3.13.5, Django 6.1.3
+> and PostgreSQL 18.6. Phase 10 automated hardening, real-Chrome Playwright
+> checks, live-mode safety checks and the deep backup/restore round trip pass.
+> The final five-check results and test counts are recorded at the top of
+> `PROGRESS.md`. This is a local mock-mode runbook; the manual G4 end-to-end
+> rehearsal is recorded on `REHEARSAL_SHEET.md` and G4 remains unticked until a
+> person actually performs it.
 
 ## What is real and what is simulated
 
@@ -29,7 +32,9 @@ every mock/demo URL returns 404 in live mode.
 Deliberately **not built** (do not claim or demo them): P1 items — CSV export
 (F-27), notifications, disputes, settings UI, buyer transaction-history page,
 data-health page, admin adjustment UI/BR-36, S7/S8/S9/S11 gateway scenarios;
-Phase 10; and a real live payment adapter.
+and a real live payment adapter. Phase 10 automated hardening and live-mode
+safety are tested (but the manual rehearsal itself is still open — use
+`REHEARSAL_SHEET.md`).
 
 ---
 
@@ -507,7 +512,8 @@ Chrome installed locally, run the real-browser demo checks:
 
 The browser checks live outside default pytest/`manage.py test` discovery so the
 normal five checks never need a browser. Last recorded run (2026-12-19, Phase
-10 step 3): **5 passed in 58.53s** in Google Chrome 159.0.8154.108 (no
+10 step 6 final rerun): **5 passed in 59.15s** (step 3 run: **5 passed in
+58.53s**) in Google Chrome 159.0.8154.108 (no
 Playwright-bundled browser was downloadable here, so the test launches
 installed Chrome by path, with installed Edge as a fallback; system
 Firefox/WebKit were not driven). The tests cover OTP login via the UI + Dev
@@ -613,3 +619,9 @@ and exercises every failure case below; all 15 tests pass on 2026-12-19.
    mode) before starting the walkthrough.
 9. Know the recovery steps in section 8.13 if the scheduler stops, the encryption
    key is missing, a tab is stale after a reset, or a button is clicked twice.
+10. Use `REHEARSAL_SHEET.md` for the two real end-to-end rehearsals, device/
+    browser checks and "if it breaks on stage" recovery; never tick G4 or human
+    Checklist items without actual recorded results.
+11. Live-mode safety is documented and tested separately: never switch to
+    `PAYMENT_MODE=live` for the demo; in live mode mock/demo URLs are 404 and
+    mock settings/demo overrides are refused at startup.

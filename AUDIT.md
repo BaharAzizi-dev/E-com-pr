@@ -511,7 +511,7 @@ at this point: **377 tests, 370 subtests** (Django 377 OK).
 | PRV-06 rules page | **DONE (was NOT STARTED)** | `/rules/` renders `templates/rules.html` and is linked from the footer; `core/tests_rules.py` passes |
 | NFR-01 Persian RTL on every screen | **DONE (was PARTIAL)** | base layout `lang="fa" dir="rtl"`; Jalali/toman/rial template filters wired into catalog/admin templates; `TIME_ZONE='Asia/Tehran'`; no raw datetimes found in templates |
 | NFR-02 phone width | **PARTIAL** | media-query markers exist; never tested in a real browser. No Playwright/Selenium installed |
-| NFR-07 backup/restore | **DONE (was NOT STARTED)** | `scripts/backup_db.ps1`, `restore_db.ps1` and `test_restore.ps1`; the test restored **39 tables / 8 settings rows** into a scratch DB on 2026-12-02 |
+| NFR-07 backup/restore | **DONE (was NOT STARTED; deepened 2026-12-19)** | `scripts/backup_db.ps1`, `restore_db.ps1`, `test_restore.ps1` and Phase 10 `scripts/test_backup_restore.ps1` + `core/tests_backup_restore.py`; the deep round trip compares 38 tables / 277 rows / ledger invariants / `v_seller_wallet` + `v_platform_summary` / 8 triggers / 384 constraints / encrypted payout bytes and scans the dump for key + plaintext (PASS on 2026-12-19) |
 | NFR-08 accessibility | **PARTIAL** | skip link, focus styles, labels, `aria-live`, `role="alert"` and `scope="col"` are in place (`core/tests_accessibility.py`, 5 tests); no keyboard/screen-reader/contrast-tool pass; checkout/result pages **BLOCKED BY Phase 3/4** |
 | NFR-06 logs without OTPs | **DONE (was PARTIAL)** | JSON logs with request IDs; phone/card/OTP redaction in messages and exception text; `core/tests_logging.py` (8 tests) proves it |
 
@@ -1024,6 +1024,25 @@ settings UI, transaction-history pages, data-health page, S7/S8/S9/S11,
 admin adjustment UI/BR-36), Phase 10, live gateway adapter. `Checklist.md`
 G4 rehearsal items, real-browser/keyboard/team items and P1/Phase 10 remain
 unticked. No push, PR or `gh` was performed.
+
+### Phase 10 step 1 — deep backup/restore round trip (2026-12-19)
+
+Added `scripts/test_backup_restore.ps1` and `core/tests_backup_restore.py`. The
+script creates two throw-away databases, migrates/seeds the source through the
+real commands, stores fake encrypted payout details through the real wallet
+services, takes a real custom-format `pg_dump` with `backup_db.ps1`, restores it
+with `restore_db.ps1`, and compares 38 table row counts (277 rows), ledger
+counts/totals/zero-sum (8 entries, 2 transactions), `v_seller_wallet` and
+`v_platform_summary`, all 8 user triggers on the append-only tables (enabled and
+named), 384 constraints, and encrypted payout bytes; it scans the dump for the
+key and fake plaintext identity values and confirms the dump is ignored and
+untracked. Real run: `PASS: backup -> restore -> verify (38 tables, 277 rows,
+8 ledger entries, 2 ledger transactions, 8 triggers, 384 constraints,
+1 encrypted payout fixture)`. Five checks after step 1, sequential, exit 0 each:
+`pytest` **419 passed, 1 warning, 434 subtests**; `manage.py test` **Found 419 /
+Ran 419, OK** (T-02 100/100, AC-03 20/20); `ruff` **All checks passed!**;
+`manage.py check` exit 0 (only intentional `core.W001`);
+`makemigrations --check --dry-run` **No changes detected**.
 
 ### STEP 0 / STEP 1 verification addendum (2026-12-19)
 

@@ -1,6 +1,46 @@
 # PROGRESS
 
-## Phase 9 — reports and demo tooling — STEP 0 verification, 2026-12-18
+## Phase 10 - demo hardening - work log
+
+Branch `feat/phase10-demo-hardening` created from Phase 9 tip `c338f29`
+(includes STEP 1 fixes and `PHASE9_REPORT_ADDENDUM.md`). G4 manual rehearsal
+items stay unticked until real rehearsal results are reported.
+
+### Step 1 - real deep backup/restore round trip (NFR-07)
+
+Added `scripts/test_backup_restore.ps1` and `core/tests_backup_restore.py`
+(2 tests: script safety markers + real round trip when PowerShell/pg tools
+exist; the round-trip test skips rather than fakes when tools are absent).
+The script creates throw-away source/target databases, runs real
+`manage.py migrate --noinput` and `manage.py seed_demo` on the source, adds fake
+payout details through the real `submit_payout_details` /
+`admin_approve_payout_details` services with a throw-away Fernet key, writes a
+real custom-format `pg_dump` via `scripts/backup_db.ps1`, restores it with
+`scripts/restore_db.ps1`, and compares: every base-table row count (38 tables),
+`v_seller_wallet` and `v_platform_summary` rows, ledger entry/tx counts, totals
+and zero-sum per transaction, all 8 user triggers on the three append-only
+tables (6 immutable/no-truncate + 2 deferred constraint triggers, all enabled),
+all constraints (384), and encrypted payout detail bytes. It also scans the
+backup bytes for the Fernet key and fake plaintext national ID/IBAN and checks
+the dump is gitignored and untracked. Scratch databases and the dump are removed
+in `finally`.
+
+Real run (2026-12-19):
+
+```text
+& .\scripts\test_backup_restore.ps1
+PASS: backup -> restore -> verify (38 tables, 277 rows, 8 ledger entries, 2 ledger transactions, 8 triggers, 384 constraints, 1 encrypted payout fixture)
+```
+
+`pytest -q -s core/tests_backup_restore.py` → **2 passed**. `check_encoding.py`
+OK. Five checks after step 1 (sequential, exit 0 each, 2026-12-19): `pytest -q -s`
+**419 passed, 1 warning, 434 subtests passed in 96.03s**; `manage.py test`
+**Found 419, OK** (T-02 100/100, AC-03 20/20); `ruff check .` **All checks
+passed!**; `manage.py check` exit 0 with only the intentional `core.W001`;
+`makemigrations --check --dry-run` **No changes detected**. Docs updated:
+`DEMO_RUNBOOK.md`, `PRESENTATION_NOTES.md`, `Checklist.md`, `AUDIT.md`.
+
+## Phase 9 - reports and demo tooling - STEP 0 verification, 2026-12-18
 
 Branch `feat/phase8-wallet-payouts`, working tree at `d02f102`, no Phase 9 branch existed.
 All five checks were run sequentially on the clean tree and matched the Phase 8 report:

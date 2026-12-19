@@ -469,6 +469,32 @@ from a real completed order, with no payout details yet.
    failure rolls back both the deletes and trigger state. Identity sequences and
    timestamps may continue; the Audit Log keeps the reset entry.
 
+### 8.10 Backup and restore proof
+
+Take a real backup before each demo (outputs go to the gitignored `backups/`):
+
+```powershell
+& .\scripts\backup_db.ps1
+```
+
+Restore only into a scratch database (or a deliberately chosen target) with
+`scripts\restore_db.ps1`. To prove the backup/restore round trip end to end,
+including ledger invariants, views, triggers, constraints and encrypted payout
+bytes, run:
+
+```powershell
+& .\scripts\test_backup_restore.ps1
+& .\scripts\test_restore.ps1
+```
+
+The deep Phase 10 script prints
+`PASS: backup -> restore -> verify (38 tables, 277 rows, 8 ledger entries, 2 ledger transactions, 8 triggers, 384 constraints, 1 encrypted payout fixture)`
+on this machine (last recorded 2026-12-19); it creates and drops its own
+throw-away source/target databases and removes its dump. Re-run it on the demo
+machine before claiming it for the current tree. Always run the scripts with
+`&`; redirecting stderr makes PowerShell treat a harmless `dropdb ... does not
+exist, skipping` NOTICE as a failure.
+
 ---
 
 ## Quick checklist before a demo

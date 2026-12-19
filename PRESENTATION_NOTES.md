@@ -462,8 +462,10 @@ Remove-Item Env:\PGPASSWORD
 
 Run the restore script with `&`, not with redirected stderr; redirecting makes
 PowerShell treat a harmless `dropdb ... does not exist, skipping` NOTICE as a failure.
-The backup/restore check was last recorded as passing on 2 Dec 2026; re-run it on the
-demo machine before claiming it for the current tree.
+For the deeper Phase 10 proof, re-run `& .\scripts\test_backup_restore.ps1` on
+the demo machine (recorded passing 2026-12-19: 38 tables, 277 rows, 8 ledger
+entries, 2 ledger transactions, 8 triggers, 384 constraints, 1 encrypted payout
+fixture). Always take a fresh real backup before each demo.
 
 ---
 

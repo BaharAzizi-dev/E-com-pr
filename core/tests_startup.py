@@ -42,11 +42,12 @@ class LiveModeStartupGuardTests(SimpleTestCase):
                 live_settings(MOCK_PAYMENT_GATEWAY_ENABLED=True), environ={}
             )
 
-    def test_live_mode_refuses_demo_timer_overrides(self):
+    def test_live_mode_refuses_demo_timer_and_refund_mode_overrides(self):
         for name in (
             'DEMO_RESERVATION_TTL_MIN',
             'DEMO_SELLER_SLA_MIN',
             'DEMO_AUTO_COMPLETE_MIN',
+            'MOCK_REFUND_MODE',
         ):
             with self.subTest(name=name), self.assertRaisesMessage(
                 ImproperlyConfigured, name

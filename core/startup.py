@@ -20,6 +20,7 @@ DEMO_ONLY_ENV_VARS = (
     'DEMO_RESERVATION_TTL_MIN',
     'DEMO_SELLER_SLA_MIN',
     'DEMO_AUTO_COMPLETE_MIN',
+    'MOCK_REFUND_MODE',
 )
 
 # Settings that turn a mock-only feature on. They must be false in live mode.

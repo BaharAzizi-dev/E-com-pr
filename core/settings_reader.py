@@ -112,7 +112,13 @@ def get_system_setting(key, default=None):
 
 
 def get_mock_refund_mode():
-    """Effective mock refund mode: env > Demo Controls row > ``success``."""
+    """Effective mock refund mode: env > Demo Controls row > ``success``.
+
+    Outside mock mode neither the environment override nor the mock-only
+    ``demo.setting`` table is read; the default is returned.
+    """
+    if not _demo_mode():
+        return DEMO_DEFAULTS['mock_refund_mode']
     env_mode = os.getenv('MOCK_REFUND_MODE')
     if env_mode:
         return env_mode.lower()

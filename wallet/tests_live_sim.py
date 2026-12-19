@@ -1,4 +1,5 @@
 """Live-mode admin payout UI/service must not offer or accept simulated pay."""
+from core.models import AuditLog
 from ledger.models import LedgerTransaction
 from wallet.models import PayoutRequest
 from wallet.services import (
@@ -51,6 +52,49 @@ class LiveModeSimulatedButtonTests(WalletTestCaseBase):
     def test_live_http_post_without_reference_or_with_demo_rejected(self):
         with self.settings(PAYMENT_MODE='live'):
             self._live_http_assertions()
+
+    def test_live_mode_never_generates_or_stores_a_simulated_reference(self):
+        with self.settings(PAYMENT_MODE='live'):
+            admin = self.login(self.admin)
+            page = admin.get('/manage/payouts/')
+            self.assertEqual(page.status_code, 200)
+            html = page.content.decode()
+            self.assertNotIn('Mark as paid (simulated)', html)
+            self.assertNotIn('DEMO-', html)
+
+            before_audit = AuditLog.objects.count()
+            for reference in (
+                None,
+                '',
+                f'DEMO-{self.payout.id}',
+                f'demo-{self.payout.id}',
+            ):
+                with self.subTest(reference=reference), self.assertRaises(WalletError):
+                    mark_payout_paid(
+                        self.admin, self.payout.id, bank_reference=reference
+                    )
+            self.payout.refresh_from_db()
+            self.assertEqual(self.payout.status, STATUS_REQUESTED)
+            self.assertIsNone(self.payout.bank_reference)
+            self.assertEqual(get_wallet(self.seller.id)['payout_hold'], 600_000)
+            self.assertEqual(
+                LedgerTransaction.objects.filter(event_type='payout_paid').count(), 0
+            )
+            self.assertEqual(AuditLog.objects.count(), before_audit)
+
+            for reference in (f'DEMO-{self.payout.id}', f'demo-{self.payout.id}'):
+                with self.subTest(http_reference=reference):
+                    response = admin.post(
+                        f'/manage/payouts/{self.payout.id}/mark-paid/',
+                        {'bank_reference': reference},
+                        follow=True,
+                    )
+                    self.assertEqual(response.status_code, 200)
+                    self.assertNotIn(reference, response.content.decode())
+                    self.payout.refresh_from_db()
+                    self.assertEqual(self.payout.status, STATUS_REQUESTED)
+                    self.assertIsNone(self.payout.bank_reference)
+                    self.assertEqual(AuditLog.objects.count(), before_audit)
 
     def _live_http_assertions(self):
         admin = self.login(self.admin)

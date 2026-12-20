@@ -1,0 +1,468 @@
+# Sandbox Walkthrough — Buyer, Seller, Admin (mock mode only)
+
+This is a click-by-click hand walkthrough of the sandbox on this branch. It adds
+no product features. Every URL below exists in the checked-in URLconfs; pages
+that were deliberately **not built** are listed under "Not available" below.
+
+- Mode: **`PAYMENT_MODE=mock`** only. The mock gateway, Dev Inbox and Demo
+  Controls are registered only in mock mode; in live mode those URLs are 404.
+- Money is in **rials** in the database and forms; the pages display **toman**
+  (1 toman = 10 rials). Dates are Jalali, the UI is Persian/RTL.
+- Use **fake data only**: fake phones such as `0900...` or `0912...`, fake
+  legal name `Demo Test Seller`, fake national ID `0012345678`, fake
+  structurally valid IBAN `IR850123456789012345678901`.
+- **Never show or commit secrets**: no `PAYOUT_ENCRYPTION_KEY` value, no
+  `.env` contents, no real OTP/identity/IBAN, no database password.
+
+All commands are Windows PowerShell, run from the repository root
+(`G:\E-com pr`).
+
+---
+
+## 0. Start the sandbox
+
+### 0.1 Check PostgreSQL
+
+```powershell
+Get-Service | Where-Object { $_.Name -like 'postgresql*' } | Select-Object Name,Status
+psql --version
+```
+
+The service should be `Running`. Check the connection without printing the
+password:
+
+```powershell
+$env:PGPASSWORD = ((Get-Content .env | Where-Object { $_ -match '^DB_PASSWORD=' }) -replace '^DB_PASSWORD=', '')
+psql -h localhost -p 5432 -U postgres -d dorm_marketplace -c "SELECT current_database() AS database, current_user AS db_user;"
+Remove-Item Env:\PGPASSWORD
+```
+
+If your `.env` uses a different database name/user/host/port, use those values.
+
+### 0.2 Prepare `.env` (mock mode + payout encryption key)
+
+The gitignored `.env` must contain:
+
+```text
+PAYMENT_MODE=mock
+DEV_INBOX_ENABLED=true
+PAYOUT_ENCRYPTION_KEY=<valid generated Fernet key>
+```
+
+Check the non-secret flags (prints only these two lines):
+
+```powershell
+Select-String -Path .env -Pattern '^(PAYMENT_MODE|DEV_INBOX_ENABLED)='
+```
+
+Generate a local Fernet key and put it into `.env` **without printing it**
+(run only if the current value is missing or still the `change-me...`
+placeholder; an existing valid key is left unchanged so already-stored demo
+payout details stay readable):
+
+```powershell
+.venv\Scripts\python.exe -c "from pathlib import Path; from cryptography.fernet import Fernet; p=Path('.env'); lines=p.read_text(encoding='utf-8-sig').splitlines(); cur=next((l.split('=',1)[1].strip() for l in lines if l.startswith('PAYOUT_ENCRYPTION_KEY=')), ''); ok=bool(cur) and not cur.startswith('change-me') and len(cur) >= 32; lines=[l for l in lines if not l.startswith('PAYOUT_ENCRYPTION_KEY=')] if not ok else lines; lines.append('PAYOUT_ENCRYPTION_KEY='+Fernet.generate_key().decode()) if not ok else None; p.write_text('\n'.join(lines)+'\n', encoding='utf-8') if not ok else None; print('PAYOUT_ENCRYPTION_KEY updated' if not ok else 'PAYOUT_ENCRYPTION_KEY already set (left unchanged)')"
+```
+
+Without a valid key, payout details cannot be saved and the wallet/admin
+payout pages show a clear warning; `manage.py check` reports only the expected
+`core.W001` warning. Never commit `.env`.
+
+### 0.3 Migrate and seed
+
+```powershell
+.venv\Scripts\python.exe manage.py migrate --noinput
+.venv\Scripts\python.exe manage.py seed_demo
+```
+
+On a fresh mock-mode database the seed prints:
+
+```text
+Demo seed complete (PAYMENT_MODE=mock).
+  users=8 categories=4 seller_profiles=3 stores=2 products=8
+```
+
+It also creates one real completed order for seller `09000000011` so that
+seller has a ledger-derived available balance above 500,000 rials. Running
+`seed_demo` again changes nothing (`created this run: none`).
+
+### 0.4 Run the web server and scheduler (two terminals)
+
+Terminal 1 (blocks until `Ctrl+C`):
+
+```powershell
+.venv\Scripts\python.exe manage.py runserver 127.0.0.1:8000
+```
+
+Terminal 2 (optional but needed for automatic timers/refunds; blocks):
+
+```powershell
+.venv\Scripts\python.exe manage.py run_scheduler
+```
+
+Expected first scheduler line:
+
+```text
+Scheduler started with 5 job(s): expire_reservations, reconcile_payments, enforce_seller_sla, auto_complete_orders, poll_refunds
+```
+
+Open `http://127.0.0.1:8000/`.
+
+Optional sanity checks:
+
+```powershell
+.venv\Scripts\python.exe manage.py check
+.venv\Scripts\python.exe manage.py makemigrations --check --dry-run
+```
+
+With a valid `PAYOUT_ENCRYPTION_KEY`, `check` reports no issues (otherwise only
+`core.W001`). `makemigrations --check --dry-run` prints `No changes detected`.
+
+---
+
+## 1. Demo accounts and OTP login via Dev Inbox
+
+Seeded accounts (mock mode):
+
+| Role | Phone | Notes |
+|---|---|---|
+| Admin 1 | `09000000000` | Seeded admin (also buyer role). After login: `/manage/` pages, `/demo/controls/` |
+| Admin 2 | `09000000009` | Second seeded admin |
+| Buyer | `09000000001` (also `...02`, `...03`) | Completed seed order belongs to buyer 1 |
+| Seller 1 | `09000000011` | Glow Room (approved, active store, seed wallet > 500,000 rials available) |
+| Seller 2 | `09000000012` | Midnight Bites (approved) |
+| Seller 3 | `09000000013` | Store `Pending Demo Store`, application pending admin review |
+
+OTP login (repeat for each role; use separate browsers/incognito or log out
+with **خروج** from the nav bar):
+
+1. Open `http://127.0.0.1:8000/accounts/otp/request/` and enter the fake phone
+   number, then submit (**ارسال کد** / request form; the page renders the
+   request confirmation).
+2. Open `http://127.0.0.1:8000/dev/inbox/` (mock only) and copy the **newest
+   code** shown for that phone. This replaces real SMS.
+3. Open `http://127.0.0.1:8000/accounts/otp/verify/?phone=<phone>` and enter the
+   6-digit code, then submit. On success you are redirected to `/`.
+4. Logout is a POST form button (**خروج**) in the nav bar; **خروج از همه
+   دستگاه‌ها** posts to `/accounts/sessions/revoke/`.
+
+Notes: codes expire after 2 minutes, resend has a 60-second cooldown, 5 wrong
+attempts lock the code, and the request response is the same for registered and
+new numbers. A new phone number gets a new buyer account automatically after
+the first successful OTP verification.
+
+---
+
+## 2. Walkthrough A — new buyer: browse → cart → pay (S1) → track order
+
+You will also need a seller and admin account below; you can do the buyer and
+seller steps in separate browser windows.
+
+1. **New buyer login:** log in via OTP (section 1) with a fresh fake phone such
+   as `09120000001`. You land on `/` (خانه — home page). The nav bar shows
+   **سبد خرید**, **سفارش‌های من**.
+2. **Browse:** on `/`:
+   - Categories link from `/` to `/categories/<category_id>/` (shows stores in
+     that category).
+   - Search form (`GET /search/?q=...`) for a product or store name.
+   - Click a product to open `/products/<product_id>/`. It shows price in toman
+     (and rials), stock label, description, images if any, and the add-to-cart
+     form.
+3. **Add to cart:** on `/products/<product_id>/`, set **تعداد** and click
+   **افزودن به سبد خرید** (POST `/cart/items/add/`). The cart icon/link
+   `/cart/` shows the item. Adding to the cart does **not** reserve stock yet.
+4. **Cart:** open `/cart/`. Review the table and price summary. Click
+   **ادامه به پرداخت** to open `/checkout/`. (Removing an item posts to
+   `/cart/items/remove/`; changing quantity on a conflict uses `/cart/replace/`.)
+5. **Checkout review:** `/checkout/` shows items, **جمع اقلام**, **مبلغ قابل
+   پرداخت**, minimum order amount, rules summary, a link to `/rules/`, an
+   optional **یادداشت تحویل** textarea, and the **پرداخت** button.
+6. **Pay (creates order + reservation, redirects to mock gateway):** click
+   **پرداخت** (POST `/checkout/start/`). You are redirected to the mock
+   gateway's pay page `/mock-gateway/pay/<authority>` (no trailing slash). This
+   page has **no card fields**; it only has scenario buttons. Click
+   **پرداخت موفق (S1)** (or the default S1 button).
+7. **Result:** the mock gateway redirects to the real callback
+   `/payment/callback/?Authority=...&Status=OK`; the shop verifies
+   server-to-server and shows **نتیجه پرداخت** with:
+   `پرداخت با موفقیت انجام شد.` and the order number.
+   The order is now `awaiting_seller` / payment `paid` / settlement `held`.
+8. **Track order:** open `/orders/` (**سفارش‌های من**) and click the order
+   number to open `/orders/<order_id>/`. It shows order status, payment status,
+   settlement status, amount in toman, items, payment info (tracking code,
+   gateway fee), and the status history timeline. Delivery instructions appear
+   only after seller acceptance. Before payment/acceptance a buyer can cancel
+   from `/orders/<order_id>/` (POST `/orders/<order_id>/cancel/`).
+
+Failure scenarios available on the same mock pay page (optional):
+`S2` failed payment → result page offers **تلاش مجدد پرداخت** (POST
+`/checkout/retry/<order_id>/`); `S3` cancel; `S4` closes window without paying
+(reservation expires after TTL — demo default 3 minutes — and the expiry job
+releases stock); `S5` gateway pays but sends no callback (stays `initiated` /
+`pending_payment` until reconciliation after 5 minutes + Run jobs now or the
+scheduler); `S6` duplicate callback (must stay idempotent); `S10` forged
+callback (rejected 404 with a fixed message, security event written).
+
+---
+
+## 3. Walkthrough B — new seller: register → admin approval → store/product with image
+
+Use a second fresh fake phone, e.g. `09120000002`.
+
+1. **Seller signup/login:** log in through OTP with `09120000002`. The new
+   account is a buyer; the seller role comes after admin approval.
+2. **Apply:** open `/sell/apply/` (**درخواست فروشندگی**). Fill:
+   - **نام فروشگاه**: e.g. `Sandbox Demo Shop`
+   - **توضیحات**: optional
+   - **دسته‌بندی فعالیت**: choose an active category (e.g. `Handmade`)
+   - **خوابگاه/ساختمان**: e.g. `خوابگاه نمایشی ۹`
+   - check **پذیرش شرایط**
+   Submit **ارسال درخواست**. You are redirected to `/sell/status/`
+   (**وضعیت درخواست فروشندگی**) showing `pending_review`.
+3. **Admin approves:** in an admin browser/incognito, log in via OTP as
+   `09000000000`. Open `/manage/seller-applications/` (**درخواست‌های
+   فروشندگی**). Find the new application row and use its review form: enter a
+   non-empty reason and submit **تأیید** (POST
+   `/manage/seller-applications/<user_id>/review/` with `action=approve`). On
+   success you return to the applications list and the row is `approved`; the
+   user gets the seller role.
+4. **Seller creates store:** back as the new seller, open `/sell/store/`
+   (**فروشگاه من**). Fill **نام فروشگاه**, optional **توضیحات**, choose
+   **دسته‌بندی**, enter **دستورالعمل تحویل** (e.g. `تحویل در ورودی خوابگاه
+   نمایشی ۹`) and optional **راه تماس تحویل**, then click **ایجاد** (POST
+   `/sell/store/`). The store is created active; the page now shows the store
+   and a link **مدیریت محصولات** to `/sell/products/`.
+5. **Create product:** open `/sell/products/new/` (**افزودن محصول**). Fill:
+   - **نام محصول**: e.g. `Sandbox Test Product`
+   - **دسته‌بندی**: e.g. `Handmade`
+   - **توضیحات**: optional
+   - **قیمت (ریال)**: `600000` (rials = 60,000 toman; this gives seller net
+     570,000 rials after the 5% commission, enough for the 500,000-rial minimum
+     payout in Walkthrough D)
+   - **موجودی فیزیکی**: e.g. `5`
+   - keep **فعال** checked
+   Click **ذخیره** (POST `/sell/products/new/`). You are redirected to
+   `/sell/products/` where the product is listed.
+6. **Add an image:** open `/sell/products/<product_id>/edit/`
+   (**ویرایش محصول**). Under **تصاویر (حداکثر ۳)**, choose a small JPEG/PNG/WEBP
+   file in **تصویر محصول** and click **بارگذاری تصویر** (multipart POST to
+   `/sell/products/<product_id>/images/`). The image is validated/re-encoded,
+   stored privately and shown on the edit page. Public storefront pages serve
+   it at `/images/<image_id>/` only while the product is active and the store
+   is active.
+
+Notes: the product price field is in rials; pages show toman. Product images
+max 3 per product. Existing seeded sellers are `09000000011` (Glow Room) and
+`09000000012` (Midnight Bites) if you prefer to use them.
+
+---
+
+## 4. Walkthrough C — seller accepts / marks ready, buyer receives
+
+Use the order created in Walkthrough A (for the new seller's product) or any
+paid order. To create an order for the new product, log in as buyer
+`09120000001`, open `/products/<new_product_id>/`, add to cart, checkout and
+pay with S1 as in Walkthrough A.
+
+1. **Seller:** log in (or switch) as the product's seller, open `/sell/orders/`
+   (**سفارش‌های فروش**). Only paid orders of this seller's store are listed.
+   Find the order card (shows order number, statuses, buyer display name, total,
+   **سهم شما**, and SLA deadline).
+   - Click **پذیرش سفارش** (POST `/sell/orders/<order_id>/accept/`). The order
+     moves `awaiting_seller` → `accepted`. Buyer now sees delivery instructions
+     and delivery contact on `/orders/<order_id>/`.
+   - Click **آمادهٔ تحویل شد** (POST `/sell/orders/<order_id>/ready/`). The order
+     moves `accepted` → `ready_for_handover`.
+   - Alternative buttons on the same page: **رد سفارش** (requires a non-empty
+     **دلیل رد**; starts rejection/refund — see Walkthrough E) and **لغو
+     سفارش** (requires **دلیل لغو**, only after acceptance).
+2. **Buyer:** log in as the buyer, open `/orders/` → `/orders/<order_id>/`.
+   Confirm you can see **اطلاعات تحویل** (delivery instructions/contact) and
+   the button **سفارش را دریافت کردم** (shown only in `ready_for_handover`).
+   Click it (POST `/orders/<order_id>/received/`). The order moves to
+   `completed`; payment stays `paid`; settlement becomes `credited`.
+3. **Check ledger effect:** as the seller open `/sell/wallet/` (**کیف پول**,
+   `/sell/wallet/`): **در انتظار تسویه** drops to 0, **قابل برداشت** increases
+   by the seller net (`570,000` rials for the 600,000-rial product). The sales
+   table shows buyer display name only (never phone), commission and net. As
+   admin, `/manage/reports/` (**داشبورد مالی**) shows the figures derived from
+   the ledger; `/manage/orders/` shows the order statuses/history.
+
+---
+
+## 5. Walkthrough D — wallet: payout details → admin approval → payout request → mark paid (simulated)
+
+Use the seller from Walkthrough C (after the completed order gives at least
+500,000 rials available), or the seeded seller `09000000011` (Glow Room), which
+already has an available balance above 500,000 rials from the seed order.
+
+1. **Seller submits fake payout details:** log in as the seller and open
+   `/sell/wallet/` (**کیف پول و گزارش فروشنده**). In **اطلاعات هویتی و شماره
+   شبا** enter:
+   - **نام و نام خانوادگی قانونی**: `Demo Test Seller`
+   - **شماره ملی (۱۰ رقم)**: `0012345678`
+   - **شماره شبا (IR و ۲۴ رقم)**: `IR850123456789012345678901`
+   Click **ثبت اطلاعات برای تأیید مدیر** (POST `/sell/wallet/payout-details/`).
+   The details are stored encrypted and shown masked; **وضعیت** becomes pending
+   admin approval. While a payout request is open, changing details is blocked.
+2. **Admin approves details:** log in as admin `09000000000` and open
+   `/manage/payouts/` (**صف پرداخت فروشندگان**). Under **تأیید اطلاعات هویتی و
+   شماره شبا**, find the seller row (masked national ID/IBAN only), enter a
+   non-empty **دلیل تأیید (الزامی)** and click **تأیید اطلاعات پرداخت** (POST
+   `/manage/payouts/details/<seller_id>/approve/`).
+3. **Seller requests payout:** back as the seller on `/sell/wallet/`, under
+   **درخواست پرداخت** enter an amount in rials, e.g. `500000` (at least the
+   minimum shown, `500,000` rials, and no more than **قابل برداشت**), then click
+   **ثبت درخواست پرداخت** (POST `/sell/wallet/payouts/request/`). The wallet
+   shows one open request with reference `PO-...`; **در حساب امانی پرداخت**
+   (payout hold) increases by the amount and **قابل برداشت** decreases by the
+   same amount. Only one open payout request per seller is allowed.
+4. **Admin marks paid (simulated):** on `/manage/payouts/`, in the request row
+   (under **درخواست‌های پرداخت**), leave **شماره پیگیری بانکی** empty to get the
+   generated mock reference `DEMO-<payout_id>`, or type a fake reference, then
+   click **ثبت به‌عنوان پرداخت‌شده (شبیه‌سازی)** (POST
+   `/manage/payouts/<payout_id>/mark-paid/`). The payout becomes paid and the
+   hold is reduced in the ledger.
+5. **Verify:** as the seller on `/sell/wallet/`, confirm the payout row shows
+   status paid and bank reference `DEMO-<payout_id>` (or your fake reference),
+   **در حساب امانی پرداخت** is back to 0, **مجموع پرداخت‌شده تا امروز**
+   increases by the amount, and the transactions table shows the ledger
+   entries. The raw national ID and IBAN never appear on the page (masked only)
+   and are never written to Audit Log.
+
+Other admin payout buttons on the same page: **رد درخواست پرداخت** (requires a
+reason; hold returns to available) and, after paid, **ثبت برگشت پرداخت از بانک**
+(requires a reason; returns the amount to available). In live mode the
+simulated label is hidden, a blank/`DEMO-` bank reference is refused, and a real
+bank reference is required.
+
+---
+
+## 6. Walkthrough E — seller rejection, refund failure queue and `MOCK_REFUND_MODE=fail`
+
+This demonstrates that a failed refund is never shown as refunded.
+
+1. **Set refund mode to fail.** As admin open `/demo/controls/`
+   (**کنترل‌های نمایش**; linked in nav for admins in mock mode). In the mock
+   refund mode control choose **ناموفق (fail)** and submit. (Alternative: set
+   environment variable `MOCK_REFUND_MODE=fail` before starting the server;
+   environment values override the Demo Controls value in mock mode. To use the
+   UI control, leave `MOCK_REFUND_MODE` unset in both the shell and `.env` and
+   restart the server. If `MOCK_REFUND_MODE` is set to `success`, choosing fail
+   in the UI will not take effect.)
+2. **Buyer pays for an order with S1** (Walkthrough A) so the order is
+   `awaiting_seller` / `paid` and the seller has taken payment. Use a product
+   the target seller owns.
+3. **Seller rejects with a reason.** As that order's seller on `/sell/orders/`,
+   enter a non-empty **دلیل رد** and click **رد سفارش** (POST
+   `/sell/orders/<order_id>/reject/`). The order becomes `rejected` and the
+   payment moves to `refund_pending`; a refund request is queued.
+4. **Trigger refund polling.** As admin on `/demo/controls/`, click **همین حالا
+   کارها را اجرا کن (Run jobs now)** (POST `/demo/controls/run-jobs/`) — or
+   wait for the scheduler's `poll_refunds` job (15 s in mock mode). Because the
+   refund mode is `fail`, the gateway answers failed: the payment becomes
+   `refund_failed`. The buyer order page says the refund did not happen and is
+   under admin review (`بازپرداخت انجام نشد و برای بررسی به مدیر ارجاع شد؛ وجه
+   شما هنوز بازنگشته است.`), never "refunded".
+5. **Admin refund queue:** as admin open `/manage/refunds/` (**صف بازپرداخت‌های
+   ناموفق**). The failed refund is listed with a mandatory reason field and
+   **تلاش دوبارهٔ بازپرداخت** (POST `/manage/refunds/<refund_id>/retry/`).
+   - While refund mode is still `fail`, resubmitting keeps it in the queue as
+     failed.
+   - In `/demo/controls/` switch refund mode to **موفق (success)**, then retry
+     from `/manage/refunds/` with a reason. The gateway confirms; the payment
+     becomes `refunded` and a balanced reverse ledger posting is recorded.
+6. **Delayed mode (optional):** switch refund mode to **تأخیری (delayed)** and
+   repeat a rejection. The gateway answers pending and sets the refund due
+   about 60 seconds later; after the due time, Run jobs now (or the scheduler)
+   asks the gateway via its real `inquire` path and only confirms `refunded`
+   after the gateway answers success. Never claim success before that answer.
+7. **Audit trail:** as admin open `/manage/audit/` (**تاریخچهٔ حسابرسی**) and
+   search for the refund/payment actions to see the recorded events and masked
+   details.
+
+Admin cancellation on `/manage/orders/` (**لغو سفارش**) also requires a reason
+and uses the same refund path. Demo Controls also has **بازنشانی داده‌های
+نمایشی** (reset): requires typing exactly `RESET-DEMO` and a non-empty reason;
+it restores the fresh seeded state inside one transaction and keeps append-only
+ledger/audit triggers intact. It is mock-mode + admin only.
+
+---
+
+## 7. Not available (deliberately not built)
+
+These are **NOT AVAILABLE** — do not try to demo them, and do not claim they
+work:
+
+| Item | Status |
+|---|---|
+| CSV export (reports) | NOT AVAILABLE (P1) |
+| Notifications | NOT AVAILABLE (P1) |
+| Disputes / admin dispute resolution | NOT AVAILABLE (P1) |
+| Settings UI (including changing commission %) | NOT AVAILABLE (P1) |
+| Buyer transaction-history page | NOT AVAILABLE (P1) |
+| Data-health page | NOT AVAILABLE (P1) |
+| Admin balance-adjustment UI (BR-36) | NOT AVAILABLE (P1) |
+| Gateway scenarios S7, S8, S9, S11 | NOT AVAILABLE |
+| Live payment gateway adapter | NOT AVAILABLE — mock only; live mode safely refuses mock config and mock/demo URLs return 404 |
+| Real SMS delivery | NOT AVAILABLE — OTP codes appear only in `/dev/inbox/` in mock mode |
+| Real card entry / bank transfer | NOT AVAILABLE — mock pay page has no card fields; admin records a bank reference manually (`DEMO-<id>` in mock) |
+
+---
+
+## 7.1 Automated smoke script (helper)
+
+To verify the same path without clicking (Django test client, CSRF checks
+enabled, against a throw-away scratch PostgreSQL database that is created,
+migrated, seeded and dropped automatically):
+
+```powershell
+.venv\Scripts\python.exe scripts\sandbox_smoke.py
+```
+
+It does not touch the normal demo database, uses a generated in-memory
+`PAYOUT_ENCRYPTION_KEY` that is never printed, and uses fake values only. After
+each step it prints the order statuses, seller wallet buckets and ledger sums
+(balanced, entries sum, seller entries sum, transaction count). It ends with
+`SANDBOX SMOKE: PASS` and exit code 0, or prints the failing step and exact
+exception with exit code 1. The journey covers: new buyer signup via OTP/Dev
+Inbox → browse/search; new seller application → admin approval → store →
+product → image upload → public image serve; buyer cart/checkout → S1 mock
+payment + real callback; seller accept → ready → buyer Received; fake payout
+details → admin approval → 500,000-rial payout request → admin mark paid
+(`DEMO-<id>`); then a second paid order rejected by the seller, refund mode
+`fail` leaving it in `/manage/refunds/`, switching to `success` and admin retry
+refunding it.
+
+## 8. What is real vs simulated
+
+| Part | Real or simulated |
+|---|---|
+| OTP generation, hashing, 2-minute expiry, attempt limit, cooldown, sessions, roles, CSRF | **Real** application/DB logic |
+| OTP delivery | **Simulated** — shown in mock-only `/dev/inbox/`; no SMS provider |
+| Catalog, search, seller onboarding/approval, cart, stock reservation, product images | **Real** |
+| Checkout, order/payment state machine, idempotency, callback verification, server-to-server verify/inquire/refund | **Real** server logic |
+| Payment gateway provider | **Simulated mock gateway** (`/mock-gateway/`); no card data collected; no live adapter exists |
+| Orders, fulfilment, SLA deadlines, auto-complete, cancellation, refunds | **Real** state machine and services |
+| Double-entry ledger, wallet buckets, platform fees, append-only triggers | **Real** PostgreSQL data and ledger rules |
+| Payout details encryption at rest (Fernet), admin approval, payout request/approve/reject/mark paid/mark failed bookkeeping | **Real** application and ledger logic |
+| Bank transfer for a payout | **Simulated/manual external step** — admin records a bank reference; blank reference generates `DEMO-<id>` only in mock mode |
+| Mock gateway fee | **Simulated** formula: `min(round(amount × 1%), 60000)` rials |
+| Demo timer overrides (3/5/5 minutes) and refund modes | **Real** mock-only settings; refused in live mode |
+| Reports, Audit Log, Demo Controls, reset | **Real** DB-backed logic; Demo Controls/reset exist only in mock mode |
+
+Click-through limitations:
+
+- The UI is Persian/RTL with Jalali dates and toman display; form inputs such as
+  product price and payout amount are in **rials**.
+- The mock pay page only offers scenario buttons (no card/expiry/CVV fields),
+  and the page explicitly says no banking data is collected.
+- The buyer cannot cancel an order after the seller has accepted it (the page
+  tells the buyer to coordinate with the seller using the delivery contact).
+- Refunds only move forward after the gateway's asynchronous answer is polled;
+  a `refund_pending` or `refund_failed` order is never displayed as refunded.
+- Scheduler jobs drive time-based transitions. Without `run_scheduler`, use
+  **همین حالا کارها را اجرا کن** on `/demo/controls/` after the threshold
+  (e.g. 5 minutes for S5 reconciliation, ~60 seconds for delayed refunds).
+- Seeded admins are demo mock admins only; two-admin live bootstrap is not
+  built. Never switch to `PAYMENT_MODE=live` for this sandbox demo.

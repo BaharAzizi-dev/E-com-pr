@@ -16,21 +16,22 @@ written here; where I could not verify something I say so explicitly.
 
 ## 0. What this step checked
 
-Run on branch `feat/phase10-demo-hardening`:
+Verified on branch `feat/phase10-demo-hardening`, working tree clean:
 
 | Check | Real observed result |
 |---|---|
-| `git status` | two untracked files before committing: `SANDBOX_WALKTHROUGH.md`, `scripts/sandbox_smoke.py` |
-| `git log --oneline -n 5` | head `3a584af docs(phase10): final verification, rehearsal sheet and truthful status` |
-| `pytest -q -s` | `439 passed, 1 warning, 494 subtests passed in 143.25s (0:02:23)`; warning is Pillow `DecompressionBombWarning` in `catalog/tests.py::ImageTests::test_reject_bad_images` |
-| `manage.py test` | `Ran 439 tests in 137.320s`, `OK`; printed `COLD START (HTTP-only): ... total=20.20s`, `AC-03 result: 20/20 ...`, `T-02 result: 100/100 ...` |
+| `git status` | `On branch feat/phase10-demo-hardening` / `nothing to commit, working tree clean` |
+| `git log --oneline -n 5` | head `570ec86 docs: add publishing plan and sandbox gateway audit`; then `0fb4c77 docs(phase10): add sandbox walkthrough and smoke script`; `3a584af docs(phase10): final verification, rehearsal sheet and truthful status`; `e59c648 docs(phase10): add human rehearsal sheet for PRD 12.7`; `0a1824c docs(phase10): record step 4 live-safety evidence and SEC-09 gap` |
+| `pytest -q -s` | `439 passed, 1 warning, 494 subtests passed in 135.03s (0:02:15)`; the one warning is Pillow `DecompressionBombWarning` in `catalog/tests.py::ImageTests::test_reject_bad_images` |
+| `manage.py test` | `Ran 439 tests in 117.549s`, `OK`; printed `COLD START (HTTP-only): ... total=17.02s`, `AC-03 result: 20/20 ...`, `T-02 result: 100/100 ...` |
 | `ruff check .` | `All checks passed!` |
 | `manage.py check` | `System check identified 1 issue (0 silenced)` — only warning `core.W001`: `PAYOUT_ENCRYPTION_KEY is missing` |
 | `makemigrations --check --dry-run` | `No changes detected` (same `core.W001` warning) |
 
-The two untracked files were committed as `0fb4c77 docs(phase10): add sandbox
-walkthrough and smoke script`. No `.env` or secret was read, printed or
-committed.
+`SANDBOX_WALKTHROUGH.md` and `scripts/sandbox_smoke.py` are tracked and were already
+committed together as `0fb4c77 docs(phase10): add sandbox walkthrough and smoke
+script`; nothing needed committing for them in this run. No `.env` or secret was
+read, printed or committed.
 
 ---
 

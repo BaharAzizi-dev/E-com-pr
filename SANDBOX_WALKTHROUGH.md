@@ -10,9 +10,10 @@ that were deliberately **not built** are listed under "Not available" below.
   (1 toman = 10 rials). Dates are Jalali, the UI is Persian/RTL.
 - Use **fake data only**: fake phones such as `0900...` or `0912...`, fake
   legal name `Demo Test Seller`, fake national ID `0012345678`, fake
-  structurally valid IBAN `IR850123456789012345678901`.
+  structurally valid IBAN `IR850123456789012345678901`, and the mock-only demo
+  password `DemoPass-2026!`.
 - **Never show or commit secrets**: no `PAYOUT_ENCRYPTION_KEY` value, no
-  `.env` contents, no real OTP/identity/IBAN, no database password.
+  `.env` contents, no real OTP/identity/IBAN/password, no database password.
 
 All commands are Windows PowerShell, run from the repository root
 (`G:\E-com pr`).
@@ -83,8 +84,11 @@ Demo seed complete (PAYMENT_MODE=mock).
 ```
 
 It also creates one real completed order for seller `09000000011` so that
-seller has a ledger-derived available balance above 500,000 rials. Running
-`seed_demo` again changes nothing (`created this run: none`).
+seller has a ledger-derived available balance above 500,000 rials. In mock mode
+only, every seeded user gets the obviously fake password `DemoPass-2026!`
+(stored as a salted hash; the seed refuses non-mock mode); login is at
+`/accounts/login/`. Running `seed_demo` again changes nothing
+(`created this run: none`).
 
 ### 0.4 Run the web server and scheduler (two terminals)
 
@@ -120,9 +124,10 @@ With a valid `PAYOUT_ENCRYPTION_KEY`, `check` reports no issues (otherwise only
 
 ---
 
-## 1. Demo accounts and OTP login via Dev Inbox
+## 1. Demo accounts and phone + password login (OD-01 reversed 2026-12-22)
 
-Seeded accounts (mock mode):
+Seeded accounts (mock mode). Every seeded account uses the obviously fake demo
+password **`DemoPass-2026!`** (hash stored only; never used in live mode):
 
 | Role | Phone | Notes |
 |---|---|---|
@@ -133,23 +138,35 @@ Seeded accounts (mock mode):
 | Seller 2 | `09000000012` | Midnight Bites (approved) |
 | Seller 3 | `09000000013` | Store `Pending Demo Store`, application pending admin review |
 
-OTP login (repeat for each role; use separate browsers/incognito or log out
-with **خروج** from the nav bar):
+Login (repeat for each role; use separate browsers/incognito or log out with
+**خروج** from the nav bar):
 
-1. Open `http://127.0.0.1:8000/accounts/otp/request/` and enter the fake phone
-   number, then submit (**ارسال کد** / request form; the page renders the
-   request confirmation).
-2. Open `http://127.0.0.1:8000/dev/inbox/` (mock only) and copy the **newest
-   code** shown for that phone. This replaces real SMS.
-3. Open `http://127.0.0.1:8000/accounts/otp/verify/?phone=<phone>` and enter the
-   6-digit code, then submit. On success you are redirected to `/`.
-4. Logout is a POST form button (**خروج**) in the nav bar; **خروج از همه
+1. Open `http://127.0.0.1:8000/accounts/login/`, enter the seeded fake phone
+   number and the mock demo password `DemoPass-2026!`, then submit. On success
+   you are redirected to `/`.
+2. New users open `/accounts/signup/`, enter an Iranian mobile number plus a
+   password and confirmation; signup creates a buyer and redirects to
+   `/accounts/login/` with a generic message (identical for an already
+   registered phone; existing passwords are never overwritten).
+3. Optional phone verification in mock mode only: while signed in, open
+   `/accounts/otp/request/` and submit your own phone; read the code from
+   `/dev/inbox/`, then verify at `/accounts/otp/verify/?phone=<phone>`. This never
+   creates an account or signs anyone in and is 404 outside mock mode.
+4. Change password at `/accounts/password/change/` (current + new twice; other
+   sessions are revoked). Forgot password: an admin opens `/manage/users/`,
+   enters a reason and issues a one-time reset link; the user opens it to set a
+   new password (30-minute expiry, single use, no SMS; works in live mode too).
+5. Logout is a POST form button (**خروج**) in the nav bar; **خروج از همه
    دستگاه‌ها** posts to `/accounts/sessions/revoke/`.
+6. **حساب من** (`/account/`) shows only your own profile; sellers also see their
+   store, product count, wallet link and masked payout details; `/account/<other
+   id>/` is 404.
 
-Notes: codes expire after 2 minutes, resend has a 60-second cooldown, 5 wrong
-attempts lock the code, and the request response is the same for registered and
-new numbers. A new phone number gets a new buyer account automatically after
-the first successful OTP verification.
+Notes: generated passwords are salted Django hashes and never logged or shown;
+login is rate-limited per IP and per phone and locks out after 5 wrong passwords
+in 15 minutes; unknown phone and wrong password show the same Persian error;
+password validators (min 8, not all digits, not common, not equal to phone) show
+Persian errors next to the field.
 
 ---
 
@@ -158,9 +175,10 @@ the first successful OTP verification.
 You will also need a seller and admin account below; you can do the buyer and
 seller steps in separate browser windows.
 
-1. **New buyer login:** log in via OTP (section 1) with a fresh fake phone such
-   as `09120000001`. You land on `/` (خانه — home page). The nav bar shows
-   **سبد خرید**, **سفارش‌های من**.
+1. **New buyer signup/login:** sign up at `/accounts/signup/` with a fresh fake
+   phone such as `09120000001` and a fake password, then log in at
+   `/accounts/login/` (section 1). You land on `/` (خانه — home page). The nav
+   bar shows **سبد خرید**, **سفارش‌های من**, **حساب من**.
 2. **Browse:** on `/`:
    - Categories link from `/` to `/categories/<category_id>/` (shows stores in
      that category).
@@ -209,8 +227,9 @@ callback (rejected 404 with a fixed message, security event written).
 
 Use a second fresh fake phone, e.g. `09120000002`.
 
-1. **Seller signup/login:** log in through OTP with `09120000002`. The new
-   account is a buyer; the seller role comes after admin approval.
+1. **Seller signup/login:** sign up at `/accounts/signup/` with `09120000002`
+   and a fake password, then log in at `/accounts/login/`. The new account is a
+   buyer; the seller role comes after admin approval.
 2. **Apply:** open `/sell/apply/` (**درخواست فروشندگی**). Fill:
    - **نام فروشگاه**: e.g. `Sandbox Demo Shop`
    - **توضیحات**: optional
@@ -219,8 +238,9 @@ Use a second fresh fake phone, e.g. `09120000002`.
    - check **پذیرش شرایط**
    Submit **ارسال درخواست**. You are redirected to `/sell/status/`
    (**وضعیت درخواست فروشندگی**) showing `pending_review`.
-3. **Admin approves:** in an admin browser/incognito, log in via OTP as
-   `09000000000`. Open `/manage/seller-applications/` (**درخواست‌های
+3. **Admin approves:** in an admin browser/incognito, log in at
+   `/accounts/login/` as `09000000000` with `DemoPass-2026!`. Open
+   `/manage/seller-applications/` (**درخواست‌های
    فروشندگی**). Find the new application row and use its review form: enter a
    non-empty reason and submit **تأیید** (POST
    `/manage/seller-applications/<user_id>/review/` with `action=approve`). On
@@ -405,7 +425,7 @@ work:
 | Admin balance-adjustment UI (BR-36) | NOT AVAILABLE (P1) |
 | Gateway scenarios S7, S8, S9, S11 | NOT AVAILABLE |
 | Live payment gateway adapter | NOT AVAILABLE — mock only; live mode safely refuses mock config and mock/demo URLs return 404 |
-| Real SMS delivery | NOT AVAILABLE — OTP codes appear only in `/dev/inbox/` in mock mode |
+| Real SMS delivery | NOT AVAILABLE — optional phone-verification OTP codes appear only in `/dev/inbox/` in mock mode; login itself uses phone + password |
 | Real card entry / bank transfer | NOT AVAILABLE — mock pay page has no card fields; admin records a bank reference manually (`DEMO-<id>` in mock) |
 
 ---
@@ -425,8 +445,8 @@ It does not touch the normal demo database, uses a generated in-memory
 each step it prints the order statuses, seller wallet buckets and ledger sums
 (balanced, entries sum, seller entries sum, transaction count). It ends with
 `SANDBOX SMOKE: PASS` and exit code 0, or prints the failing step and exact
-exception with exit code 1. The journey covers: new buyer signup via OTP/Dev
-Inbox → browse/search; new seller application → admin approval → store →
+exception with exit code 1. The journey covers: new buyer signup + login with
+phone + password → browse/search; new seller application → admin approval → store →
 product → image upload → public image serve; buyer cart/checkout → S1 mock
 payment + real callback; seller accept → ready → buyer Received; fake payout
 details → admin approval → 500,000-rial payout request → admin mark paid
@@ -438,7 +458,8 @@ refunding it.
 
 | Part | Real or simulated |
 |---|---|
-| OTP generation, hashing, 2-minute expiry, attempt limit, cooldown, sessions, roles, CSRF | **Real** application/DB logic |
+| Phone + password auth: salted Django password hashes, validators, lockout, rate limits, change-password, admin-issued one-time reset, sessions, roles, CSRF | **Real** application/DB logic |
+| Optional phone-verification OTP: hashing, 2-minute expiry, attempt limit, cooldown, mock-only | **Real** application/DB logic (optional verification only, never login) |
 | OTP delivery | **Simulated** — shown in mock-only `/dev/inbox/`; no SMS provider |
 | Catalog, search, seller onboarding/approval, cart, stock reservation, product images | **Real** |
 | Checkout, order/payment state machine, idempotency, callback verification, server-to-server verify/inquire/refund | **Real** server logic |

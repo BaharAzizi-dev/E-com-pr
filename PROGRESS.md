@@ -1,5 +1,85 @@
 # PROGRESS
 
+## Accounts / profile / password change — 2026-12-22 (branch `feat/accounts-profile-password`)
+
+**OD-01 reversed on 2026-12-22 by user request:** phone + OTP sign-in was replaced
+by phone + self-created password. This is a deliberate divergence from PRD v0.4
+OD-01 and is documented in `PRD.md` (auth, decisions, demo accounts/script),
+`Checklist.md`, `AUDIT.md`, this log, `SANDBOX_WALKTHROUGH.md`, `DEMO_RUNBOOK.md`
+and `REHEARSAL_SHEET.md`.
+
+### Three changes
+
+1. **Phone/form error display:** root cause was old `RequestOtpView.post`
+   discarding `form.errors` and always rendering `sent=True`. `accounts/validators.py`
+   now gives Persian messages for empty/wrong length/non-Iranian/non-digit input,
+   accepts Persian/Arabic digits and `+98`/`0098`/`98` prefixes; the OTP and
+   password templates render errors next to the field (`role="alert"`). Audit of
+   other forms: seller application, store, product and admin category already
+   render errors via `form.as_p`; checkout/payout use `messages.error` in the
+   shared base template; `core/tests_form_error_display.py` pins all six.
+2. **Phone + password accounts:** `app_user.password` column
+   (`core/migrations/0004_app_user_password.py`, unmanaged-model
+   `SeparateDatabaseAndState` + `ADD COLUMN IF NOT EXISTS`), salted Django
+   hashes only, `PhoneBackend` login with per-IP 30/60 min + per-phone 10/15 min
+   limits and 5-wrong-password/15-min lockout, identical error for unknown phone
+   vs wrong password and identical duplicate-signup response. Persian password
+   validators (min 8, not all digits, not common, not equal to phone). Signup
+   creates a buyer; login/change-password (revokes other sessions, audits
+   `password_changed`); optional mock-only OTP phone verification (signed-in user,
+   own phone only, never logs in, 404 in live mode); admin-issued one-time
+   password reset from `/manage/users/` with a mandatory reason, SHA-256-hashed
+   token in the new `password_reset_token` table (`0005_password_reset_token.py`),
+   30-min expiry, single use, all sessions revoked, works in all modes, no SMS,
+   audit contains no token/password. Mock-mode `seed_demo` sets the obviously fake
+   `DemoPass-2026!` hash for seeded users; idempotent and refuses live mode.
+   `core/demo_reset.py` updated for the new table.
+3. **"My account" (`/account/`):** owner-only phone, editable audited display
+   name, roles, Jalali join date, change-password link, own orders + link to
+   `/orders/`; sellers also see application status/rejection reason, store
+   details, product count, wallet link and payout status with masked national
+   ID/IBAN (PRV-03); buyers see only orders + display name; dorm/building never
+   rendered (PRV-01); password hashes never rendered; `/account/<other_id>/` is
+   404; nav link "حساب من".
+
+### Replaced OTP tests (never deleted)
+
+`accounts/tests_flows.py` end-to-end OTP login → signup-then-login; 11th OTP
+request IP test → 31st login-attempt test; identical registration response →
+identical login response; OTP lockout/resend/expired → password lockout +
+optional-OTP verification tests; new password-validator, duplicate-signup,
+change-password, phone-error and role-matrix tests kept/added. `tests_auth.py`,
+`test_login_e2e.py`, `tests_role_mismatch.py`, `core/tests_logging.py`
+(`PasswordAndOtpLoggingTests`), `core/tests_demo_hardening.py` (double-click
+password login), `core/tests_seed.py` (demo password/hash + `/accounts/login/`),
+`wallet/support.py`, `wallet/tests_views.py`, `wallet/tests_live_sim.py`,
+`core/tests_phase9_named.py`, `reports/tests.py`, `core/tests_demo_walkthrough.py`,
+`core/browser_checks.py`, `scripts/sandbox_smoke.py` were converted to phone +
+password. Full reasons are in `AUDIT.md`.
+
+### Final five checks (sequential, 2026-12-22, final tree)
+
+- `pytest -q -s` → **475 passed, 1 warning, 494 subtests passed in 172.05s**
+  (expected Pillow `DecompressionBombWarning`).
+- `manage.py test` → **Ran 475 tests in 222.091s, OK**; `T-02 result: 100/100`;
+  `AC-03 result: 20/20`; `COLD START (HTTP-only): migrate=4.27s seed=28.04s
+  server+scheduler=2.70s demo_flow=33.57s total=68.96s`.
+- `ruff check .` → **All checks passed!**
+- `manage.py check` → **System check identified no issues (0 silenced).**
+- `makemigrations --check --dry-run` → **No changes detected**
+- Extra: `scripts/sandbox_smoke.py` → **SANDBOX SMOKE: PASS** (scratch DB dropped;
+  new buyer signup/login, new seller, admin; refund fail→success; ledger
+  balanced; final wallet available 70,000 / paid out 500,000 rials).
+- Browser Playwright checks updated for password login were rerun on 2026-12-22:
+  `pytest -q -s core/browser_checks.py` → **5 passed in 53.77s** (Google Chrome).
+
+### Still open
+
+Manual G4 rehearsal remains unticked; no real SMS provider/self-service
+forgot-password; SEC-09 live two-admin bootstrap and live gateway adapter remain
+unchanged; no remote/gh so no push/PR. Test-only fast PBKDF2 hasher activates
+only under pytest/`manage.py test`; production/demo runs keep the full hasher.
+
 ## Phase 10 - demo hardening - work log
 
 ### Step 6 - final verification, docs and honest report

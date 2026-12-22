@@ -137,7 +137,7 @@ Only at `completed`. Cancellation, rejection or full refund reverses the pending
 ### 4.1 P0: required for the demo
 | ID | Capability | v0.3 IDs |
 |---|---|---|
-| F-01 | **Phone + OTP sign-in** (single flow, sign-up included); logout | F-01, F-02 |
+| F-01 | **Phone + password sign-up/sign-in/change-password**; optional mock-only phone verification; admin-issued one-time reset; logout | F-01, F-02 |
 | F-02 | Role-based access, ownership checks, **Audit Log** of financial/admin/role events | F-04, F-30 |
 | F-03 | **Seller application** with admin approval | F-03 |
 | F-04 | Categories (admin), homepage, category page, search by name, product detail | F-05–F-07, F-11 |
@@ -325,7 +325,7 @@ P1 additions: CSV exports, transaction-history pages, daily reconciliation repor
 
 ### 5.7 Other behavior
 
-**Authentication (OD-01).** A single flow: enter an Iranian mobile number → receive a 6-digit OTP → verified ⇒ signed in (account created automatically if new). No passwords. OTP valid 2 min, 5 wrong attempts invalidate it, resend after 60 s, rate-limited per phone and per IP. The response is identical whether or not the number is registered, which prevents account enumeration. In Demo Mode OTPs appear on the **Dev Inbox** page. One phone number = one account; recovery is simply a new OTP.
+**Authentication (OD-01 — reversed 2026-12-22 by user request).** Phone number + self-created password. Sign-up asks for an Iranian mobile number, password and confirmation; the new account is a buyer and the response is identical whether the phone was new or already registered (no account enumeration, no overwrite of an existing password). Sign-in uses the same phone + password. Passwords are stored only as salted Django hashes; validators require at least 8 characters, not all digits, not a common password and not equal to the phone, with Persian messages next to the field. Login is rate-limited per IP and per phone and locks out after 5 wrong passwords; unknown phone and wrong password show the same error. A signed-in user can change their password (other sessions are revoked and `password_changed` is audited). Password recovery is an admin-issued one-time link from the manage-users page (hash stored, 30-minute expiry, single use, works in every mode, no SMS required; issuance and completion are audited without any password or token value). The old phone+OTP login flow is replaced; OTP remains only as an optional mock-mode phone-ownership check for the signed-in user's own phone via the Dev Inbox (404 outside mock mode, never creates an account or signs anyone in). One phone number = one account.
 
 **Seller onboarding (OD-02).** The user applies with store name, description, activity category and a private dorm/building; the admin approves or rejects with a reason. National ID and IBAN are collected only at the first payout request. The seller's acceptance of commission and payout terms is recorded.
 
@@ -473,7 +473,7 @@ Criteria marked *(P1)* belong to P1 features.
 **AC-01 Authentication and access**
 - Buyer calls a seller/admin API ⇒ 403 and a security event.
 - Seller A requests seller B's order/product/wallet ID ⇒ 403/404 with no data and no existence-revealing difference.
-- 5 wrong OTPs ⇒ code invalidated; resend at most once per 60 s; expired OTP (> 2 min) rejected; the response is identical for registered and unregistered numbers.
+- Auth rules (updated 2026-12-22): 5 wrong passwords in 15 min lock login attempts; per-IP and per-phone limits apply; unknown phone and wrong password return the same error; signup returns the same generic message for new and existing phones. Optional mock-only phone-verification OTPs still follow the 6-digit/mock-Dev-Inbox rules (2 min expiry, 5 wrong attempts invalidate, 60 s resend).
 
 > **Divergence recorded 2026-11-28 (Phase 1, item k).** The implementation keeps
 > **404** for a wrong-role request, not the 403 written above.
@@ -595,7 +595,7 @@ Evidence means database/ledger/log records, not just the UI. **P0** tests gate t
 | T-34 | P0 | Decline, cancel, abandon (S2, S3, S4) | `failed` or abandoned; reservation held to TTL then released; retry works |
 | T-35 | P1 | Refund outcomes: success, delayed (S12) | `refunded` / `refund_pending → refunded` |
 | T-36 | P0 | App started with `PAYMENT_MODE=live`; request mock URLs | 404; Demo Controls unavailable |
-| T-37 | P0 | OTP rules: wrong ×5, expired, resend spam, unknown vs known number | Per rules; identical responses |
+| T-37 | P0 | Auth rules (replaced 2026-12-22): password lockout after 5 wrong passwords, per-IP/per-phone rate limits, unknown phone vs wrong password identical response; optional mock OTP verify rules (wrong attempts, expiry, resend) | Per rules; identical login responses |
 | T-38 | P1 | Settings change 5% → 8% | New order 8%, old order 5%, Audit Log |
 
 **Demo readiness:** all P0 tests pass and AC-01..AC-10 and AC-12 pass for P0 items, with evidence recorded.
@@ -736,7 +736,7 @@ The rest of the app stores only `authority`, `ref_id`, amount, `fee`, status and
 | S12 | P0 | Refund modes (`MOCK_REFUND_MODE`): `success` / `delayed` (≈60 s) / `fail` | `refunded` / `refund_pending → refunded` / `refund_failed` + admin queue |
 
 ### 12.4 Demo accounts and seed data
-- **Fake phone numbers** (not real people): admin `0900 000 0000`; buyers `0900 000 0001..0003`; sellers `0900 000 0011` ("Glow Room", Cosmetics, approved), `0900 000 0012` ("Midnight Bites", Food, approved), `0900 000 0013` (application pending, for the approval demo). OTPs appear on the Dev Inbox (`/dev/inbox`).
+- **Fake phone numbers** (not real people): admin `0900 000 0000`; buyers `0900 000 0001..0003`; sellers `0900 000 0011` ("Glow Room", Cosmetics, approved), `0900 000 0012` ("Midnight Bites", Food, approved), `0900 000 0013` (application pending, for the approval demo). In mock mode only, `seed_demo` gives every seeded account the obviously fake password **`DemoPass-2026!`** (stored only as a salted hash; the seed refuses non-mock mode and is idempotent). Optional phone-verification codes still appear on the Dev Inbox (`/dev/inbox`); they are not used to log in.
 - **Categories:** Cosmetics, Food, Clothing, Handmade.
 - **Products (≈8):** normal items with stock; **"Last Item Demo"** with stock = 1; one out of stock; one inactive.
 - **Wallets:** seller 0011 already has completed orders so `available` exceeds the minimum payout.
@@ -764,7 +764,7 @@ Demo Controls also has **"Run jobs now"**. There is no fake system clock; timers
 | Reports, Audit Log | |
 
 ### 12.7 Demo script (≈15 minutes)
-1. **Login by OTP** as seller `0011`, getting the code from the Dev Inbox; show the store and products. Approve seller `0013` as admin.
+1. **Login with phone + password** (`DemoPass-2026!`, mock-mode seeded demo password) as seller `0011`; show the store and products. Approve seller `0013` as admin (also logs in with the seeded demo password).
 2. **Browse and cart** as buyer `0001`; show the **price breakdown**. *(P1: as admin change commission to 8% and show it affects only new orders, then restore 5%.)*
 3. **Pay (S1):** checkout → mock gateway → success; show `awaiting_seller`, wallet **pending** and the ledger rows.
 4. **Fulfil:** seller accepts → ready → buyer sees delivery instructions → **Received** → wallet **available**; show fees earned on the admin dashboard.
@@ -794,7 +794,7 @@ Demo Controls also has **"Run jobs now"**. There is no fake system clock; timers
 | ID | Topic | Status | Decision |
 |---|---|---|---|
 | OD-00 | Country, currency | Decided | Iran, IRR (integer rials; UI in tomans) |
-| OD-01 | Authentication | Decided | Phone + OTP, single sign-in flow, no passwords |
+| OD-01 | Authentication | **Reversed 2026-12-22** | Was phone + OTP, no passwords. Now phone + self-created password (signup/login/change-password); optional mock-only OTP phone verification; admin-issued one-time password reset; no SMS in the recovery path |
 | OD-02 | Seller onboarding | Decided | Admin approves application; national ID + IBAN collected and approved at first payout |
 | OD-03 | Gateway | Decided (for now) | Adapter; **Mock Gateway** for the demo; real provider chosen at go-live |
 | OD-04 | Fund flow | Decided | Escrow → seller wallet (pending/available) → payout request → manual bank payout |
@@ -819,7 +819,8 @@ Demo Controls also has **"Run jobs now"**. There is no fake system clock; timers
 | OD-23 | Scope baseline | **New, decided** | P0 = Section 4.1; the P1 order is a suggestion |
 
 ### 13.2 Rationale for key decisions
-- **Phone + OTP (OD-01):** the norm for Iranian consumer apps, needs no email, avoids password storage. Student status is not verified automatically; admin approval of sellers and in-dorm handover limit the exposure. *Revisit if* SMS cost or reliability becomes a problem. *Rejected:* university email, email + password, social login.
+- **Phone + OTP (OD-01, historical rationale; reversed 2026-12-22):** the original design used the norm for Iranian consumer apps, needed no email and avoided password storage; student status is not verified automatically and admin approval of sellers/in-dorm handover limit exposure. **Divergence:** on 2026-12-22 the user requested password-based accounts instead, so OD-01 is reversed: phone + self-created password (hashed with Django's hashers), signup/login/change-password, optional mock-only OTP phone verification, and an admin-issued one-time reset link (no SMS). Forgot-password self-service by SMS is not built. *Rejected historically:* university email, email + password, social login; the password part of that historical rejection no longer applies.
+- **"My account" (2026-12-22):** every signed-in user has `/account/` showing only their own phone (owner only), editable display name, roles, Jalali join date, a change-password link and their own orders. Sellers additionally see application status/rejection reason, store details, product count, wallet link and payout-details status with masked national ID/IBAN; buyers see only orders and display name. Opening `/account/<other_id>/` is always 404; admins use admin pages; password hashes are never rendered; the private dorm/building stays hidden (PRV-01).
 - **Light onboarding (OD-02):** identity checks apply exactly where real money leaves the platform. *Rejected:* full KYC at sign-up, automatic IBAN–ID inquiry (paid service; later), no verification.
 - **Pay first (OD-08):** the buyer is committed before the seller invests effort; escrow makes refunds simple. *Mitigation:* seller dashboard countdown and quick "mark out of stock".
 - **Escrow with manual payout (OD-04):** no dependence on split/payout APIs; refunds are trivial while funds are held. Live-mode legality is tracked in OD-14 and PV-09.

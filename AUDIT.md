@@ -41,7 +41,7 @@ test run. Checkboxes below refer to that revised file; the original "mixed state
 | Language | Python 3.13 (venv, `__pycache__` tags) | Python 3.13 ✓ |
 | Framework | **Django 6.1.3** (`requirements.txt:2`) | tech-stack.md says **Django 5.2 LTS** ✗ mismatch |
 | Database | **PostgreSQL** via `psycopg` 3.3.8; settings `postgresql` engine; `.env` → `dorm_marketplace` DB | PostgreSQL 17 (CI uses **postgres:18**) |
-| Auth | Custom phone + OTP. `AUTH_USER_MODEL = 'core.User'`, custom backend `accounts.backends.PhoneBackend`. No passwords (`password = None`). Server-side sessions (Django), 15-min cookie age | matches PRD OD-01 ✓ |
+| Auth | **Updated 2026-12-22 (OD-01 reversed):** custom phone + self-created password. `AUTH_USER_MODEL = 'core.User'`, custom backend `accounts.backends.PhoneBackend`; `app_user.password` stores a salted Django hash; password validators with Persian messages; lockout/rate limits in `core/ratelimit.py`; optional mock-only OTP phone verification (own phone only); admin-issued one-time password reset. Server-side sessions (Django), 15-min cookie age. No SMS provider. | Deliberate divergence from PRD OD-01 recorded 2026-12-22; PRD updated to match |
 | Frontend | Django templates + Bootstrap (RTL), self-hosted static in `static/`; Persian helpers `core/persian.py` (Jalali via `jdatetime`, digits via `persiantools`) | matches ✓ |
 | Background jobs | APScheduler 3.11.3 + `core/management/commands/run_scheduler.py` | matches ✓ |
 | Images | Pillow 12.1.1, `catalog/images.py` | matches ✓ |
@@ -1191,3 +1191,147 @@ after the fix (2026-12-19, sequential): `pytest` **417 passed, 434 subtests**;
 `manage.py test` **Ran 417, OK** (T-02 100/100, AC-03 20/20); `ruff` all checks
 passed; `check` exit 0 (only the intentional `core.W001`); `makemigrations
 --check --dry-run` no changes.
+
+---
+
+## Auth, form-error, "My account" change audit — 2026-12-22 (OD-01 reversed)
+
+**Scope actually changed:** only accounts/auth/profile code and their tests plus the
+new `password_reset_token` table and `app_user.password` column; payments, ledger,
+refunds, wallet logic and existing business services were not modified. Branch
+`feat/accounts-profile-password`.
+
+### What was found and fixed
+
+1. **Invalid phone errors were swallowed (CHANGE 1).** The old
+   `accounts/views.py::RequestOtpView.post` computed `PhoneForm` errors, then
+   ignored them and always rendered `{'sent': True}`; the template had no error
+   block. `accounts/validators.py` now returns Persian messages for empty, wrong
+   length, non-Iranian mobile and non-digits, normalizes Persian/Arabic digits and
+   accepts `+98`/`0098`/`98` prefixes; `request_otp.html`/`verify_otp.html` and
+   the password templates render field errors next to the input with
+   `role="alert"`.
+2. **Form audit findings (honest):** seller application, store, product and admin
+   category screens already used `form.as_p` and therefore rendered Django field
+   errors next to inputs (Django's Persian locale gives "این فیلد لازم است.");
+   checkout and payout-details views use the shared `messages.error` block in
+   `templates/base.html`. These were not broken, but were untested at the
+   response-text level; `core/tests_form_error_display.py` now pins each one.
+   `accounts/tests_flows.py` pins the phone/password error text in responses.
+3. **OTP login replaced by phone + password (CHANGE 2, OD-01 reversed).**
+   Signup creates a buyer with a hashed password and writes `account.signup`;
+   duplicate signup returns the same generic message and never overwrites the
+   existing password. Login uses `PhoneBackend` with per-IP (30/60 min) and
+   per-phone (10/15 min) limits plus lockout after 5 wrong passwords/15 min;
+   unknown phone and wrong password return the identical Persian error; blocked
+   users are audited. Password validators (min 8, not all digits, not common,
+   not equal to phone) show Persian errors. Change-password checks the current
+   password, revokes other sessions, audits `password_changed` with no secret,
+   and updates the current session. Hashes are salted Django hashes; passwords,
+   hashes and OTP codes are checked absent from logs/audit/HTML. A test-only
+   faster PBKDF2 hasher (`accounts.hashers.FastPBKDF2PasswordHasher`, real
+   PBKDF2-SHA256, 1000 iterations) is selected only under pytest/`manage.py test`.
+4. **Optional phone ownership.** OTP request/verify now require an authenticated
+   user and mock mode; they verify only `request.user.phone`, never create users
+   or log anyone in, audit `phone_verified`, and return 404 outside mock mode.
+5. **Forgot-password (approved design, implemented).** Admin issues a one-time
+   link from `/manage/users/` with a mandatory reason (audit
+   `password_reset.issued`, no token stored in audit). Only the SHA-256 hash of
+   the token is stored in `password_reset_token`; it expires after 30 minutes,
+   is single-use, invalidates older unused links and is consumed on success.
+   Completion validates the new password, revokes all sessions of that user,
+   audits `password_reset.completed` with no secret, and works in live mode
+   without SMS. New issue invalidates earlier links; changing password
+   invalidates an outstanding link. `core/demo_reset.py` now includes the new
+   table in its table list/delete order.
+6. **Seeded demo accounts.** Mock-only `seed_demo` assigns the obviously fake
+   password `DemoPass-2026!` (hash only) to seeded users missing a password; it
+   is idempotent and still refuses non-mock mode. `core/tests_seed.py` asserts
+   hashes, no plaintext storage and the updated instructions.
+7. **"My account" (CHANGE 3).** `/account/` is owner-only, accepts no user id in
+   the URL; `/account/<id>/` 404s for any other id (including admin looking at
+   another user), own id redirects to `/account/`. Buyers see phone (own only),
+   editable display name (audited `profile.display_name_updated`), roles,
+   Jalali join date, change-password link and own orders with a link to
+   `/orders/`. Sellers additionally see application status/rejection reason,
+   store details (name, description, category, delivery instructions/contact),
+   product count, wallet link and payout-details status with **masked** national
+   ID/IBAN (PRV-03). Dorm/building is never rendered (PRV-01); password hashes
+   are never rendered. Pending/rejected applicants see status/reason only, no
+   store or wallet/payout section. Nav shows "حساب من" for authenticated users.
+
+### Replaced OTP tests (none deleted; reasons)
+
+- `accounts/tests_flows.py`: `test_end_to_end_otp_login_creates_a_buyer` →
+  `test_end_to_end_signup_then_login_creates_a_buyer` (new signup/login flow);
+  `test_per_ip_limit_blocks_the_eleventh_request` →
+  `test_per_ip_limit_blocks_the_31st_login_attempt` (login limit is 30/60 min);
+  `test_registered_and_unregistered_numbers_get_the_same_response` →
+  `test_registered_and_unregistered_numbers_get_the_same_login_response`;
+  OTP lockout/resend/expired tests replaced by password lockout tests and
+  optional-OTP verification tests (`OptionalPhoneVerificationTests`), plus new
+  password-validator, duplicate-signup, change-password and Persian phone-error
+  tests.
+- `accounts/tests_auth.py`, `accounts/test_login_e2e.py`,
+  `accounts/tests_role_mismatch.py`: adapted to signup/login and optional
+  mock-only OTP semantics (live 404, no auto-login/account creation).
+- `core/tests_logging.py`: `PasswordAndOtpLoggingTests`
+  (`test_password_never_appears_in_logs_or_audit`, `test_otp_code_never_appears_in_logs`);
+  OTP request-failure test signs in first because OTP now requires auth.
+- `core/tests_demo_hardening.py`: double-click OTP-login test replaced by a
+  double-click password-login test; walkthrough helper now logs in with phone +
+  password.
+- `core/tests_seed.py`: Dev Inbox login instruction assertions replaced by
+  `/accounts/login/` + demo-password hash assertions.
+- `core/browser_checks.py`: keyboard login uses phone + password.
+- Untouched: session expiry/logout tests, blocked-user login audit, cooldown
+  helper checks still used by OTP, role-matrix tests.
+
+### New tests and observed results
+
+- `accounts/tests_flows.py` (password login, rate limits, validators, duplicate
+  signup, change password, optional phone verification, role matrix).
+- `accounts/tests_password_reset.py` (7 tests: hashed one-time token, single
+  use, expiry, re-issue invalidation, admin-only/reason, live mode, password
+  change invalidates link).
+- `accounts/tests_profile.py` (8 tests: anonymous redirect, cross-profile 404,
+  buyer minimal data/no hash/other phones, own orders, seller masked payout/no
+  dorm, rejected applicant sees reason only, audited display name, mock-only
+  verification link).
+- `core/tests_form_error_display.py` (6 tests for seller application, store,
+  product, admin category, checkout and payout details).
+- `core/tests_seed.py` updated password hash/demo password assertions.
+
+Final five checks run sequentially on 2026-12-22 (final tree):
+`pytest -q -s` → **475 passed, 1 warning, 494 subtests passed in 172.05s**
+(expected Pillow `DecompressionBombWarning`); `manage.py test` → **Ran 475
+tests in 222.091s, OK** (T-02 **100/100**, AC-03 **20/20**, COLD START total
+68.96s); `ruff check .` → **All checks passed!**; `manage.py check` → **System
+check identified no issues (0 silenced).**; `makemigrations --check --dry-run` →
+**No changes detected**. `scripts/sandbox_smoke.py` → **SANDBOX SMOKE: PASS**
+(new buyer signup/login + new seller + admin; refund modes fail→success; final
+ledger balanced). Browser Playwright checks **were rerun after the change** on
+2026-12-22: `pytest -q -s core/browser_checks.py` → **5 passed in 53.77s**
+(Google Chrome; covers phone + password login via the UI, keyboard-only login,
+search/add-to-cart, 19 pages at phone/desktop widths).
+
+### Fix loops (root-cause fixes, no test weakening)
+
+- Form-error test initially used the wrong Persian wording; live response showed
+  Django's Persian locale text "این فیلد لازم است." — test corrected.
+- Seller-store error test posted as a seller who already had a store (view
+  correctly redirects); test now creates a fresh approved seller without a store.
+- `demo_reset` table list/delete order extended for `password_reset_token`
+  (otherwise plain DELETE of `app_user` would violate the new FK).
+- Signup and reset completion wrapped in `transaction.atomic()` after review.
+
+### Remaining limits/blockers
+
+- No real SMS provider or real phone-ownership verification; OTP is mock-only
+  and optional. Forgot-password is admin-issued only (no self-service SMS/email).
+- Manual G4 rehearsal still unrun/unticked; existing environment/settings gaps
+  (SEC-09 live two-admin bootstrap, live payment adapter) are unchanged.
+- `get_session_auth_hash` intentionally remains `pk:status` so the existing
+  demo-reset test (second admin tab stays signed in after reset) keeps its
+  documented behavior; explicit revocation handles other-session logout on
+  password change/reset.

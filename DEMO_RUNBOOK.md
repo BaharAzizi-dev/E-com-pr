@@ -5,20 +5,26 @@ The demo runs with **`PAYMENT_MODE=mock`**. The seed, mock gateway, Dev Inbox an
 Demo Controls exist only in mock mode; `seed_demo` refuses any other mode and
 every mock/demo URL returns 404 in live mode.
 
-> **Status verified 2026-12-19** on this machine with Python 3.13.5, Django 6.1.3
-> and PostgreSQL 18.6. Phase 10 automated hardening, real-Chrome Playwright
-> checks, live-mode safety checks and the deep backup/restore round trip pass.
-> The final five-check results and test counts are recorded at the top of
-> `PROGRESS.md`. This is a local mock-mode runbook; the manual G4 end-to-end
-> rehearsal is recorded on `REHEARSAL_SHEET.md` and G4 remains unticked until a
-> person actually performs it.
+> **Status updated 2026-12-22:** OD-01 was reversed by user request, so login is
+> now **phone + self-created password** instead of OTP-from-Dev-Inbox (the old
+> flow was replaced; optional mock-only OTP phone verification remains for the
+> signed-in user's own phone). Seeded mock accounts share the obviously fake
+> password **`DemoPass-2026!`** (hash stored only; the seed refuses live mode).
+> Final five checks on 2026-12-22: `pytest` **475 passed, 494 subtests passed in
+> 172.05s**; `manage.py test` **475 OK in 222.091s**, T-02 **100/100**, AC-03
+> **20/20**; browser checks **5 passed in 53.77s**; `scripts/sandbox_smoke.py`
+> **PASS**. Earlier status
+> verified 2026-12-19 on Python 3.13.5, Django 6.1.3, PostgreSQL 18.6. The
+> manual G4 end-to-end rehearsal is still recorded on `REHEARSAL_SHEET.md` and
+> G4 remains unticked until a person actually performs it.
 
 ## What is real and what is simulated
 
 | Part | Status |
 |---|---|
-| OTP code creation, hashing, 2-minute expiry, 5-attempt lock, resend cooldown, sessions, roles, CSRF | **Real** application/DB logic |
-| OTP delivery | **Simulated:** the code is shown in the mock-only `/dev/inbox/` page; no SMS provider is connected |
+| Phone + password auth: salted Django hashes, Persian validators, lockout after 5 wrong passwords, rate limits, change-password, admin-issued one-time reset, sessions, roles, CSRF | **Real** application/DB logic |
+| Optional phone-verification OTP: hashing, 2-minute expiry, 5-attempt lock, resend cooldown, mock-only, own phone only | **Real** application/DB logic (never used to log in) |
+| OTP delivery | **Simulated:** codes are shown in the mock-only `/dev/inbox/` page; no SMS provider is connected |
 | Catalog, seller onboarding/approval, cart, stock reservation and atomic stock checks | **Real** |
 | Checkout, payment state machine, idempotency, callback endpoint and server-to-server verify/inquire/refund logic | **Real** server logic |
 | Payment gateway | **Simulated mock provider** (`mock_gateway.mock_transaction`, in-process adapter). No card data is ever collected or stored. There is **no live provider adapter**; in `PAYMENT_MODE=live` payments safely refuse until one is implemented |
@@ -141,13 +147,17 @@ A second run is idempotent and leaves the wallet alone:
 It reports `created this run: none` and `demo_wallet=1`; it does not move money,
 change stock, or overwrite existing `demo.setting` choices.
 
-Demo accounts and how the seed expects you to log in:
+Demo accounts and how to log in (phone + password; OD-01 reversed 2026-12-22):
 
 ```text
-Log in through the real OTP flow (mock mode only):
-  1. GET  http://127.0.0.1:8000/accounts/otp/request/   -> enter the phone
-  2. GET  http://127.0.0.1:8000/dev/inbox/              -> read the newest code
-  3. GET  http://127.0.0.1:8000/accounts/otp/verify/?phone=<phone>
+Log in at http://127.0.0.1:8000/accounts/login/ with the seeded fake phone and
+the mock-mode demo password DemoPass-2026! (hash stored only; seed refuses live):
+  1. GET  http://127.0.0.1:8000/accounts/login/  -> phone + password -> submit
+  2. New account: GET /accounts/signup/ (phone + password + confirmation); a
+     new account is a buyer and redirects to /accounts/login/.
+  3. Change password: /accounts/password/change/ (other sessions are revoked).
+  4. Forgot password: an admin opens /manage/users/, enters a reason and issues
+     a one-time reset link; works in all modes and needs no SMS.
 
   ADMIN  : 09000000000 (second admin: 09000000009)
            after login: /manage/seller-applications/
@@ -158,11 +168,15 @@ Log in through the real OTP flow (mock mode only):
   PENDING: 09000000013 is left pending for the admin approval demo.
 ```
 
-OTP rules are real: the code expires after 2 minutes, resend is limited
-(60 seconds), 5 wrong attempts lock/invalidate that code, and the response is
-identical for registered and unregistered numbers. In mock mode the newest code
-for a phone is shown at `/dev/inbox/`; that page is 404 in live mode. Entering the
-OTP signs you in; the session is a normal Django session cookie.
+Password rules are real: salted Django hashes only (never logged, audited or
+rendered), minimum 8 characters, not all digits, not a common password and not
+equal to the phone, with Persian errors next to the field. Login is rate-limited
+per IP and per phone and locks out after 5 wrong passwords in 15 minutes; unknown
+phone and wrong password show the same error; repeated signup for an existing
+phone returns the same generic message and never overwrites its password. The
+optional OTP flow at `/accounts/otp/request/` only verifies the signed-in user's
+own phone in mock mode via `/dev/inbox/`; it never creates an account or signs
+anyone in, and is 404 in live mode. The session is a normal Django session cookie.
 
 ## 5. Run the web server and scheduler
 
@@ -243,15 +257,14 @@ Use fake data only. Open `http://127.0.0.1:8000/`. The UI is Persian/RTL with
 Jalali dates and toman formatting. The nav bar shows role links; admins in mock
 mode also get **کنترل‌های نمایش** (Demo Controls).
 
-### 8.1 OTP login and seller approval (if desired first)
+### 8.1 Password login and seller approval (if desired first)
 
-1. `/accounts/otp/request/` → enter `09000000000` (admin) → submit.
-2. `/dev/inbox/` → copy the newest code for that phone.
-3. `/accounts/otp/verify/?phone=09000000000` → enter the code → signed in.
-4. Open `/manage/seller-applications/` → pending seller `09000000013`; enter a
+1. `/accounts/login/` → enter `09000000000` (admin) and `DemoPass-2026!` → submit.
+2. Open `/manage/seller-applications/` → pending seller `09000000013`; enter a
    mandatory reason and approve (or reject). Approval is audited.
-5. Log out from the nav bar. Repeat OTP login for a buyer
-   `09000000001` or a seller `09000000011` when needed.
+3. Log out from the nav bar. Repeat phone + password login for a buyer
+   `09000000001` or a seller `09000000011` when needed. Forgot password uses the
+   admin-issued one-time link at `/manage/users/` (no SMS).
 
 ### 8.2 S1 success: cart → checkout → mock payment → fulfilment → ledger
 
@@ -516,8 +529,8 @@ normal five checks never need a browser. Last recorded run (2026-12-19, Phase
 58.53s**) in Google Chrome 159.0.8154.108 (no
 Playwright-bundled browser was downloadable here, so the test launches
 installed Chrome by path, with installed Edge as a fallback; system
-Firefox/WebKit were not driven). The tests cover OTP login via the UI + Dev
-Inbox, search, cart/checkout, mock S1, seller accept/ready, buyer Received,
+Firefox/WebKit were not driven). The tests cover phone + password login via the
+UI (updated 2026-12-22; rerun then: **5 passed in 53.77s**), search, cart/checkout, mock S1, seller accept/ready, buyer Received,
 payout details/approval/request/mark-paid, reports, Audit Log, forged callback,
 S5 + Run jobs now, S6 duplicate callback, browser **Back after payment**
 (`test_browser_back_after_payment_cannot_pay_twice`), 375×812 phone and
@@ -572,7 +585,7 @@ and exercises every failure case below; all 15 tests pass on 2026-12-19.
 - **Stale session after a reset.** If another admin resets the demo while a tab
   is still logged in, the old tab's session refers to the removed seeded user;
   protected pages return a clean 404/redirect to login (never a 500) and a
-  stale POST changes nothing. Log in again through OTP in that tab. Audit rows
+  stale POST changes nothing. Log in again with phone + password in that tab. Audit rows
   whose actor was removed during a concurrent reset keep the event with an empty
   actor instead of failing.
 - **Two admin tabs reset at the same time.** One reset wins and leaves exactly
@@ -613,7 +626,7 @@ and exercises every failure case below; all 15 tests pass on 2026-12-19.
    `makemigrations --check --dry-run` are green; see `PROGRESS.md` for latest
    counts.
 6. `scripts\check_db_guards.sql` shows all guards.
-7. Use fake identities/IBANs/OTP codes only; never show a real secret, real
+7. Use fake identities/IBANs/OTP codes and the mock-only demo password only; never show a real secret, real
    national ID/IBAN, or `.env` contents on screen.
 8. If the demo state is messy, use the Demo Controls reset above (admin, mock
    mode) before starting the walkthrough.

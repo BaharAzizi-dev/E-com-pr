@@ -262,16 +262,40 @@ class PasswordRuleTests(TestCase):
         second = signup(Client(), phone, password=ANOTHER_FAKE_PASSWORD)
         self.assertEqual(first.status_code, second.status_code)
         self.assertEqual(first['Location'], second['Location'])
-        self.assertContains(first, 'اگر این شماره قبلاً ثبت نشده باشد', status_code=302) if False else None
+        self.assertEqual(first['Location'], '/accounts/login/')
         user.refresh_from_db()
         self.assertEqual(user.password, original_hash)
         self.assertTrue(user.check_password(FAKE_PASSWORD))
         self.assertFalse(user.check_password(ANOTHER_FAKE_PASSWORD))
         self.assertEqual(User.objects.filter(phone=phone).count(), 1)
-        followed = signup(Client(), phone, password=ANOTHER_FAKE_PASSWORD, ip='127.0.0.1')
-        self.assertEqual(followed.status_code, 302)
-        page = Client().get('/accounts/login/')
-        self.assertContains(page, 'ورود')
+        # The generic message on the login page is identical for the first
+        # (new) and the repeated (already registered) signup.
+        seen_new = Client().post(
+            '/accounts/signup/',
+            {
+                'phone': '09125000032',
+                'password': FAKE_PASSWORD,
+                'password2': FAKE_PASSWORD,
+            },
+            REMOTE_ADDR='127.0.0.1',
+            follow=True,
+        )
+        seen_again = Client().post(
+            '/accounts/signup/',
+            {
+                'phone': '09125000032',
+                'password': ANOTHER_FAKE_PASSWORD,
+                'password2': ANOTHER_FAKE_PASSWORD,
+            },
+            REMOTE_ADDR='127.0.0.1',
+            follow=True,
+        )
+        self.assertEqual(seen_new.status_code, 200)
+        self.assertEqual(seen_again.status_code, 200)
+        msg = 'اگر این شماره قبلاً ثبت نشده باشد'
+        self.assertContains(seen_new, msg)
+        self.assertContains(seen_again, msg)
+        self.assertContains(seen_new, 'ورود')
 
 
 class ChangePasswordTests(TestCase):

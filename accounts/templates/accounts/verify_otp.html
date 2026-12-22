@@ -1,14 +1,20 @@
 {% extends 'base.html' %}
+{% block title %}تأیید کد{% endblock %}
 {% block content %}
-<h2>تایید کد</h2>
-<form method="post" action="/accounts/otp/verify/">
+<h2>تأیید کد</h2>
+<form method="post" action="{% url 'otp_verify' %}" novalidate>
   {% csrf_token %}
   <input type="hidden" name="phone" value="{{ phone }}">
-  <label for="id_code">کد ۶ رقمی</label>
-  <input id="id_code" type="text" name="code" maxlength="6" required
-         inputmode="numeric" autocomplete="one-time-code" dir="ltr" aria-describedby="code-help">
-  <p id="code-help">کد ۶ رقمی ارسال‌شده را وارد کنید.</p>
-  <button type="submit">تایید</button>
+  <p>
+    <label for="id_code">کد ۶ رقمی</label>
+    <input id="id_code" type="text" name="code" maxlength="6" required
+           inputmode="numeric" autocomplete="one-time-code" dir="ltr"
+           aria-describedby="code-help" value="{{ form.code.value|default:'' }}">
+    <span id="code-help">کد ۶ رقمی ارسال‌شده را وارد کنید.</span>
+    {% if form.code.errors %}<span class="errorlist" role="alert">{{ form.code.errors }}</span>{% endif %}
+  </p>
+  <button type="submit">تأیید</button>
 </form>
-{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if error %}<p class="errorlist" role="alert">{{ error }}</p>{% endif %}
+<p><a href="{% url 'account_profile' %}">بازگشت به حساب من</a></p>
 {% endblock %}

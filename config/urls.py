@@ -17,12 +17,27 @@ urlpatterns = [
     path('', include('wallet.urls')),
     path('', include('reports.urls')),
     path('rules/', TemplateView.as_view(template_name='rules.html'), name='rules'),
+    path('accounts/login/', accounts_views.login_view, name='login'),
+    path('accounts/signup/', accounts_views.signup_view, name='signup'),
+    path('accounts/password/change/', accounts_views.change_password_view, name='password_change'),
+    path(
+        'accounts/password/reset/<str:token>/',
+        accounts_views.password_reset_complete,
+        name='password_reset_complete',
+    ),
+    path('account/', accounts_views.account_profile, name='account_profile'),
+    path('account/<int:user_id>/', accounts_views.account_profile_by_id, name='account_profile_by_id'),
     path('accounts/otp/request/', accounts_views.RequestOtpView.as_view(), name='otp_request'),
     path('accounts/otp/verify/', accounts_views.VerifyOtpView.as_view(), name='otp_verify'),
     path('accounts/logout/', accounts_views.logout_view, name='logout'),
     path('accounts/sessions/revoke/', accounts_views.logout_all_devices, name='logout_all_devices'),
     path('manage/users/', accounts_views.admin_sessions, name='admin_sessions'),
     path('manage/users/<int:user_id>/revoke-sessions/', accounts_views.admin_revoke_sessions, name='admin_revoke_sessions'),
+    path(
+        'manage/users/<int:user_id>/password-reset/',
+        accounts_views.admin_issue_password_reset,
+        name='admin_issue_password_reset',
+    ),
 ]
 
 # Architecture §11.3: mock-only URLs exist only in mock mode. In live mode the

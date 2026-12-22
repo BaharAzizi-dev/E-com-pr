@@ -21,7 +21,7 @@ class LiveModeSimulatedButtonTests(WalletTestCaseBase):
         with self.settings(PAYMENT_MODE='mock'):
             # Ensure the URLconf is first resolved in mock mode (URL caches are
             # not rebuilt for PAYMENT_MODE overrides; mock views re-check mode).
-            self.client.get('/accounts/otp/request/')
+            self.client.get('/accounts/login/')
             self.fund_seller()
             approve_payout_details(self.seller, self.admin, iban=self.iban)
             self.payout = request_payout(self.seller, amount=600_000)

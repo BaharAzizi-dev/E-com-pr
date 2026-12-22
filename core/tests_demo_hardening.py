@@ -65,6 +65,7 @@ from core.demo_reset import (
     _append_only_triggers_temporarily_disabled,
     _restore_system_settings,
 )
+from core.management.commands.seed_demo import DEMO_PASSWORD
 from core.models import AuditLog, Product, Store, User
 from core.settings_reader import get_system_setting
 from ledger.models import LedgerTransaction
@@ -141,25 +142,14 @@ class DemoHardeningBase(TestCase):
         client.force_login(User.objects.get(phone=phone))
         return client
 
-    def login_via_dev_inbox(self, phone):
+    def login_with_password(self, phone):
         client = Client()
         response = client.post(
-            '/accounts/otp/request/', {'phone': phone}, REMOTE_ADDR='127.0.0.1'
-        )
-        self.assertEqual(response.status_code, 200)
-        inbox = client.get('/dev/inbox/')
-        self.assertEqual(inbox.status_code, 200)
-        match = re.search(
-            rf'<tr><td>\d+</td><td>{re.escape(phone)}</td><td>(\d{{6}})</td>',
-            inbox.content.decode(),
-        )
-        self.assertIsNotNone(match, 'requested OTP must appear in Dev Inbox')
-        verify = client.post(
-            '/accounts/otp/verify/',
-            {'phone': phone, 'code': match.group(1)},
+            '/accounts/login/',
+            {'phone': phone, 'password': DEMO_PASSWORD},
             REMOTE_ADDR='127.0.0.1',
         )
-        self.assertEqual(verify.status_code, 302)
+        self.assertEqual(response.status_code, 302)
         return client
 
     def checkout_and_pay(self, client, buyer, product, *, scenario='S1', key=None):
@@ -458,8 +448,8 @@ class StaleSessionAfterResetTests(DemoHardeningBase):
         self.assertEqual(AuditLog.objects.filter(action='demo.reset').count(), 1)
         self.assert_fresh_seed()
 
-        # Re-login through the real OTP flow works and the new session is fine.
-        fresh = self.login_via_dev_inbox(ADMIN_PHONE)
+        # Re-login through the real password login works and the new session is fine.
+        fresh = self.login_with_password(ADMIN_PHONE)
         self.assertEqual(fresh.get(reverse('demo_controls')).status_code, 200)
         self.assertEqual(
             fresh.post(reverse('demo_set_scenario'), {'scenario': 'S2'}).status_code,
@@ -594,29 +584,15 @@ class DoubleClickEveryPostButtonTests(DemoHardeningBase):
         self.assertLess(second.status_code, 500, f'second {url}')
         return first, second
 
-    def test_otp_login_session_and_logout_post_buttons(self):
+    def test_password_login_session_and_logout_post_buttons(self):
         client = Client()
-        for _ in range(2):
-            response = client.post(
-                reverse('otp_request'), {'phone': ADMIN_PHONE},
-                REMOTE_ADDR='127.0.0.1',
-            )
-            self.assertEqual(response.status_code, 200)
-        inbox = client.get('/dev/inbox/').content.decode()
-        codes = re.findall(
-            rf'<tr><td>\d+</td><td>{re.escape(ADMIN_PHONE)}</td><td>(\d{{6}})</td>',
-            inbox,
+        login_data = {'phone': ADMIN_PHONE, 'password': DEMO_PASSWORD}
+        # A double-clicked login submits the same form twice: the second POST
+        # must not 500 and both redirect to the post-login destination.
+        first, second = self.double_post(
+            client, reverse('login'), login_data, follow=False
         )
-        self.assertTrue(codes)
-        verify_data = {'phone': ADMIN_PHONE, 'code': codes[0]}
-        first = client.post(
-            reverse('otp_verify'), verify_data, REMOTE_ADDR='127.0.0.1'
-        )
-        second = client.post(
-            reverse('otp_verify'), verify_data, REMOTE_ADDR='127.0.0.1'
-        )
-        self.assertEqual(first.status_code, 302)
-        self.assertEqual(second.status_code, 200)
+        self.assertEqual((first.status_code, second.status_code), (302, 302))
         self.assertEqual(client.get('/').status_code, 200)
 
         # Logout-all: second click from the already cleared session is a safe
@@ -1433,27 +1409,14 @@ class ColdStartHttpOnlyTests(SimpleTestCase):
             return response.status, response.geturl(), response.read().decode('utf-8')
 
     def _login(self, opener, base_url, phone):
-        status, _final, _html = self._get(opener, base_url + '/accounts/otp/request/')
+        login_url = base_url + '/accounts/login/'
+        status, _final, _html = self._get(opener, login_url)
         self.assertEqual(status, 200)
-        self._post(
-            opener,
-            base_url + '/accounts/otp/request/',
-            {'phone': phone},
-            form_url=base_url + '/accounts/otp/request/',
-        )
-        status, _final, inbox = self._get(opener, base_url + '/dev/inbox/')
-        self.assertEqual(status, 200)
-        match = re.search(
-            rf'<tr><td>\d+</td><td>{re.escape(phone)}</td><td>(\d{{6}})</td>',
-            inbox,
-        )
-        self.assertIsNotNone(match, 'OTP did not appear in the Dev Inbox')
-        verify_url = base_url + f'/accounts/otp/verify/?phone={phone}'
         status, final, _html = self._post(
             opener,
-            base_url + '/accounts/otp/verify/',
-            {'phone': phone, 'code': match.group(1)},
-            form_url=verify_url,
+            login_url,
+            {'phone': phone, 'password': DEMO_PASSWORD},
+            form_url=login_url,
         )
         self.assertEqual(status, 200)
         self.assertTrue(final.startswith(base_url + '/'))

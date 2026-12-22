@@ -6,7 +6,18 @@ CREATE TABLE app_user (
     status        text        NOT NULL DEFAULT 'active'
                   CONSTRAINT user_status_valid CHECK (status IN ('active','blocked')),
     created_at    timestamptz NOT NULL DEFAULT now(),
-    last_login_at timestamptz
+    last_login_at timestamptz,
+    password      text
+);
+
+CREATE TABLE password_reset_token (
+    id           bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    user_id      bigint NOT NULL REFERENCES app_user(id) ON DELETE CASCADE,
+    token_hash   text   NOT NULL UNIQUE,
+    created_at   timestamptz NOT NULL DEFAULT now(),
+    expires_at   timestamptz NOT NULL,
+    consumed_at  timestamptz,
+    issued_by_id bigint REFERENCES app_user(id) ON DELETE SET NULL
 );
 
 CREATE TABLE user_role (

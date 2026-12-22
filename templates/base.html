@@ -92,6 +92,7 @@
       <a href="/">{% block brand %}Dorm Marketplace{% endblock %}</a>
       <div class="nav-links">
         {% if user.is_authenticated %}
+          <a href="{% url 'account_profile' %}">حساب من</a>
           <a href="{% url 'cart_detail' %}">سبد خرید</a>
           {% if 'buyer' in user_roles %}<a href="{% url 'buyer_orders' %}">سفارش‌های من</a>{% endif %}
           {% if 'seller' in user_roles %}<a href="{% url 'seller_orders' %}">سفارش‌های فروش</a>{% endif %}
@@ -107,7 +108,8 @@
             <button type="submit">خروج</button>
           </form>
         {% else %}
-          <a href="{% url 'otp_request' %}">ورود</a>
+          <a href="{% url 'login' %}">ورود</a>
+          <a href="{% url 'signup' %}">ثبت‌نام</a>
         {% endif %}
       </div>
     </div>

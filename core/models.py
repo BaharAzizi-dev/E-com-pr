@@ -5,7 +5,7 @@ from django.db import models
 
 
 class User(AbstractBaseUser):
-    password = None
+    password = models.CharField(max_length=128, null=True, blank=True)
     last_login = None
 
     phone = models.CharField(max_length=11, unique=True)

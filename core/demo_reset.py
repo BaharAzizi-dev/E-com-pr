@@ -44,6 +44,7 @@ SYSTEM_SETTING_DEFAULTS = (
 # permissions) are deliberately not touched.
 ALL_TABLES = (
     'app_user',
+    'password_reset_token',
     'user_role',
     'otp_challenge',
     'otp_rate_counter',
@@ -107,6 +108,7 @@ DELETE_ORDER = (
     'system_setting',
     'audit_log',
     'user_role',
+    'password_reset_token',
     'otp_challenge',
     'otp_rate_counter',
     'app_user',

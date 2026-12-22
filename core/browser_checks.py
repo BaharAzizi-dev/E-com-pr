@@ -23,7 +23,6 @@ are not claimed as run. Test identities/IBANs are obviously fake; no real
 secret, national ID or IBAN is used or printed.
 """
 import os
-import re
 import shutil
 import unittest
 from datetime import timedelta
@@ -43,6 +42,7 @@ from core.demo_reset import (
     _append_only_triggers_temporarily_disabled,
     _restore_system_settings,
 )
+from core.management.commands.seed_demo import DEMO_PASSWORD
 from core.models import AuditLog, Product, User
 from ledger.models import LedgerTransaction
 from orders.models import Order, Payment
@@ -291,19 +291,9 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         self._assert_no_console_errors(page, slug)
 
     def _login(self, page, phone):
-        page.goto(self.live_server_url + '/accounts/otp/request/')
+        page.goto(self.live_server_url + '/accounts/login/')
         page.fill('#id_phone', phone)
-        with page.expect_navigation():
-            page.click('button[type=submit]')
-        inbox = page.request.get(self.live_server_url + '/dev/inbox/')
-        self.assertEqual(inbox.status, 200)
-        match = re.search(
-            rf'<tr><td>\d+</td><td>{re.escape(phone)}</td><td>(\d{{6}})</td>',
-            inbox.text(),
-        )
-        self.assertIsNotNone(match, 'requested OTP must appear in the Dev Inbox')
-        page.goto(self.live_server_url + f'/accounts/otp/verify/?phone={phone}')
-        page.fill('#id_code', match.group(1))
+        page.fill('#id_password', DEMO_PASSWORD)
         with page.expect_navigation():
             page.click('button[type=submit]')
         self.assertTrue(page.url.rstrip('/') == self.live_server_url.rstrip('/'))
@@ -320,7 +310,7 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         admin = self._page(admin_context)
         buyer = self._page(buyer_context)
 
-        # 1. OTP logins through the real pages and Dev Inbox; seller sees the
+        # 1. Password logins through the real pages; seller sees the
         # store/products and admin approves pending seller 0013.
         self._login(seller, SELLER_PHONE)
         self._login(admin, ADMIN_PHONE)
@@ -685,7 +675,7 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
     def test_keyboard_only_login_and_focus_visibility(self):
         context = self._context(viewport={'width': 1280, 'height': 800})
         page = self._page(context)
-        page.goto(self.live_server_url + '/accounts/otp/request/')
+        page.goto(self.live_server_url + '/accounts/login/')
 
         # The first Tab reaches the skip link; Enter moves focus to <main>.
         page.keyboard.press('Tab')
@@ -708,22 +698,14 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         )
         self.assertNotEqual(outline, 'none')
         page.keyboard.type(BUYER_PHONE)
-        with page.expect_navigation():
-            page.keyboard.press('Enter')
-
-        inbox = page.request.get(self.live_server_url + '/dev/inbox/')
-        match = re.search(
-            rf'<tr><td>\d+</td><td>{re.escape(BUYER_PHONE)}</td><td>(\d{{6}})</td>',
-            inbox.text(),
-        )
-        self.assertIsNotNone(match)
-        page.goto(self.live_server_url + f'/accounts/otp/verify/?phone={BUYER_PHONE}')
-        for _ in range(20):
-            if page.evaluate("() => document.activeElement.id") == 'id_code':
+        for _ in range(10):
+            if page.evaluate("() => document.activeElement.id") == 'id_password':
                 break
             page.keyboard.press('Tab')
-        self.assertEqual(page.evaluate("() => document.activeElement.id"), 'id_code')
-        page.keyboard.type(match.group(1))
+        self.assertEqual(
+            page.evaluate("() => document.activeElement.id"), 'id_password'
+        )
+        page.keyboard.type(DEMO_PASSWORD)
         with page.expect_navigation():
             page.keyboard.press('Enter')
         self.assertTrue(page.url.rstrip('/') == self.live_server_url.rstrip('/'))

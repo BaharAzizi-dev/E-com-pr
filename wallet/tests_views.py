@@ -83,7 +83,7 @@ class WalletIsolationAndVisibilityTests(WalletTestCaseBase):
         self.payout_b = request_payout(self.other_seller, amount=600_000)
 
     def test_t23_seller_pages_show_only_that_sellers_data(self):
-        a_client = self.login_with_otp(self.seller.phone)
+        a_client = self.login_with_password(self.seller.phone)
         html_a = a_client.get(reverse('seller_wallet')).content.decode()
         for expected in (
             self.order_a.order_number,
@@ -111,7 +111,7 @@ class WalletIsolationAndVisibilityTests(WalletTestCaseBase):
         ):
             self.assertNotIn(hidden, html_a)
 
-        b_client = self.login_with_otp(self.other_seller.phone)
+        b_client = self.login_with_password(self.other_seller.phone)
         html_b = b_client.get(reverse('seller_wallet')).content.decode()
         # Query params cannot redirect another seller's page to seller A.
         html_b_param = b_client.get(
@@ -128,10 +128,10 @@ class WalletIsolationAndVisibilityTests(WalletTestCaseBase):
             self.assertNotIn(NID_A, html)
 
     def test_t23_other_roles_get_404_on_seller_and_admin_wallet_pages(self):
-        seller_a = self.login_with_otp(self.seller.phone)
-        seller_b = self.login_with_otp(self.other_seller.phone)
-        buyer = self.login_with_otp(self.buyer.phone)
-        admin = self.login_with_otp(self.admin.phone)
+        seller_a = self.login_with_password(self.seller.phone)
+        seller_b = self.login_with_password(self.other_seller.phone)
+        buyer = self.login_with_password(self.buyer.phone)
+        admin = self.login_with_password(self.admin.phone)
 
         seller_urls = [
             reverse('seller_wallet'),
@@ -182,12 +182,12 @@ class WalletIsolationAndVisibilityTests(WalletTestCaseBase):
         ):
             response = anonymous.get(url)
             self.assertEqual(response.status_code, 302)
-            self.assertIn('/accounts/otp/request/', response['Location'])
+            self.assertIn('/accounts/login/', response['Location'])
 
     def test_t23_seller_b_cannot_change_seller_a_details_or_request_for_a(self):
-        admin = self.login_with_otp(self.admin.phone)
-        seller_b = self.login_with_otp(self.other_seller.phone)
-        seller_a = self.login_with_otp(self.seller.phone)
+        admin = self.login_with_password(self.admin.phone)
+        seller_b = self.login_with_password(self.other_seller.phone)
+        seller_a = self.login_with_password(self.seller.phone)
 
         # B's own open request blocks changes; admin rejects B's request.
         blocked = seller_b.post(
@@ -303,8 +303,8 @@ class PayoutDetailsAndT28ViewTests(WalletTestCaseBase):
         self.order = self.fund_seller()
 
     def test_t28_ui_details_change_blocked_while_open_and_needs_reapproval(self):
-        seller = self.login_with_otp(self.seller.phone)
-        admin = self.login_with_otp(self.admin.phone)
+        seller = self.login_with_password(self.seller.phone)
+        admin = self.login_with_password(self.admin.phone)
 
         response = seller.post(
             reverse('wallet_payout_details'),
@@ -459,7 +459,7 @@ class AdminPayoutQueueViewTests(WalletTestCaseBase):
         )
 
     def test_admin_queue_shows_required_columns_and_simulated_mark_paid(self):
-        admin = self.login_with_otp(self.admin.phone)
+        admin = self.login_with_password(self.admin.phone)
         html = admin.get(reverse('admin_payouts')).content.decode()
         for expected in (
             self.seller.display_name,
@@ -571,7 +571,7 @@ class AdminPayoutQueueViewTests(WalletTestCaseBase):
         failed_audit = AuditLog.objects.get(action='payout.failed')
         self.assertEqual(failed_audit.reason, 'bank returned transfer (test)')
 
-        seller = self.login_with_otp(self.seller.phone)
+        seller = self.login_with_password(self.seller.phone)
         seller_page = seller.get(reverse('seller_wallet')).content.decode()
         self.assertIn(f'DEMO-{self.payout.id}', seller_page)
         self.assertIn(PAYOUT_STATUS_LABELS[STATUS_FAILED], seller_page)
@@ -615,7 +615,7 @@ def request_payout_after_details(seller, admin, iban):
 class T01FullPurchasePayoutChainTests(WalletTestCaseBase):
     def test_t01_otp_cart_pay_received_payout_request_and_admin_mark_paid(self):
         # Buyer: OTP login, cart, checkout, mock gateway S1, callback verify.
-        buyer = self.login_with_otp(self.buyer.phone)
+        buyer = self.login_with_password(self.buyer.phone)
         add = buyer.post(
             reverse('cart_add'),
             {'product_id': self.product.id, 'qty': '1'},
@@ -668,7 +668,7 @@ class T01FullPurchasePayoutChainTests(WalletTestCaseBase):
         self.assertEqual(wallet['available'], 0)
 
         # Seller: real OTP login, accept then mark ready.
-        seller = self.login_with_otp(self.seller.phone)
+        seller = self.login_with_password(self.seller.phone)
         seller_orders_page = seller.get(reverse('seller_orders'))
         self.assertEqual(seller_orders_page.status_code, 200)
         self.assertIn(order.order_number, seller_orders_page.content.decode())
@@ -726,7 +726,7 @@ class T01FullPurchasePayoutChainTests(WalletTestCaseBase):
         self.assertNotIn(FAKE_NATIONAL_ID, seller_page)
 
         # Admin OTP login, sees the queue and approves the details.
-        admin = self.login_with_otp(self.admin.phone)
+        admin = self.login_with_password(self.admin.phone)
         queue = admin.get(reverse('admin_payouts'))
         self.assertEqual(queue.status_code, 200)
         queue_html = queue.content.decode()

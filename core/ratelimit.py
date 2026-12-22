@@ -34,3 +34,28 @@ def rate_limit_hit(key, max_hits, window_minutes=60):
         )
         hits = cur.fetchone()[0]
     return hits <= max_hits
+
+
+def rate_limit_count(key, window_minutes=60):
+    """Return the number of hits recorded for ``key`` in this window."""
+    if not key:
+        return 0
+    now = timezone.now()
+    window_start = now.replace(second=0, microsecond=0) - timedelta(
+        minutes=now.minute % window_minutes
+    )
+    with connection.cursor() as cur:
+        cur.execute(
+            'SELECT hits FROM otp_rate_counter WHERE counter_key = %s AND window_start = %s',
+            [key, window_start],
+        )
+        row = cur.fetchone()
+    return row[0] if row else 0
+
+
+def rate_limit_peek(key, max_hits, window_minutes=60):
+    """Return True while fewer than ``max_hits`` hits are recorded.
+
+    Used for lockout checks that must not consume an attempt on success.
+    """
+    return rate_limit_count(key, window_minutes) < max_hits

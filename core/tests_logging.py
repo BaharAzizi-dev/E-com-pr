@@ -63,21 +63,65 @@ class RequestIDMiddlewareTests(TestCase):
         self.assertTrue(response['X-Request-ID'])
 
 
-class OtpLoggingTests(TestCase):
+class PasswordAndOtpLoggingTests(TestCase):
+    def test_password_never_appears_in_logs_or_audit(self):
+        phone = '09123456789'
+        password = 'Log-Fake-Pass-2026!'
+        with self.assertLogs(level='DEBUG') as captured:
+            logging.getLogger(__name__).info('password flow test start')
+            signup = self.client.post(
+                reverse('signup'),
+                {'phone': phone, 'password': password, 'password2': password},
+            )
+            self.assertEqual(signup.status_code, 302)
+            login = self.client.post(
+                reverse('login'), {'phone': phone, 'password': password}
+            )
+            self.assertEqual(login.status_code, 302)
+            bad = self.client.post(
+                reverse('login'), {'phone': phone, 'password': password + 'x'}
+            )
+            self.assertEqual(bad.status_code, 200)
+            with connection.cursor() as cur:
+                cur.execute('SELECT row_to_json(a)::text FROM audit_log a')
+                audit_rows = '\n'.join(row[0] for row in cur.fetchall())
+
+        text = '\n'.join(captured.output)
+        self.assertNotIn(password, text)
+        self.assertNotIn(phone, text)
+        self.assertNotIn(password, audit_rows)
+        self.assertNotIn(phone, audit_rows)
+
     def test_otp_code_never_appears_in_logs(self):
         phone = '09123456789'
+        password = 'Log-Otp-Fake-2026!'
+        signup = self.client.post(
+            reverse('signup'),
+            {'phone': phone, 'password': password, 'password2': password},
+        )
+        self.assertEqual(signup.status_code, 302)
+        login = self.client.post(
+            reverse('login'), {'phone': phone, 'password': password}
+        )
+        self.assertEqual(login.status_code, 302)
         with (
             patch('accounts.otp.generate_code', return_value='654321'),
             self.assertLogs(level='DEBUG') as captured,
         ):
             logging.getLogger(__name__).info('otp flow test start')
-            response = self.client.post(reverse('otp_request'), {'phone': phone})
+            response = self.client.post(
+                reverse('otp_request'), {'phone': phone}, REMOTE_ADDR='127.0.0.1'
+            )
             self.assertEqual(response.status_code, 200)
             with connection.cursor() as cur:
                 cur.execute('SELECT code FROM demo.dev_inbox ORDER BY id DESC LIMIT 1')
                 code = cur.fetchone()[0]
             self.assertEqual(code, '654321')
-            self.client.post(reverse('otp_verify'), {'phone': phone, 'code': code})
+            self.client.post(
+                reverse('otp_verify'),
+                {'phone': phone, 'code': code},
+                REMOTE_ADDR='127.0.0.1',
+            )
 
         text = '\n'.join(captured.output)
         self.assertNotIn(code, text)
@@ -113,6 +157,16 @@ class DevInboxFailureLoggingTests(TestCase):
 class OtpRequestFailureLoggingTests(TestCase):
     def test_request_failure_does_not_log_the_raw_exception(self):
         phone = '09123456789'
+        password = 'Log-Otp-Fail-Fake-2026!'
+        signup = self.client.post(
+            reverse('signup'),
+            {'phone': phone, 'password': password, 'password2': password},
+        )
+        self.assertEqual(signup.status_code, 302)
+        login = self.client.post(
+            reverse('login'), {'phone': phone, 'password': password}
+        )
+        self.assertEqual(login.status_code, 302)
         with (
             patch(
                 'accounts.views.create_otp',
@@ -122,7 +176,9 @@ class OtpRequestFailureLoggingTests(TestCase):
             ),
             self.assertLogs('accounts.views', level='INFO') as captured,
         ):
-            response = self.client.post(reverse('otp_request'), {'phone': phone})
+            response = self.client.post(
+                reverse('otp_request'), {'phone': phone}, REMOTE_ADDR='127.0.0.1'
+            )
 
         self.assertEqual(response.status_code, 200)
         text = '\n'.join(captured.output)

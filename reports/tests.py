@@ -233,7 +233,7 @@ class AdminFinancialDashboardTests(WalletTestCaseBase):
         anonymous = Client()
         response = anonymous.get(url)
         self.assertEqual(response.status_code, 302)
-        self.assertIn('/accounts/otp/request/', response['Location'])
+        self.assertIn('/accounts/login/', response['Location'])
         self.assertEqual(
             AuditLog.objects.filter(action='security.role_mismatch').count(), 2
         )

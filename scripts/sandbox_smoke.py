@@ -3,8 +3,9 @@
 
 Runs a complete buyer + new seller + admin journey with Django's test client:
 
-  1.  Admin logs in through the real OTP flow + Dev Inbox (mock mode).
-  2.  New buyer signs up through OTP, browses and searches.
+  1.  Admin logs in through the real phone + password login (seeded mock demo
+      password, mock mode only).
+  2.  New buyer signs up with phone + password, browses and searches.
   3.  New seller applies, admin approves, seller creates store + product
       and uploads a generated PNG image.
   4.  Buyer views the product/image, adds to cart, checks out, pays on the
@@ -87,6 +88,9 @@ from PIL import Image
 ADMIN_PHONE = '09000000000'
 BUYER_PHONE = '09120000001'
 SELLER_PHONE = '09120000002'
+# Obviously fake passwords used only for this throw-away scratch database.
+BUYER_PASSWORD = 'Smoke-Buyer-Fake-2026!'
+SELLER_PASSWORD = 'Smoke-Seller-Fake-2026!'
 STORE_NAME = 'Sandbox Smoke Shop'
 PRODUCT_NAME = 'Sandbox Smoke Product'
 PRODUCT_PRICE_RIALS = 600_000
@@ -123,39 +127,41 @@ def csrf_post(client, path, data=None, **extra):
     return client.post(path, payload, **extra)
 
 
-def login_via_dev_inbox(phone):
+def login_with_password(phone, password):
+    """Sign in through the real phone + password login page (with CSRF)."""
     client = Client(enforce_csrf_checks=True, SERVER_NAME='127.0.0.1')
-    page = client.get('/accounts/otp/request/', REMOTE_ADDR='127.0.0.1')
-    expect(page.status_code == 200, f'OTP request page returned {page.status_code}')
+    page = client.get('/accounts/login/', REMOTE_ADDR='127.0.0.1')
+    expect(page.status_code == 200, f'login page returned {page.status_code}')
     response = csrf_post(
         client,
-        '/accounts/otp/request/',
-        {'phone': phone},
-        REMOTE_ADDR='127.0.0.1',
-    )
-    expect(response.status_code == 200, f'OTP request POST returned {response.status_code}')
-    inbox = client.get('/dev/inbox/')
-    expect(inbox.status_code == 200, f'/dev/inbox/ returned {inbox.status_code}')
-    match = re.search(
-        rf'<tr><td>\d+</td><td>{re.escape(phone)}</td><td>(\d{{6}})</td>',
-        inbox.content.decode('utf-8'),
-    )
-    expect(match is not None, f'no OTP code for new request found in /dev/inbox/ for {phone}')
-    code = match.group(1)
-    verify_page = client.get(f'/accounts/otp/verify/?phone={phone}')
-    expect(verify_page.status_code == 200, f'OTP verify page returned {verify_page.status_code}')
-    verified = csrf_post(
-        client,
-        '/accounts/otp/verify/',
-        {'phone': phone, 'code': code},
+        '/accounts/login/',
+        {'phone': phone, 'password': password},
         REMOTE_ADDR='127.0.0.1',
     )
     expect(
-        verified.status_code == 302 and verified.get('Location') == '/',
-        f'OTP verify POST expected 302 -> /, got {verified.status_code} -> {verified.get("Location")!r}',
+        response.status_code == 302 and response.get('Location') == '/',
+        f'login POST expected 302 -> /, got {response.status_code} -> {response.get("Location")!r}',
     )
     client.get('/')
     return client
+
+
+def signup_buyer(phone, password):
+    """Create a buyer account with phone + password, then log in."""
+    client = Client(enforce_csrf_checks=True, SERVER_NAME='127.0.0.1')
+    page = client.get('/accounts/signup/', REMOTE_ADDR='127.0.0.1')
+    expect(page.status_code == 200, f'signup page returned {page.status_code}')
+    response = csrf_post(
+        client,
+        '/accounts/signup/',
+        {'phone': phone, 'password': password, 'password2': password},
+        REMOTE_ADDR='127.0.0.1',
+    )
+    expect(
+        response.status_code == 302 and response.get('Location') == '/accounts/login/',
+        f'signup POST expected 302 -> /accounts/login/, got {response.status_code} -> {response.get("Location")!r}',
+    )
+    return login_with_password(phone, password)
 
 
 def parse_hidden(html, name):
@@ -235,17 +241,19 @@ def journey():
     from wallet.models import PayoutRequest
     from wallet.services import get_wallet
 
-    # 0. Setup: admin logs in via Dev Inbox; seed data exists.
+    # 0. Setup: seeded admin logs in with the documented fake demo password.
     set_step('setup: admin login + seed accounts')
-    admin = login_via_dev_inbox(ADMIN_PHONE)
+    from core.management.commands.seed_demo import DEMO_PASSWORD
+
+    admin = login_with_password(ADMIN_PHONE, DEMO_PASSWORD)
     expect(User.objects.filter(phone=ADMIN_PHONE).exists(), 'seeded admin missing')
     expect(Category.objects.filter(name='Handmade', is_active=True).exists(), 'Handmade category missing')
     snapshot('setup')
-    print('SETUP OK: admin logged in through OTP/Dev Inbox; seeded categories/products present')
+    print('SETUP OK: admin logged in with phone + password; seeded categories/products present')
 
-    # 1. New buyer signs up through OTP, browses home/search.
-    set_step('A1: new buyer signup via OTP + Dev Inbox')
-    buyer = login_via_dev_inbox(BUYER_PHONE)
+    # 1. New buyer signs up with phone + password, browses home/search.
+    set_step('A1: new buyer signup with phone + password')
+    buyer = signup_buyer(BUYER_PHONE, BUYER_PASSWORD)
     buyer_user = User.objects.get(phone=BUYER_PHONE)
     expect(buyer_user.status == 'active', 'new buyer is not active')
     home = buyer.get('/')
@@ -255,9 +263,9 @@ def journey():
     expect('Last Item Demo' in search.content.decode('utf-8'), 'search did not find seeded Last Item Demo')
     snapshot('A1 buyer signup/browse')
 
-    # 2. New seller signs up via OTP and applies.
+    # 2. New seller signs up with phone + password and applies.
     set_step('B1: new seller signup + seller application')
-    seller = login_via_dev_inbox(SELLER_PHONE)
+    seller = signup_buyer(SELLER_PHONE, SELLER_PASSWORD)
     seller_user = User.objects.get(phone=SELLER_PHONE)
     expect(seller_user.status == 'active', 'new seller account is not active')
     apply_page = seller.get('/sell/apply/')

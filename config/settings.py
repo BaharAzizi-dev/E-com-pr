@@ -2,6 +2,7 @@
 Django settings for config project.
 """
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -85,7 +86,21 @@ DATABASES = {
     }
 }
 
-AUTH_PASSWORD_VALIDATORS = []
+# Keep the real PBKDF2-SHA256 hasher but with fewer iterations during the
+# automated test run only. Production and demo processes use Django's default
+# full-strength hasher.
+if 'test' in sys.argv or any('pytest' in str(arg).lower() for arg in sys.argv):
+    PASSWORD_HASHERS = ['accounts.hashers.FastPBKDF2PasswordHasher']
+
+AUTH_PASSWORD_VALIDATORS = [
+    {
+        'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator',
+        'OPTIONS': {'min_length': 8},
+    },
+    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+    {'NAME': 'accounts.password_validation.PhonePasswordValidator'},
+]
 
 LANGUAGE_CODE = 'fa-ir'
 TIME_ZONE = 'Asia/Tehran'
@@ -107,7 +122,7 @@ AUTHENTICATION_BACKENDS = [
     'accounts.backends.PhoneBackend',
 ]
 
-LOGIN_URL = '/accounts/otp/request/'
+LOGIN_URL = '/accounts/login/'
 
 # Sessions: short-lived, http-only, Lax. Short age (15 min) limits exposure.
 SESSION_COOKIE_AGE = 900

@@ -1,0 +1,24 @@
+{% extends 'base.html' %}
+{% block title %}ورود{% endblock %}
+{% block content %}
+<h1>ورود</h1>
+<form method="post" action="{% url 'login' %}" novalidate>
+  {% csrf_token %}
+  {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+  {% if form.non_field_errors %}
+  <div class="errorlist" role="alert">{{ form.non_field_errors }}</div>
+  {% endif %}
+  <p>
+    <label for="{{ form.phone.id_for_label }}">{{ form.phone.label }}</label>
+    {{ form.phone }}
+    {% if form.phone.errors %}<span class="errorlist" role="alert">{{ form.phone.errors }}</span>{% endif %}
+  </p>
+  <p>
+    <label for="{{ form.password.id_for_label }}">{{ form.password.label }}</label>
+    {{ form.password }}
+    {% if form.password.errors %}<span class="errorlist" role="alert">{{ form.password.errors }}</span>{% endif %}
+  </p>
+  <button type="submit">ورود</button>
+</form>
+<p>حساب ندارید؟ <a href="{% url 'signup' %}">ثبت‌نام</a></p>
+{% endblock %}

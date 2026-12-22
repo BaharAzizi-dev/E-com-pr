@@ -49,7 +49,7 @@ class T23Phase9NamedTests(WalletTestCaseBase):
                 self.assertEqual(response.status_code, 404)
             else:
                 self.assertEqual(response.status_code, 302)
-                self.assertIn('/accounts/otp/request/', response['Location'])
+                self.assertIn('/accounts/login/', response['Location'])
         self.assertEqual(seller_a.get('/demo/controls/').status_code, 404)
         self.assertEqual(buyer.get('/demo/controls/').status_code, 404)
 

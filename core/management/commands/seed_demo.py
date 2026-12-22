@@ -9,6 +9,7 @@ because the project has no service layer for them yet.
 from collections import Counter
 
 from django.conf import settings
+from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.utils import timezone
@@ -29,6 +30,11 @@ from orders.services import transition_order
 from payments import mock_service
 from payments.verify import handle_callback
 from wallet.services import get_wallet
+
+# One obviously fake, documented demo password for every seeded user (mock
+# mode only). It is never stored in plaintext: only the salted hash is stored.
+# It is not used for any real account and the seeder refuses to run in live mode.
+DEMO_PASSWORD = 'DemoPass-2026!'
 
 ADMINS = (
     {'phone': '09000000000', 'display_name': 'مدیر نمایشی ۱'},
@@ -233,9 +239,9 @@ class Command(BaseCommand):
             now = timezone.now()
             with connection.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO app_user (phone, display_name, status, created_at) "
-                    "VALUES (%s, %s, 'active', %s) RETURNING id",
-                    [phone, display_name, now],
+                    "INSERT INTO app_user (phone, display_name, status, created_at, password) "
+                    "VALUES (%s, %s, 'active', %s, %s) RETURNING id",
+                    [phone, display_name, now, make_password(DEMO_PASSWORD)],
                 )
                 user_id = cur.fetchone()[0]
             write_audit(
@@ -249,6 +255,9 @@ class Command(BaseCommand):
             user = User.objects.get(id=user_id)
         else:
             self.existing['user'] += 1
+            if not user.password:
+                user.set_password(DEMO_PASSWORD)
+                user.save(update_fields=['password'])
 
         active_roles = set(
             UserRole.objects.filter(user_id=user.id, status='active').values_list('role', flat=True)
@@ -440,10 +449,9 @@ class Command(BaseCommand):
 
     def _print_login_help(self):
         self.stdout.write('')
-        self.stdout.write('Log in through the real OTP flow (mock mode only):')
-        self.stdout.write('  1. GET  http://127.0.0.1:8000/accounts/otp/request/   -> enter the phone')
-        self.stdout.write('  2. GET  http://127.0.0.1:8000/dev/inbox/              -> read the newest code')
-        self.stdout.write('  3. GET  http://127.0.0.1:8000/accounts/otp/verify/?phone=<phone>')
+        self.stdout.write('Log in at http://127.0.0.1:8000/accounts/login/ with phone + password:')
+        self.stdout.write(f'  Demo password for every seeded user (mock mode only): {DEMO_PASSWORD}')
+        self.stdout.write('  (Stored only as a salted hash; fake demo value, never for real accounts.)')
         self.stdout.write('')
         self.stdout.write('  ADMIN  : 09000000000 (second admin: 09000000009)')
         self.stdout.write('           after login: /manage/seller-applications/')

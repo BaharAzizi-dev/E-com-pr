@@ -1,0 +1,89 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}حساب من{% endblock %}
+{% block content %}
+<h1>حساب من</h1>
+
+<section aria-labelledby="identity-heading">
+  <h2 id="identity-heading">اطلاعات حساب</h2>
+  <p>شماره موبایل (فقط برای شما نمایش داده می‌شود): <span dir="ltr">{{ profile_user.phone }}</span></p>
+  <form method="post" action="{% url 'account_profile' %}">
+    {% csrf_token %}
+    <p>
+      <label for="{{ form.display_name.id_for_label }}">{{ form.display_name.label }}</label>
+      {{ form.display_name }}
+      {% if form.display_name.errors %}<span class="errorlist" role="alert">{{ form.display_name.errors }}</span>{% endif %}
+    </p>
+    <button type="submit">ذخیرهٔ نام نمایشی</button>
+  </form>
+  <p>نقش‌ها:
+    {% for r in roles %}
+      {% if r == 'buyer' %}خریدار{% elif r == 'seller' %}فروشنده{% elif r == 'admin' %}مدیر{% else %}{{ r }}{% endif %}{% if not forloop.last %}، {% endif %}
+    {% empty %}—{% endfor %}
+  </p>
+  <p>تاریخ عضویت: {{ profile_user.created_at|jalali }}</p>
+  <p><a href="{% url 'password_change' %}">تغییر رمز عبور</a></p>
+  {% if demo_mode %}
+  <p><a href="{% url 'otp_request' %}">تأیید شماره موبایل (فقط حالت نمایشی)</a></p>
+  {% endif %}
+</section>
+
+<section aria-labelledby="orders-heading">
+  <h2 id="orders-heading">سفارش‌های من</h2>
+  <p><a href="{% url 'buyer_orders' %}">مشاهدهٔ همهٔ سفارش‌ها</a></p>
+  {% if own_orders %}
+  <ul>
+    {% for o in own_orders %}
+    <li><a href="{% url 'buyer_order_detail' o.id %}">{{ o.order_number }}</a> — {{ o.order_status }}</li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>هنوز سفارشی ثبت نکرده‌اید.</p>
+  {% endif %}
+</section>
+
+{% if show_seller_section %}
+<section aria-labelledby="seller-heading">
+  <h2 id="seller-heading">اطلاعات فروشندگی</h2>
+  {% if seller_profile %}
+    <p>وضعیت درخواست فروشندگی:
+      {% if seller_profile.review_status == 'approved' %}تأییدشده{% elif seller_profile.review_status == 'pending_review' %}در انتظار بررسی{% elif seller_profile.review_status == 'rejected' %}ردشده{% else %}{{ seller_profile.review_status }}{% endif %}
+    </p>
+    {% if seller_profile.review_status == 'rejected' and seller_profile.review_reason %}
+    <p>دلیل رد: {{ seller_profile.review_reason|escape }}</p>
+    {% endif %}
+  {% else %}
+    <p>درخواست فروشندگی ثبت نشده است.</p>
+  {% endif %}
+
+  {% if is_seller %}
+  {% if store %}
+  <h3>مشخصات فروشگاه</h3>
+  <ul>
+    <li>نام فروشگاه: {{ store.name|escape }}</li>
+    <li>توضیحات: {{ store.description|escape }}</li>
+    <li>دسته‌بندی: {% if store_category %}{{ store_category.name|escape }}{% else %}—{% endif %}</li>
+    <li>دستورالعمل تحویل: {{ store.delivery_instructions|escape }}</li>
+    <li>راه تماس تحویل: {{ store.delivery_contact|default:'—'|escape }}</li>
+  </ul>
+  <p>تعداد محصولات: {{ product_count }}</p>
+  {% else %}
+  <p>فروشگاهی ثبت نشده است.</p>
+  {% endif %}
+
+  <p><a href="{% url 'seller_wallet' %}">کیف پول</a></p>
+
+  <h3>وضعیت اطلاعات پرداخت</h3>
+  <p>وضعیت:
+    {% if payout_details.status == 'approved' %}تأییدشده{% elif payout_details.status == 'pending' %}در انتظار تأیید مدیر{% else %}ثبت‌نشده{% endif %}
+  </p>
+  {% if payout_details.status != 'none' %}
+  <ul>
+    <li>کد ملی (پوشانده‌شده): <span dir="ltr">{{ payout_details.national_id_masked }}</span></li>
+    <li>شبا (پوشانده‌شده): <span dir="ltr">{{ payout_details.iban_masked }}</span></li>
+  </ul>
+  {% endif %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

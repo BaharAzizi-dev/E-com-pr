@@ -1,8 +1,8 @@
 """Phase 9 step 8: automated PRD 12.7 demo walk-through.
 
 Runs the main demo script end to end against the real seeded database, real
-HTTP views/services and the mock gateway's own pay page: OTP login through the
-Dev Inbox -> approve pending seller -> cart/checkout -> S1 payment -> seller
+HTTP views/services and the mock gateway's own pay page: phone + password
+login with the seeded mock demo password -> approve pending seller -> cart/checkout -> S1 payment -> seller
 fulfilment -> buyer receipt -> wallet/reports -> payout details + approval +
 payout request + mark paid -> forged callback -> Audit Log -> one-click reset.
 The only test-supplied values are obviously fake identity/IBAN strings; no
@@ -20,6 +20,7 @@ from django.urls import reverse
 
 from cart.services import cart_summary
 from catalog.models import Category, SellerProfile
+from core.management.commands.seed_demo import DEMO_PASSWORD
 from core.models import AuditLog, Product, User
 from core.persian import format_toman
 from core.settings_reader import get_demo_setting, get_system_setting
@@ -67,32 +68,20 @@ class Prd127DemoWalkthroughTests(TestCase):
         else:
             os.environ[KEY_ENV] = self._old_key
 
-    def login_via_dev_inbox(self, phone):
+    def login_with_password(self, phone):
         client = Client()
         response = client.post(
-            '/accounts/otp/request/', {'phone': phone}, REMOTE_ADDR='127.0.0.1'
-        )
-        self.assertEqual(response.status_code, 200)
-        inbox = client.get('/dev/inbox/')
-        self.assertEqual(inbox.status_code, 200)
-        match = re.search(
-            rf'<tr><td>\d+</td><td>{re.escape(phone)}</td><td>(\d{{6}})</td>',
-            inbox.content.decode(),
-        )
-        self.assertIsNotNone(match, 'requested OTP must appear in Dev Inbox')
-        code = match.group(1)
-        verify = client.post(
-            '/accounts/otp/verify/',
-            {'phone': phone, 'code': code},
+            '/accounts/login/',
+            {'phone': phone, 'password': DEMO_PASSWORD},
             REMOTE_ADDR='127.0.0.1',
         )
-        self.assertEqual(verify.status_code, 302)
+        self.assertEqual(response.status_code, 302)
         return client
 
     def test_prd_12_7_full_demo_walkthrough_real_services_and_reset(self):
-        admin = self.login_via_dev_inbox(ADMIN_PHONE)
-        seller = self.login_via_dev_inbox(SELLER_PHONE)
-        buyer = self.login_via_dev_inbox(BUYER_PHONE)
+        admin = self.login_with_password(ADMIN_PHONE)
+        seller = self.login_with_password(SELLER_PHONE)
+        buyer = self.login_with_password(BUYER_PHONE)
         seller_user = User.objects.get(phone=SELLER_PHONE)
         buyer_user = User.objects.get(phone=BUYER_PHONE)
         seed_wallet = get_wallet(seller_user.id)

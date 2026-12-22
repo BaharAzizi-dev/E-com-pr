@@ -97,6 +97,30 @@ def revoke_user_sessions(user_id, *, reason, actor_user_id=None, ip=None):
     return count
 
 
+def revoke_other_sessions(user_id, keep_session_key=None):
+    """Delete every server-side session for ``user_id`` except one key.
+
+    Used by change-password so the current device stays signed in while every
+    other device is revoked.
+    """
+    from django.contrib.sessions.models import Session
+
+    if user_id is None:
+        return 0
+    count = 0
+    for s in Session.objects.all():
+        if keep_session_key is not None and s.session_key == keep_session_key:
+            continue
+        try:
+            data = s.get_decoded()
+        except Exception:  # noqa: BLE001, S112
+            continue
+        if str(data.get('_auth_user_id')) == str(user_id):
+            s.delete()
+            count += 1
+    return count
+
+
 def check_ownership(obj, user, owner_field='user_id'):
     if user is None:
         raise PermissionDenied('user is required')

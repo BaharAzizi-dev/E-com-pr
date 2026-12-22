@@ -81,8 +81,21 @@ class SeedDemoTests(TestCase):
         self.assertEqual(AuditLog.objects.filter(action='store.created').count(), 2)
         self.assertEqual(AuditLog.objects.filter(action='product.created').count(), 8)
 
-        # Login instructions name the Dev Inbox and every role
-        self.assertIn('/dev/inbox/', output)
+        # Every seeded account has the one documented fake demo password,
+        # stored only as a salted PBKDF2 hash (never plaintext).
+        from core.management.commands.seed_demo import DEMO_PASSWORD
+
+        for phone in (*ADMIN_PHONES, *BUYER_PHONES, *SELLER_PHONES, PENDING_SELLER_PHONE):
+            user = User.objects.get(phone=phone)
+            self.assertTrue(user.password and user.password.startswith('pbkdf2_'))
+            self.assertNotEqual(user.password, DEMO_PASSWORD)
+            self.assertTrue(user.check_password(DEMO_PASSWORD))
+
+        # Login instructions name the password login page, the documented fake
+        # demo password and every role.
+        self.assertIn('/accounts/login/', output)
+        self.assertIn(DEMO_PASSWORD, output)
+        self.assertNotIn('/dev/inbox/', output)
         self.assertIn('09000000000', output)
         self.assertIn('09000000011', output)
         self.assertIn('09000000001', output)

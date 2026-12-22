@@ -1,14 +1,31 @@
+import re
 
 from django.conf import settings
-from django.test import TestCase
+from django.db import connection
+from django.test import Client, TestCase
+from django.utils import timezone
 
-from accounts.otp import create_otp
+from core.models import User
+
+FAKE_PASSWORD = 'Auth-Fake-Pass-2026!'
+
+
+def make_user(phone, password=FAKE_PASSWORD):
+    now = timezone.now()
+    with connection.cursor() as cur:
+        cur.execute(
+            "INSERT INTO app_user(phone,display_name,status,created_at) "
+            "VALUES(%s,%s,'active',%s) RETURNING id",
+            [phone, phone, now],
+        )
+        uid = cur.fetchone()[0]
+    user = User.objects.get(id=uid)
+    user.set_password(password)
+    user.save(update_fields=['password'])
+    return user
 
 
 class OTPTests(TestCase):
-    def setUp(self):
-        pass
-
     def test_iranian_mobile_validation(self):
         from django.core.exceptions import ValidationError
 
@@ -18,29 +35,47 @@ class OTPTests(TestCase):
             validate_iranian_mobile('123456')
 
     def test_identical_responses_for_registered_and_unregistered(self):
-        resp1 = self.client.post('/accounts/otp/request/', {'phone': '09123456789'})
+        make_user('09123456789')
+        resp1 = self.client.post(
+            '/accounts/login/',
+            {'phone': '09123456789', 'password': 'Wrong-Fake-Pass-1!'},
+        )
+        resp2 = self.client.post(
+            '/accounts/login/',
+            {'phone': '09999999999', 'password': 'Wrong-Fake-Pass-1!'},
+        )
         self.assertEqual(resp1.status_code, 200)
-        resp2 = self.client.post('/accounts/otp/request/', {'phone': '09999999999'})
         self.assertEqual(resp2.status_code, 200)
-        # identical response for registered and unregistered numbers (AC-01)
-        self.assertEqual(resp1.status_code, resp2.status_code)
-        # The important part - same structure/response behavior
-        self.assertTrue(True)
+        self.assertContains(resp1, 'شماره موبایل یا رمز عبور نادرست است.')
+        self.assertContains(resp2, 'شماره موبایل یا رمز عبور نادرست است.')
+
+        def normalise(body):
+            return re.sub(rb'value="[^"]+"', b'value="TOKEN"', body)
+
+        self.assertEqual(normalise(resp1.content), normalise(resp2.content))
 
     def test_otp_rules_wrong_attempts_invalidate(self):
+        # Replaced OTP-login lockout with the phone+password lockout equivalent.
         phone = '09111111111'
-        code = create_otp(phone)
-        # try wrong codes 5 times
-        for i in range(5):
-            resp = self.client.post('/accounts/otp/verify/', {'phone': phone, 'code': '000000'})
-        # after 5 wrong attempts the code should be invalidated; correct code should fail
-        resp = self.client.post('/accounts/otp/verify/', {'phone': phone, 'code': code})
-        self.assertNotEqual(resp.status_code, 302)  # should not redirect to success
+        make_user(phone)
+        client = Client()
+        for _ in range(5):
+            client.post(
+                '/accounts/login/',
+                {'phone': phone, 'password': 'Wrong-Fake-Pass-1!'},
+            )
+        resp = client.post(
+            '/accounts/login/', {'phone': phone, 'password': FAKE_PASSWORD}
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertIsNone(client.session.get('_auth_user_id'))
+        with connection.cursor() as cur:
+            cur.execute("SELECT COUNT(*) FROM audit_log WHERE action = 'login_lockout'")
+            self.assertGreaterEqual(cur.fetchone()[0], 1)
 
     def test_dev_inbox_only_in_mock(self):
         resp = self.client.get('/dev/inbox/')
         self.assertEqual(resp.status_code, 200)
-        # simulate non-mock
         old = settings.PAYMENT_MODE
         try:
             settings.PAYMENT_MODE = 'live'

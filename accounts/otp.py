@@ -9,6 +9,7 @@ from django.db import connection, transaction
 from django.utils import timezone
 
 from accounts.validators import validate_iranian_mobile
+from core.audit import write_audit
 from core.ratelimit import rate_limit_hit
 
 logger = logging.getLogger(__name__)
@@ -101,3 +102,67 @@ def create_otp(phone, ip=None):
             )
 
     return code
+
+
+def verify_otp_code(phone, code, ip=None):
+    """Consume a valid OTP for ``phone``. Returns True/False.
+
+    This is used only by the optional mock-mode "verify your phone" step for
+    an already signed-in account. It never creates a user or logs anyone in.
+    """
+    from accounts.validators import normalize_phone
+
+    try:
+        phone = normalize_phone(phone)
+    except Exception:  # noqa: BLE001
+        return False
+    if not code:
+        return False
+    if ip and not _check_rate_limit(_rate_key_ip(ip, 'verify'), max_hits=10, window_minutes=60):
+        return False
+    if not _check_rate_limit(_rate_key_phone(phone, 'verify'), max_hits=5, window_minutes=60):
+        return False
+    now = timezone.now()
+    with transaction.atomic(), connection.cursor() as cur:
+        cur.execute(
+            'SELECT id, code_hash, attempts FROM otp_challenge '
+            'WHERE phone = %s AND consumed_at IS NULL AND invalidated_at IS NULL AND expires_at > %s '
+            'ORDER BY id DESC LIMIT 1 FOR UPDATE',
+            [phone, now],
+        )
+        row = cur.fetchone()
+        if not row:
+            return False
+        cid, stored_hash, attempts = row
+        computed = hash_code(code, phone)
+        if not hmac.compare_digest(stored_hash, computed):
+            attempts = attempts + 1
+            if attempts >= 5:
+                cur.execute(
+                    'UPDATE otp_challenge SET attempts = %s, invalidated_at = %s WHERE id = %s',
+                    [attempts, now, cid],
+                )
+                try:
+                    write_audit(
+                        None,
+                        'otp_lockout',
+                        target_type='phone',
+                        reason='5 wrong OTP attempts',
+                        ip=ip,
+                        requires_reason=True,
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    logger.error('audit_write_failed action=otp_lockout error=%s', exc)
+            else:
+                cur.execute(
+                    'UPDATE otp_challenge SET attempts = %s WHERE id = %s',
+                    [attempts, cid],
+                )
+            return False
+        cur.execute(
+            'UPDATE otp_challenge SET consumed_at = %s WHERE id = %s AND consumed_at IS NULL',
+            [now, cid],
+        )
+        if cur.rowcount == 0:
+            return False
+    return True

@@ -6,7 +6,6 @@ Encryption keys are generated at runtime and never printed or committed.
 """
 import os
 import uuid
-from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 from django.db import connection
@@ -33,6 +32,9 @@ FAKE_LEGAL_NAME = 'Demo Test Seller'
 FAKE_ADMIN_REASON = 'identity and IBAN checked by test admin'
 
 
+FAKE_PASSWORD = 'Wallet-Fake-Pass-2026!'
+
+
 def make_user(phone, roles=()):
     now = timezone.now()
     with connection.cursor() as cur:
@@ -48,7 +50,10 @@ def make_user(phone, roles=()):
                 "VALUES(%s,%s,'active',%s) ON CONFLICT DO NOTHING",
                 [uid, role, now],
             )
-    return User.objects.get(id=uid)
+    user = User.objects.get(id=uid)
+    user.set_password(FAKE_PASSWORD)
+    user.save(update_fields=['password'])
+    return user
 
 
 def valid_iban(seed='0123456789012345678901'):
@@ -195,19 +200,14 @@ class WalletTestCaseBase(TestCase):
         client.force_login(user)
         return client
 
-    def login_with_otp(self, phone, code='135790', ip='127.0.0.1'):
-        """Log a real user in through the actual OTP request/verify views."""
+    def login_with_password(self, phone, password=FAKE_PASSWORD, ip='127.0.0.1'):
+        """Log a real user in through the actual phone + password login view."""
         client = Client()
-        with patch('accounts.otp.generate_code', return_value=code):
-            response = client.post(
-                '/accounts/otp/request/', {'phone': phone}, REMOTE_ADDR=ip
-            )
-            self.assertEqual(response.status_code, 200)
-            response = client.post(
-                '/accounts/otp/verify/',
-                {'phone': phone, 'code': code},
-                REMOTE_ADDR=ip,
-            )
+        response = client.post(
+            '/accounts/login/',
+            {'phone': phone, 'password': password},
+            REMOTE_ADDR=ip,
+        )
         self.assertEqual(response.status_code, 302)
         return client
 

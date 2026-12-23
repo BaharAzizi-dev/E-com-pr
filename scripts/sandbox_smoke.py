@@ -247,7 +247,7 @@ def journey():
 
     admin = login_with_password(ADMIN_PHONE, DEMO_PASSWORD)
     expect(User.objects.filter(phone=ADMIN_PHONE).exists(), 'seeded admin missing')
-    expect(Category.objects.filter(name='Handmade', is_active=True).exists(), 'Handmade category missing')
+    expect(Category.objects.filter(name='صنایع دستی', is_active=True).exists(), 'صنایع دستی category missing')
     snapshot('setup')
     print('SETUP OK: admin logged in with phone + password; seeded categories/products present')
 
@@ -276,7 +276,7 @@ def journey():
     expect(seller_user.status == 'active', 'new seller account is not active')
     apply_page = seller.get('/sell/apply/')
     expect(apply_page.status_code == 200, f'/sell/apply/ returned {apply_page.status_code}')
-    hand = Category.objects.get(name='Handmade', is_active=True)
+    hand = Category.objects.get(name='صنایع دستی', is_active=True)
     applied = csrf_post(
         seller,
         '/sell/apply/',

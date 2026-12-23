@@ -22,10 +22,19 @@
     {% empty %}—{% endfor %}
   </p>
   <p>تاریخ عضویت: {{ profile_user.created_at|jalali }}</p>
+</section>
+
+<section aria-labelledby="security-heading" id="account-security">
+  <h2 id="security-heading">امنیت</h2>
   <p><a href="{% url 'password_change' %}">تغییر رمز عبور</a></p>
   {% if demo_mode %}
   <p><a href="{% url 'otp_request' %}">تأیید شماره موبایل (فقط حالت نمایشی)</a></p>
   {% endif %}
+  <form method="post" action="{% url 'logout_all_devices' %}">
+    {% csrf_token %}
+    <p><small>خروج از همهٔ دستگاه‌ها همهٔ نشست‌های فعال این حساب را روی همهٔ دستگاه‌ها می‌بندد.</small></p>
+    <button type="submit" class="btn-secondary">خروج از همه دستگاه‌ها</button>
+  </form>
 </section>
 
 <section aria-labelledby="orders-heading">

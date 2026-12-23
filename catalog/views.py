@@ -400,7 +400,9 @@ def seller_room_consent(request):
     label = request.POST.get('public_room_label', '')
     if action == 'show':
         show = True
-    elif action == 'anonymous':
+    elif action in ('anonymous', 'dismiss'):
+        # Closing the modal, choosing "stay anonymous" or "don't show again"
+        # all persist an explicit anonymous choice so the modal never returns.
         show = False
     else:
         show = request.POST.get('show_public_room') in ('1', 'on', 'true', 'True')
@@ -416,7 +418,10 @@ def seller_room_consent(request):
         except ServiceError as e:
             messages.error(request, str(e))
         else:
-            messages.success(request, 'تنظیم نمایش مکان عمومی ذخیره شد.')
+            if action == 'dismiss':
+                messages.success(request, 'باشه؛ این پیشنهاد دیگر نمایش داده نمی‌شود.')
+            else:
+                messages.success(request, 'تنظیم نمایش مکان عمومی ذخیره شد.')
         return redirect(_safe_next(request, 'seller_store'))
     # No store yet (the create-store pop-up): keep the choice for creation.
     label_clean = normalize_digits(label or '').strip()
@@ -435,6 +440,8 @@ def seller_room_consent(request):
         after_state={'show_public_room': bool(show), 'public_room_label': label_clean},
         ip=get_client_ip(request),
     )
+    if action == 'dismiss':
+        messages.success(request, 'باشه؛ این پیشنهاد دیگر نمایش داده نمی‌شود.')
     return redirect(_safe_next(request, 'seller_store'))
 
 

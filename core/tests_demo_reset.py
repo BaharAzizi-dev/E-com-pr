@@ -261,7 +261,7 @@ class DemoResetTests(TestCase):
         self.seed()
         baseline = self.snapshot()
         self.assertEqual(baseline['counts']['app_user'], 8)
-        self.assertEqual(baseline['counts']['category'], 4)
+        self.assertEqual(baseline['counts']['category'], 5)
         self.assertEqual(baseline['counts']['product'], 8)
         self.assertEqual(baseline['profiles'][-1][1], 'pending_review')
         self.assertGreater(baseline['sellers'][SELLER_PHONE]['available'], 500_000)

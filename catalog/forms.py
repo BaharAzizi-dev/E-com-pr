@@ -5,7 +5,12 @@ from catalog.models import Category
 
 class SellerApplicationForm(forms.Form):
     store_name = forms.CharField(max_length=200, label='نام فروشگاه')
-    description = forms.CharField(required=False, widget=forms.Textarea, label='توضیحات')
+    description = forms.CharField(
+        required=False,
+        widget=forms.Textarea,
+        label='توضیحات (اختیاری)',
+        help_text='اگر دستهٔ «سایر» را انتخاب کردید، لطفاً در اینجا کسب‌وکارتان را کوتاه توضیح دهید؛ این فیلد در هر حال اختیاری است.',
+    )
     activity_category = forms.ChoiceField(label='دسته‌بندی فعالیت')
     dorm_building = forms.CharField(max_length=100, label='خوابگاه/ساختمان')
     terms_accepted = forms.BooleanField(label='پذیرش شرایط')

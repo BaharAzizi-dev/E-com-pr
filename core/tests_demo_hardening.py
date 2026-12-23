@@ -185,7 +185,7 @@ class DemoHardeningBase(TestCase):
 
     def assert_fresh_seed(self):
         self.assertEqual(User.objects.count(), 8)
-        self.assertEqual(Category.objects.count(), 4)
+        self.assertEqual(Category.objects.count(), 5)
         self.assertEqual(Product.objects.count(), 8)
         self.assertEqual(Order.objects.count(), 1)
         self.assertEqual(PayoutRequest.objects.count(), 0)
@@ -543,7 +543,7 @@ class ConcurrentAdminResetTests(TransactionTestCase):
         self.assertIn(302, codes)
         self.assertTrue(set(codes) <= {302, 404}, codes)
         self.assertEqual(User.objects.count(), 8)
-        self.assertEqual(Category.objects.count(), 4)
+        self.assertEqual(Category.objects.count(), 5)
         self.assertEqual(Product.objects.count(), 8)
         self.assertEqual(Order.objects.count(), 1)
         self.assertEqual(PayoutRequest.objects.count(), 0)

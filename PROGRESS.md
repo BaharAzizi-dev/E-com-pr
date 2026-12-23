@@ -2042,3 +2042,12 @@ state from overlapping runs, not a code defect. I did not reproduce it again.
   form error.
 - Phase 3+ (cart, reservation, payments, ledger, jobs, fulfilment, refunds,
   wallet/payouts, reports) remains not started. G2/G3/G4 are not met.
+
+## UX usability fixes — Phase A (2026-12-24, branch `feat/ux-fixes`)
+
+- Persian categories: data migration `catalog/0002_persian_categories.py` renames only the four old English seed names (`Cosmetics`, `Food`, `Clothing`, `Handmade` → `آرایشی و بهداشتی`, `خوراکی و شیرینی`, `پوشاک`, `صنایع دستی`); no rows created by the migration. `seed_demo` now seeds those four plus `سایر` (sort 50); seller application description is labelled optional with a hint for «سایر» and may stay blank.
+- Single «خروج» POST button in the header; «خروج از همه دستگاه‌ها» moved to My account under «امنیت» (`#account-security`).
+- CSS hierarchy: filled orange primary (`button[type=submit]`, `.btn-primary`), outlined secondary (`.btn-secondary`), quiet text actions (`.btn-quiet`), plain nav links with hover/current underline and neutral category chips (no permanently selected pills/rotation).
+- Room pop-up: shown only to sellers with no recorded choice; added «دیگه نشون نده» (`action=dismiss`), still default anonymous on close/Escape, persists `room_consent_prompted=True`. Root cause of reappearing pop-up: every GET under `/sell/` re-evaluated `store.room_consent_prompted` and there was no explicit server-side “don’t show again” choice/state; any path that did not commit that flag (including a dismissed/no-store session or a store created outside the modal) re-rendered the modal. Now every close/dismiss/anonymous path commits the prompt state (and the no-store session choice is consumed on store creation).
+- Tests: new `core/tests_ux_phase_a.py` (5 tests); legitimate seed-count expectations updated 4→5 categories in `core/tests_seed.py`, `core/tests_demo_hardening.py`, `core/tests_demo_reset.py`, `core/tests_demo_walkthrough.py`; `scripts/sandbox_smoke.py` uses `صنایع دستی`.
+- Five checks (sequential, 2026-12-24, final tree of Phase A): `pytest -q -s` → **513 passed, 1 warning, 494 subtests passed in 201.06s**; `manage.py test` → **Ran 513 tests in 186.428s, OK** (`T-02 100/100`, `AC-03 20/20`, cold start total 36.66s); `ruff check .` → **All checks passed!**; `manage.py check` → **System check identified no issues (0 silenced).**; `makemigrations --check --dry-run` → **No changes detected**.

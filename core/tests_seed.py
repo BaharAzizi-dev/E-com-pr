@@ -15,7 +15,7 @@ ADMIN_PHONES = ('09000000000', '09000000009')
 BUYER_PHONES = ('09000000001', '09000000002', '09000000003')
 SELLER_PHONES = ('09000000011', '09000000012')
 PENDING_SELLER_PHONE = '09000000013'
-CATEGORY_NAMES = {'Cosmetics', 'Food', 'Clothing', 'Handmade'}
+CATEGORY_NAMES = {'آرایشی و بهداشتی', 'خوراکی و شیرینی', 'پوشاک', 'صنایع دستی', 'سایر'}
 
 
 @override_settings(PAYMENT_MODE='mock')

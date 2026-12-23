@@ -117,37 +117,39 @@ p { margin: 0.55rem 0; }
   padding: 0.2rem 0.7rem;
   border: var(--border-thin);
   border-radius: 999px;
-  background: var(--pink);
-  color: var(--ink);
-  text-decoration: none;
-  font-size: 0.82rem;
-  font-weight: 700;
-  box-shadow: 1px 1px 0 var(--ink);
-  transform: rotate(-1deg);
-}
-.chip:nth-child(even) { background: var(--mint); transform: rotate(1deg); }
-.chip:nth-child(3n) { background: var(--yellow); }
-.chip:hover { background: var(--orange); color: #fff; }
-
-.nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; justify-content: flex-end; min-width: 0; }
-.nav-links form { margin: 0; }
-.nav-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 0.28rem 0.65rem;
-  border: var(--border-thin);
-  border-radius: 999px;
   background: #fff;
   color: var(--ink);
   text-decoration: none;
   font-size: 0.82rem;
   font-weight: 700;
-  white-space: nowrap;
+  box-shadow: none;
 }
-.nav-pill:hover { background: var(--cream-deep); }
-.nav-pill.seller-cta { background: var(--orange); color: #fff; }
-.nav-pill.seller-cta:hover { background: var(--orange-dark); }
+.chip:hover, .chip[aria-current="page"] { background: var(--cream-deep); border-color: var(--orange-dark); color: var(--orange-dark); }
+
+.nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.85rem; justify-content: flex-end; min-width: 0; }
+.nav-links form { margin: 0; }
+a.nav-pill, button.nav-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.25rem 0.1rem;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 0.88rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
+a.nav-pill:hover, button.nav-pill:hover { background: transparent; color: var(--orange-dark); border-bottom-color: var(--orange-dark); }
+a.nav-pill[aria-current="page"], button.nav-pill[aria-current="page"] { border-bottom-color: var(--orange); color: var(--orange-dark); }
+a.nav-pill.seller-cta, button.nav-pill.seller-cta { color: var(--orange-dark); background: transparent; }
+a.nav-pill.seller-cta { border: var(--border-thin); border-radius: 999px; padding: 0.25rem 0.7rem; }
+a.nav-pill.seller-cta:hover { background: var(--cream-deep); border-bottom-color: var(--ink); }
 .count-badge {
   display: inline-flex;
   align-items: center;
@@ -163,7 +165,8 @@ p { margin: 0.55rem 0; }
   line-height: 1;
 }
 
-/* Generic controls */
+/* Generic controls: primary is the one filled orange action; secondary
+   controls are outlined; quiet actions have no fill. */
 button, input[type="submit"], .btn {
   display: inline-flex;
   align-items: center;
@@ -172,7 +175,7 @@ button, input[type="submit"], .btn {
   font: inherit;
   font-weight: 700;
   color: var(--ink);
-  background: var(--yellow);
+  background: #fff;
   border: var(--border-thin);
   border-radius: var(--radius-sm);
   padding: 0.45rem 0.95rem;
@@ -181,11 +184,24 @@ button, input[type="submit"], .btn {
   text-decoration: none;
   max-width: 100%;
 }
-button:hover, input[type="submit"]:hover, .btn:hover { background: #ffd35a; }
+button:hover, input[type="submit"]:hover, .btn:hover { background: var(--cream-deep); }
 button:active, .btn:active { transform: translate(2px, 2px); box-shadow: none; }
-button[type="submit"], .btn-primary { background: var(--orange); color: #fff; }
-button[type="submit"]:hover, .btn-primary:hover { background: var(--orange-dark); }
-.btn-secondary { background: #fff; }
+button[type="submit"], input[type="submit"], .btn-primary { background: var(--orange); color: #fff; }
+button[type="submit"]:hover, input[type="submit"]:hover, .btn-primary:hover { background: var(--orange-dark); }
+button.btn-secondary, input.btn-secondary, .btn-secondary {
+  background: #fff;
+  color: var(--orange-dark);
+  border-color: var(--orange-dark);
+  box-shadow: none;
+}
+button.btn-secondary:hover, .btn-secondary:hover { background: var(--cream-deep); }
+button.btn-quiet, .btn-quiet, button.modal-close {
+  background: transparent;
+  color: var(--ink);
+  border-color: transparent;
+  box-shadow: none;
+}
+button.btn-quiet:hover, .btn-quiet:hover { background: var(--cream-deep); border-color: var(--ink); }
 button:disabled { opacity: 0.65; cursor: not-allowed; }
 
 input, select, textarea {
@@ -482,6 +498,7 @@ details summary { cursor: pointer; font-weight: 700; }
   padding: 0;
   border-radius: 50%;
   background: #fff;
+  border: var(--border-thin);
   font-size: 1.2rem;
   line-height: 1;
 }

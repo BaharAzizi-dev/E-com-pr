@@ -344,7 +344,7 @@ class Prd127DemoWalkthroughTests(TestCase):
         self.assertEqual(reset.status_code, 200)
         self.assertContains(reset, 'داده‌های نمایشی بازنشانی')
         self.assertEqual(User.objects.count(), 8)
-        self.assertEqual(Category.objects.count(), 4)
+        self.assertEqual(Category.objects.count(), 5)
         self.assertEqual(Product.objects.count(), 8)
         self.assertEqual(Order.objects.count(), 1)
         self.assertEqual(PayoutRequest.objects.count(), 0)

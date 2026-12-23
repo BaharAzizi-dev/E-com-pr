@@ -7,7 +7,9 @@
 <p>درخواستی ثبت نشده است.</p>
 <p><a href="{% url 'seller_apply' %}">ثبت درخواست</a></p>
 {% else %}
-<p>وضعیت: {{ profile.review_status }}</p>
+<p>وضعیت:
+  {% if profile.review_status == 'approved' %}تأییدشده{% elif profile.review_status == 'pending_review' %}در انتظار بررسی{% elif profile.review_status == 'rejected' %}ردشده{% else %}{{ profile.review_status }}{% endif %}
+</p>
 <p>تاریخ ثبت: {{ profile.created_at|jalali }}</p>
 {% if profile.review_status == 'rejected' and profile.review_reason %}
 <p>دلیل رد: {{ profile.review_reason|escape }}</p>

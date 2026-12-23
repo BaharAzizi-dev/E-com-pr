@@ -53,7 +53,7 @@ SELLERS = (
         'phone': '09000000011',
         'display_name': 'فروشنده نمایشی ۱',
         'store_name': 'Glow Room',
-        'category': 'Cosmetics',
+        'category': 'آرایشی و بهداشتی',
         'dorm_building': 'خوابگاه نمایشی ۱ (داده ساختگی)',
         'description': 'فروشگاه نمایشی محصولات آرایشی و بهداشتی.',
         'delivery_instructions': 'تحویل در ورودی خوابگاه نمایشی ۱.',
@@ -67,7 +67,7 @@ SELLERS = (
         'phone': '09000000012',
         'display_name': 'فروشنده نمایشی ۲',
         'store_name': 'Midnight Bites',
-        'category': 'Food',
+        'category': 'خوراکی و شیرینی',
         'dorm_building': 'خوابگاه نمایشی ۲ (داده ساختگی)',
         'description': 'فروشگاه نمایشی خوراکی و شیرینی خانگی.',
         'delivery_instructions': 'تحویل در لابی خوابگاه نمایشی ۲.',
@@ -83,23 +83,24 @@ PENDING_SELLER = {
     'phone': '09000000013',
     'display_name': 'فروشنده نمایشی ۳ (در انتظار تأیید)',
     'store_name': 'Pending Demo Store',
-    'category': 'Handmade',
+    'category': 'صنایع دستی',
     'dorm_building': 'خوابگاه نمایشی ۳ (داده ساختگی)',
     'description': 'درخواست نمایشی برای صفحهٔ تأیید مدیر.',
 }
 
 CATEGORIES = (
-    ('Cosmetics', 10),
-    ('Food', 20),
-    ('Clothing', 30),
-    ('Handmade', 40),
+    ('آرایشی و بهداشتی', 10),
+    ('خوراکی و شیرینی', 20),
+    ('پوشاک', 30),
+    ('صنایع دستی', 40),
+    ('سایر', 50),
 )
 
 PRODUCTS = (
     {
         'seller': '09000000011',
         'name': 'کرم مرطوب‌کننده گلاب',
-        'category': 'Cosmetics',
+        'category': 'آرایشی و بهداشتی',
         'price': 450_000,
         'stock': 12,
         'active': True,
@@ -110,7 +111,7 @@ PRODUCTS = (
     {
         'seller': '09000000011',
         'name': 'روغن آرگان مو',
-        'category': 'Cosmetics',
+        'category': 'آرایشی و بهداشتی',
         'price': 320_000,
         'stock': 7,
         'active': True,
@@ -121,7 +122,7 @@ PRODUCTS = (
     {
         'seller': '09000000011',
         'name': 'رژ لب مات',
-        'category': 'Cosmetics',
+        'category': 'آرایشی و بهداشتی',
         'price': 180_000,
         'stock': 20,
         'active': True,
@@ -132,7 +133,7 @@ PRODUCTS = (
     {
         'seller': '09000000011',
         'name': 'Last Item Demo',
-        'category': 'Cosmetics',
+        'category': 'آرایشی و بهداشتی',
         'price': 990_000,
         'stock': 1,
         'active': True,
@@ -143,7 +144,7 @@ PRODUCTS = (
     {
         'seller': '09000000012',
         'name': 'کیک شکلاتی خانگی',
-        'category': 'Food',
+        'category': 'خوراکی و شیرینی',
         'price': 150_000,
         'stock': 8,
         'active': True,
@@ -154,7 +155,7 @@ PRODUCTS = (
     {
         'seller': '09000000012',
         'name': 'کوکی جو دوسر',
-        'category': 'Food',
+        'category': 'خوراکی و شیرینی',
         'price': 90_000,
         'stock': 15,
         'active': True,
@@ -165,7 +166,7 @@ PRODUCTS = (
     {
         'seller': '09000000012',
         'name': 'نوشیدنی لیمو (ناموجود)',
-        'category': 'Food',
+        'category': 'خوراکی و شیرینی',
         'price': 60_000,
         'stock': 0,
         'active': True,
@@ -176,7 +177,7 @@ PRODUCTS = (
     {
         'seller': '09000000012',
         'name': 'بستهٔ تست غیرفعال',
-        'category': 'Food',
+        'category': 'خوراکی و شیرینی',
         'price': 120_000,
         'stock': 5,
         'active': False,

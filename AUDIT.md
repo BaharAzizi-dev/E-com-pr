@@ -1335,3 +1335,137 @@ search/add-to-cart, 19 pages at phone/desktop widths).
   demo-reset test (second admin tab stays signed in after reset) keeps its
   documented behavior; explicit revocation handles other-session logout on
   password change/reset.
+
+---
+
+## UI redesign, opt-in room label and in-app notifications audit - 2026-12-23 (branch `feat/ui-redesign-notifications`)
+
+### What was built
+
+- **Schema (unmanaged tables):** `core/migrations/0006_store_product_ui_fields.py`
+  added `store.public_room_label`, `show_public_room` (default false),
+  `room_consent_prompted`, `product.unit` and `product.badge`;
+  `core/migrations/0007_notification_in_app_fields.py` added
+  `notification.event_key`, `message`, `link` and the unique index on
+  `(user_id, event_key)`; matching definitions are in `core/sql/schema.sql`.
+  `core/demo_reset.py` includes `notification` in its reset/delete order.
+- **Features 1–6:** `catalog/discovery.py` computes completed-order counts,
+  weekly best sellers, badges/stock labels and a cached privacy-safe live feed;
+  `catalog/views.py`/`urls.py` implement one-row home pagination, the
+  `/products/more/` HTML fragment with `X-Has-More`/`X-Next-Page`, `?page=N`
+  fallback and the seller consent endpoint; `catalog/services.py`/`forms.py`
+  save unit/badge/consent and audit every consent change. Templates:
+  `_product_card.html`, `_product_cards_fragment.html`, `home.html`,
+  `product_detail.html`, `category_detail.html`, `search.html`,
+  `seller_store.html`, `accounts/profile.html`.
+- **Feature 7:** `core/notifications.py` provides one idempotent `notify` service
+  (`ON CONFLICT (user_id, event_key) DO NOTHING`, nested transaction/savepoint
+  so notification failures never break money/order flows), reminder/SLA
+  helpers, and event hooks only call that service from existing paths.
+  `core/notification_messages.py` holds every wording; `core/notification_views.py`
+  and `templates/notifications.html` provide own-only list/mark-read/open
+  actions; `core/context_processors.py` supplies header counts/roles/nav chips.
+  The legacy payout-details INSERT in `wallet/services.py` is unchanged and
+  keeps NULL `event_key`; tested.
+- **Feature 8:** `static/css/theme.css` is the single variable-based stylesheet
+  (self-hosted Vazirmatn kept, no CDN/new package); `static/js/site.js` adds
+  progressive enhancements (double-submit guard, fetch show-more, modal
+  Escape/close→anonymous); `templates/base.html` has the specified header/CTA
+  and accessible labels. Login, signup, change password, reset, OTP, My account,
+  notifications and all existing catalog/cart/checkout/payment/order/seller/
+  wallet/admin pages extend the shared base theme.
+- **Seed/demo:** `seed_demo` is idempotent, reuses one password hash per run,
+  adds fake units/badges, one consenting seller (`09000000011`, `اتاق ۳۰۲`) and
+  one unprompted/non-consenting seller (`09000000012`), and creates the sample
+  order/notifications/live-feed data.
+- **New tests:** `catalog/tests_ui_features.py` (features 1–6) and
+  `core/tests_notifications.py` (feature 7, event hooks, DB unique index,
+  ownership 404s, reminders/SLA, safe wording/XSS).
+
+### Existing test changes (none deleted/weakened; reasons)
+
+1. `orders/tests_checkout.py`, `payments/tests_callback.py`,
+   `payments/tests_mock_gateway.py`: "no card fields / only hidden inputs" tests
+   now ignore exactly the new visible site-wide header search input
+   `id="home-search"`; every other input must still be `type="hidden"` and all
+   no-card markers remain enforced. This is a legitimate expected UI change
+   (the redesigned header has a visible search box on every page).
+2. `core/tests_demo_hardening.py`: the cold-start HTTP demo test fetches
+   `/?page=2` instead of `/` to reach the older seeded moisturizer because the
+   redesigned home intentionally shows one row first; timeout/retry/reset logic
+   was not changed.
+3. `orders/tests_fulfilment_concurrency.py`, `payments/tests_jobs_concurrency.py`,
+   `refunds/tests_concurrency.py`, `wallet/tests_concurrency.py`,
+   `inventory/tests_concurrency.py`: cleanup table lists now include
+   `notification` before `app_user`, because committed notification rows now
+   reference `app_user`; without this the concurrency suites failed at cleanup
+   with a foreign-key error. No assertions or concurrency behavior were changed.
+4. `core/browser_checks.py`: login helper now clicks the login form's submit
+   button specifically (`form[action="/accounts/login/"] button[type=submit]`)
+   because the new header adds an earlier search submit button on the same page;
+   keyboard login assertions still prove Enter submits the password form. The
+   new redesign browser test was added; existing browser checks were not removed.
+
+### Security/privacy review
+
+- All new user text (product/store names, unit, badge, room label, notification
+  messages) is escaped in templates; tests cover `<b>`/`<script>`/`javascript:`
+  payloads. Notification links are validated server-side (only local paths
+  allowed for `next` and `open` redirects).
+- Public surfaces never read buyer name/phone/room; the live feed caches only
+  completed order ids/product names/store ids/times and reads seller consent
+  fresh on every render. The private dorm/building field remains admin-only.
+- Notification pages/actions are login-required and owner-filtered; cross-user
+  mark-read/open returns 404 and does not mutate the row. No phone numbers,
+  IBANs, amounts of other people, passwords or reset links are in notification
+  texts (asserted by tests).
+- No authentication, payment, ledger, refund, wallet, reservation or order-state
+  logic was changed; hooks only call `core.notifications`.
+
+### Fix loops (root-cause fixes, no test weakening)
+
+- First full pytest after backend/UI work: 11 failures (3 new header search
+  assertions, 1 home pagination cold-start, 6 concurrency cleanup FK errors).
+  Fixed the legitimate test expectations above and added `notification` to
+  cleanup lists; rerun passed.
+- New feature tests initially failed on: a missing `cancel_reason`/`cancelled_by`
+  check constraint in test order rows, Persian-digit unread count rendering,
+  and a payout failure test using the wrong transition order; fixed test data
+  and moved unread counts to integer + `|rials` template rendering (also fixes
+  the "0 unread" truthiness bug for mark-all-read).
+- Ruff failures in new tests/browser checks were fixed (imports/unused/f-string).
+- Browser login failed because the broad submit-button selector picked the new
+  header search button; scoped it to the login form.
+- Browser layout checks found a header overlap/covered-search-button problem on
+  phone and dense seller/admin headers; fixed by constraining the nav grid
+  column (`minmax(0, 420px)`) and stacking logo/search/nav in a single column
+  with horizontally scrollable nav pills below 900px.
+- New redesign browser test initially expected 7 seeded cards but only 6 are
+  active; now computes the active in-stock total. It also expected 1 unread but
+  the seeded completed order already creates buyer notifications; now compares
+  to the real DB unread count.
+- Sandbox smoke initially expected the old home markup/seed summary; updated to
+  check show-more, unit/badge, consent pop-up/label, notifications and consent
+  live-feed wording; final run printed `SANDBOX SMOKE: PASS`.
+- Existing browser checks: after the selector fix, 5/5 passed; then the new
+  redesign browser test passed; final combined run 6/6 passed.
+
+### Assets / mockup honesty
+
+- `docs/design/mockup.png` is missing; only `docs/design/mockup.jpeg` exists.
+- `static/img/brand/logo.png`, `mascot.png`, `wordmark.png` and
+  `static/img/favicon.png` are RGBA images with transparent corners and no
+  opaque white halo/checkerboard pixels on pixel inspection. The favicon exists
+  and is served from `static/img/favicon.png`.
+- Mockup claims not true for this system: star ratings (not built) and the
+  "۷٬۰۰۰ دانشجو" social-proof number (not implemented). The hero pill
+  "پرداخت امن آنلاین از طریق سایت" is kept as required but the demo uses only
+  the mock gateway; no real payment provider is connected.
+
+### Verification and remaining limits
+
+- Five checks and browser/smoke results are recorded with real output in
+  `PROGRESS.md`; screenshots are in `docs/design/screens/`.
+- No git remote/gh: no push/PR possible. Manual G4 rehearsal, real SMS/OTP
+  provider, live payment adapter, public store page/new store URL and ratings
+  remain not built/blocked as documented.

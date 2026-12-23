@@ -971,3 +971,83 @@ Assumes about 12 weeks and 3–4 people; adjust milestones to your calendar. Bui
 ---
 
 *End of document. v0.4 is ready for building the Demo Mode MVP. Before Live Mode, close OD-14 and OD-15 and confirm the PV items in Appendix A.*
+
+---
+
+## Addendum: UI redesign, opt-in room label and in-app notifications (2026-12-23)
+
+Status: implemented on branch `feat/ui-redesign-notifications`. Every number and
+result in this addendum comes from a check observed on 2026-12-23.
+
+### Dated divergences / reversals
+
+- **PRV-01 room exception (2026-12-23).** The existing private
+  `seller_profile.dorm_building` field is unchanged and remains hidden from
+  everyone except admins. A separate optional `store.public_room_label`
+  (max 30 characters, Persian/Arabic digits normalized) and
+  `store.show_public_room` consent flag (default **OFF**) were added. Only when
+  consent is explicitly ON may the label appear on product cards, product
+  detail, category/search store listings and the live orders feed. Turning
+  consent OFF hides it immediately, including from the cached feed. Buyers'
+  names, phones and rooms are never shown publicly; this label is the only
+  explicit exception to PRV-01.
+- **Ratings excluded (2026-12-23).** No rating/star system was built. Product
+  cards and product detail show the real number of completed orders per store
+  (hidden at 0, no stars), as decided.
+- **F-20 notifications promoted (2026-12-23).** In-app notifications are now
+  delivered (in-app only, no SMS). The list of event texts is centralised in
+  `core/notification_messages.py`. Duplicates are blocked by PostgreSQL
+  `UNIQUE(user_id, event_key)` plus `ON CONFLICT DO NOTHING`; the legacy
+  payout-details insert keeps working with a NULL `event_key`. Reminder and
+  75%-SLA-warning notifications are computed from the existing scheduler job
+  (single scheduler process).
+- **Pages decision (2026-12-23, Option A).** No public store page or new store
+  URL was added. Store name, completed-order count and consent-gated room label
+  are shown on existing product cards, product detail next to the store name,
+  and category/search store listings. `/sell/store/` and `/account/` remain
+  seller management/consent pages. Notifications live at `/notifications/`
+  with mark-as-read and mark-all-read actions. All pages listed in Section 9.2
+  plus login, signup, change password, admin reset, OTP verification, My account
+  and notifications were restyled with `static/css/theme.css` (CSS variables,
+  self-hosted Vazirmatn only, no external CDN/font/package).
+- **Home pagination (2026-12-23).** The home page now renders one row of four
+  active in-stock products first. The "نمایش بیشتر" button fetches
+  `/products/more/?page=N` (HTML fragment, `X-Has-More`/`X-Next-Page` headers)
+  without a page reload and disappears at the end; without JavaScript the same
+  link works as `?page=N`.
+
+### Schema / unmanaged-table handling
+
+- `core/migrations/0006_store_product_ui_fields.py` (Step 0) added store/product
+  UI columns; `core/migrations/0007_notification_in_app_fields.py` adds
+  `notification.event_key`, `message`, `link` and the unique index. Both use the
+  existing `SeparateDatabaseAndState` + `ADD COLUMN IF NOT EXISTS` pattern for
+  this project's unmanaged models (`managed = False`); `core/sql/schema.sql`
+  carries the same columns/indexes. `Notification` remains unmanaged.
+- `core/demo_reset.py` already includes the `notification` table in its table
+  and delete lists so demo reset remains FK-safe. Concurrency test cleanup lists
+  were extended with `notification` for the same reason.
+
+### Reference files / honesty notes
+
+- `docs/design/mockup.png` is **missing** from the repo; only
+  `docs/design/mockup.jpeg` exists and was used. All three brand PNGs
+  (`static/img/brand/logo.png`, `mascot.png`, `wordmark.png`) and
+  `static/img/favicon.png` exist; all four are RGBA with transparent corners,
+  zero opaque light border pixels, and no opaque white halo or fake checkerboard
+  background. The header uses the full logo on desktop and the mascot on narrow
+  phones (self-hosted Vazirmatn kept).
+- Mockup claims that are **not true** for this system: the rating/star scores
+  and the "۷٬۰۰۰ دانشجو" social-proof number are not built and were not
+  implemented. The hero pill text "پرداخت امن آنلاین از طریق سایت" was kept as
+  requested, but in this demo payment goes through the built-in **mock gateway**
+  (`/mock-gateway/`) only; there is no real bank/PSP payment.
+- The mockup's live-feed/sidebar content is represented from real completed
+  orders; if there are no completed orders the live feed / best-sellers section
+  stays empty/hidden rather than inventing activity.
+
+### Verification recorded on 2026-12-23
+
+- Focused feature tests: `catalog/tests_ui_features.py` (features 1–6) and
+  `core/tests_notifications.py` (feature 7); full five checks and browser/smoke
+  results are recorded in `PROGRESS.md` and `AUDIT.md`.

@@ -520,4 +520,20 @@ unticked.*
 - [ ] Real adapter in sandbox first; mock kept for tests only — **BLOCKED BY Phase 4** (no adapter exists).
 - [ ] Real SMS provider; live timers restored — **not started**: only the mock SMS/dev-inbox adapter exists.
 - [ ] Minimum order and commission rechecked against the real tariff — **outside the repo; the seed uses 500 bps and 100,000 rial, which are design values, not verified market values.**
-- [ ] Pilot T-31: one real payment, one refund, one payout, all matched across gateway panel, ledger and bank — **BLOCKED BY Phase 4–8**.
+- [ ] Pilot T-31: one real payment, one refund, one payout, all matched across gateway panel, ledger and bank - **BLOCKED BY Phase 4-8**.
+
+## UI redesign and in-app notifications (2026-12-23, branch `feat/ui-redesign-notifications`)
+
+Evidence for this section comes from the real commands run on 2026-12-23;
+exact outputs are in `PROGRESS.md` and `AUDIT.md`.
+
+- [x] **1. Home "show more":** first row of 4 active/in-stock products; "نمایش بیشتر" fetches `/products/more/?page=N` without reload and disappears at the end; `?page=N` works without JavaScript. Tests: `catalog/tests_ui_features.py::HomeShowMoreTests`; browser: `core/browser_checks.py::...test_redesign_home_more_consent_modal_bell_login_and_my_account`.
+- [x] **2. Real completed-order counts:** shown under store name as "N سفارش" from completed orders, hidden at 0, no stars/ratings. Tests: `catalog/tests_ui_features.py::StoreStatsAndBestSellersTests::test_completed_order_count_hidden_at_zero_and_never_stars`.
+- [x] **3. Best sellers this week:** top stores by completed orders in last 7 days from real data, hidden when empty. Tests: `StoreStatsAndBestSellersTests::test_best_sellers_this_week_real_completed_only` and `test_best_sellers_section_hidden_when_empty`.
+- [x] **4. Product unit and badge:** optional `unit` (max 15) and `badge` (max 20) fields in seller form/service; automatic "تنها N تا مونده" badge under stock 5; all text escaped. Schema: migration `0006_store_product_ui_fields.py`; tests: `ProductUnitBadgeTests`.
+- [x] **5. Consent-gated public room label:** private `dorm_building` unchanged/hidden; optional store label max 30 with normalized digits and default-OFF consent; first-visit keyboard-accessible modal with «باشه، نمایش بده» / «نه، ناشناس بمونم», default anonymous on Escape/close; editable on `/sell/store/`, status shown on `/account/`; every change audited; OFF hides label immediately even from cached feed. Tests: `PublicRoomConsentTests`; browser screenshots `docs/design/screens/desktop-room-popup.png`, `phone-room-popup.png`.
+- [x] **6. Live orders feed:** latest 5 completed orders only, newest first, product + Persian relative time, consent-on label or anonymous phrase, short cache with fresh consent read, no buyer info. Tests: `LiveOrdersFeedTests`; home/privacy checks in `core/tests_notifications.py` and browser checks.
+- [x] **7. In-app notifications:** unmanaged `Notification` table + migration `0007_notification_in_app_fields.py` with `UNIQUE(user_id, event_key)`; header bell with unread count; own-only `/notifications/` (404 for others); mark-read/mark-all-read; all buyer/seller/refund/payout/application events and pending-payment reminder + 75% SLA warning; all wording in `core/notification_messages.py`; no sensitive data. Tests: `core/tests_notifications.py`.
+- [x] **8. Site-wide restyle:** one stylesheet `static/css/theme.css` with variables; self-hosted Vazirmatn; new pages `/notifications/` and `/products/more/`; phone+password login/signup/change-password/reset/OTP/My account all restyled without changing auth logic. Browser screenshots in `docs/design/screens/` for home, show more, login, My account, notifications and consent pop-up at desktop and 390px phone widths.
+- [x] **Schema/demo/reset/docs:** `core/sql/schema.sql`, `core/demo_reset.py`, `seed_demo` (fake units/badges, one consenting seller `09000000011` with `اتاق ۳۰۲`, one unprompted/non-consenting seller `09000000012`), `core/browser_checks.py`, `scripts/sandbox_smoke.py`, `PRD.md`, `AUDIT.md`, `PROGRESS.md`, `SANDBOX_WALKTHROUGH.md` updated.
+- [ ] **Not built by design:** ratings/stars, public store page/new store URL (Option A), SMS/email delivery of notifications, real payment gateway. `docs/design/mockup.png` was missing; only `docs/design/mockup.jpeg` exists.

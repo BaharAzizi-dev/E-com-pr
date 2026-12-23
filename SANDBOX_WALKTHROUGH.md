@@ -487,3 +487,83 @@ Click-through limitations:
   (e.g. 5 minutes for S5 reconciliation, ~60 seconds for delayed refunds).
 - Seeded admins are demo mock admins only; two-admin live bootstrap is not
   built. Never switch to `PAYMENT_MODE=live` for this sandbox demo.
+
+## 9. Redesign, room consent and in-app notifications (2026-12-23)
+
+All steps below were exercised on 2026-12-23 by unit tests, focused feature
+tests and real-browser Playwright checks (desktop 1280px and phone 390px); the
+screenshots are in `docs/design/screens/`.
+
+### 9.1 What to look at on the new home page
+
+- Open `/`: you see the cream/orange themed header with the DormBiz logo on the
+  right (mascot only on narrow phones), search + real active-category chips in
+  the middle, and account/bell/cart/seller-CTA on the left (anonymous visitors
+  see login/signup instead). The hero, checkered divider, product cards with
+  unit/badge/room labels, live feed, weekly best sellers and "خودت کسب‌وکار
+  داری؟" card are all rendered from real data.
+- The grid initially shows **one row of 4** active in-stock products. Click
+  **نمایش بیشتر**: the next row is fetched from `/products/more/?page=1` without
+  a page reload and the button disappears when no products remain. With
+  JavaScript disabled the same button is a normal `?page=2` link.
+- Product cards show the store's real completed-order count ("N سفارش", hidden
+  at 0, no stars) and, only when that seller consented, the public room label.
+
+### 9.2 Seller room-consent pop-up
+
+1. Sign in as the seeded non-consenting seller `09000000012` (use the documented
+   obviously fake mock demo password in `PRD.md` section 12.4) and open
+   `/sell/products/`.
+2. The first visit shows the keyboard-accessible modal: choose
+   **باشه، نمایش بده** with a short label (e.g. `اتاق 909`) or **نه، ناشناس
+   بمونم**. Pressing Escape or the close button records the default anonymous
+   choice. Every change writes an audit row.
+3. The choice is editable later on `/sell/store/` and its status is shown on
+   `/account/` (`account-public-room-consent`). The private `dorm_building` field
+   is still never shown publicly. Turning consent off hides the label immediately
+   everywhere, including the cached live feed.
+
+### 9.3 Notifications
+
+- Sign in as a buyer/seller; the header bell **پیام‌ها** shows the unread count
+  and links to `/notifications/`. The page lists only that user's notifications
+  newest first, with **خواندم** (mark one read), **خواندن همه** (mark all read)
+  and links to the relevant order/wallet page.
+- Paying an order creates the real buyer/seller notifications; completing it
+  adds the completion notices and updates the home live feed. Opening another
+  user's notification URL returns 404. Notification wording lives only in
+  `core/notification_messages.py`.
+- Reminder (pending payment near expiry) and 75%-SLA-warning notifications are
+  created by the existing scheduler job; run `run_scheduler` once (never two
+  schedulers) or use **اجرای کارهای زمان‌بندی‌شده همین حالا** on `/demo/controls/`
+  to see them in the demo.
+
+### 9.4 Exact restart commands (PowerShell, from the repo root)
+
+Stop any old `runserver` and `run_scheduler` processes first (Ctrl+C in their
+terminals, or stop the old Python processes for this repo). Then:
+
+```powershell
+.venv\Scripts\python.exe manage.py migrate
+.venv\Scripts\python.exe manage.py seed_demo
+# terminal 1:
+.venv\Scripts\python.exe manage.py runserver
+# terminal 2 (separate terminal, one scheduler only):
+.venv\Scripts\python.exe manage.py run_scheduler
+```
+
+Then open `http://127.0.0.1:8000/` to see the new home page. For the pop-up use
+seller `09000000012` at `/sell/products/`; for notifications sign in as any
+seeded buyer/seller and open `/notifications/` (or click the bell).
+
+### 9.5 Automated checks for this change
+
+- `scripts/sandbox_smoke.py` now also proves the home show-more button/link and
+  fragment headers, the seller consent pop-up + saved label on `/account/`,
+  product unit/badge display, buyer/seller notifications after payment and
+  completion, and the consent-gated live feed, and ended with
+  `SANDBOX SMOKE: PASS` on 2026-12-23.
+- `core/browser_checks.py` has a dedicated redesign test that saves the
+  desktop/phone screenshots into `docs/design/screens/` and checks the consent
+  modal's Escape-to-anonymous behavior, header bell/unread count, login page and
+  My account; the existing five browser checks also pass.

@@ -95,8 +95,58 @@ weaken/skip/delete tests. Run the five checks one at a time, never pytest and
   - `ruff check .` → **All checks passed!**
   - `manage.py check` → **System check identified no issues (0 silenced).**
   - `makemigrations --check --dry-run` → **No changes detected**
-- Next: features 4–5 foundations, then 1–3 and 6, then feature 7 notifications,
-  then feature 8 restyle/demo/browser evidence/docs (see approved plan above).
+### Implementation completed — 2026-12-23 (final tree)
+
+All features 1–8, schema/migrations, seed, tests, browser checks, sandbox smoke
+and docs were implemented. Final five checks were run sequentially on the final
+tree:
+
+- `.venv\Scripts\python.exe -m pytest -q -s` → **509 passed, 1 warning, 494
+  subtests passed in 179.68s (0:02:59)**. The one warning is the expected
+  Pillow `DecompressionBombWarning` in `catalog/tests.py::ImageTests::test_reject_bad_images`.
+  `manage.py test` output included `AC-03 result: 20/20` and `T-02 result:
+  100/100 runs had exactly one winner (PostgreSQL).`
+- `.venv\Scripts\python.exe manage.py test` → **Ran 509 tests in 164.942s,
+  OK**; cold start `migrate=3.58s seed=5.46s server+scheduler=3.21s
+  demo_flow=23.10s total=35.76s`; `AC-03 result: 20/20`; `T-02 result:
+  100/100`.
+- `.venv\Scripts\python.exe -m ruff check .` → **All checks passed!**
+- `.venv\Scripts\python.exe manage.py check` → **System check identified no
+  issues (0 silenced).**
+- `.venv\Scripts\python.exe manage.py makemigrations --check --dry-run` →
+  **No changes detected**
+- Real browser checks: `.venv\Scripts\python.exe -m pytest -q -s
+  core/browser_checks.py` → **6 passed in 108.23s** (Chrome via Playwright;
+  includes the new redesign test at 1280×800 and 390×844 for home/show more,
+  login, notifications bell/page, My account, and the consent pop-up with
+  Escape→anonymous). Screenshots saved under `docs/design/screens/`:
+  `desktop-home.png`, `desktop-home-more.png`, `desktop-login.png`,
+  `desktop-notifications.png`, `desktop-account.png`,
+  `desktop-account-seller.png`, `desktop-room-popup.png` and the matching
+  `phone-*.png` files (13 screenshots total).
+- Sandbox smoke: `.venv\Scripts\python.exe scripts/sandbox_smoke.py` →
+  **SANDBOX SMOKE: PASS** (scratch DB dropped; exercises show-more, unit/badge,
+  consent pop-up + label, notifications after payment/completion, live feed and
+  privacy).
+- Focused proving tests added (34 new tests total): `catalog/tests_ui_features.py`
+  (`HomeShowMoreTests`, `StoreStatsAndBestSellersTests`,
+  `ProductUnitBadgeTests`, `PublicRoomConsentTests`, `LiveOrdersFeedTests`) and
+  `core/tests_notifications.py` (events, idempotency/unique DB index,
+  ownership 404s, mark-read, reminders/SLA, safe wording/XSS). Combined focused
+  run: **34 passed in 6.42s**; final full suite 509 passed includes all of them.
+- Existing test updates (no test deleted/weakened; details in `AUDIT.md`):
+  header search input ignored by no-card-input checks; cold-start test uses
+  `/?page=2` for the older seeded product; concurrency cleanup lists include
+  `notification`; browser login selector scoped to the login form.
+- Assets: all brand PNGs + `static/img/favicon.png` exist with transparent
+  corners, no opaque white halo/checkerboard pixels. `docs/design/mockup.png`
+  is missing; only `mockup.jpeg` exists. Mockup ratings/stars and the
+  "۷٬۰۰۰ دانشجو" claim are not implemented; the mock gateway means the
+  "پرداخت امن آنلاین از طریق سایت" pill describes demo-only mock payment.
+- Blockers: no git remote/gh (no push/PR); manual G4 rehearsal, real SMS/OTP
+  delivery, live payment adapter, public store page/new store URL and ratings
+  remain not built by decision/documented. Restart commands are in
+  `SANDBOX_WALKTHROUGH.md` section 9.4.
 
 ## Accounts / profile / password change — 2026-12-22 (branch `feat/accounts-profile-password`)
 

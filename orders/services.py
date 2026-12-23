@@ -342,6 +342,30 @@ def transition_order(order, to_status, *, actor_type, actor_user_id=None, reason
             )
         elif to_status == 'completed':
             post_order_completed(order=locked)
+            from catalog.discovery import invalidate_live_feed_cache
+
+            invalidate_live_feed_cache()
+
+        from core.notifications import notify_order
+
+        if to_status == 'accepted':
+            notify_order(locked, 'seller_accepted', 'accepted')
+        elif to_status == 'ready_for_handover':
+            notify_order(locked, 'ready_for_handover', 'ready_for_handover')
+        elif to_status == 'completed':
+            notify_order(locked, 'order_completed', 'completed')
+            notify_order(
+                locked, 'seller_order_completed', 'completed', link='/sell/wallet/'
+            )
+        elif to_status == 'rejected':
+            notify_order(locked, 'order_rejected', 'rejected')
+        elif to_status == 'cancelled':
+            notify_order(locked, 'order_cancelled', 'cancelled')
+        if (
+            to_status in ('cancelled', 'rejected')
+            and locked.payment_status == 'refund_pending'
+        ):
+            notify_order(locked, 'refund_pending', 'refund_pending')
 
     return locked
 

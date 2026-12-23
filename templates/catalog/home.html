@@ -1,23 +1,78 @@
 {% extends 'base.html' %}
 {% load persian_tags %}
-{% block title %}خانه{% endblock %}
+{% block title %}دورمی‌بیز — بازارچهٔ دانشجویی خوابگاه{% endblock %}
 {% block content %}
-<h1>فروشگاه خوابگاه</h1>
-<form method="get" action="{% url 'search' %}" class="search-form" role="search">
-  <label class="visually-hidden" for="home-search">جستجوی محصول یا فروشگاه</label>
-  <input id="home-search" type="text" name="q" placeholder="جستجوی محصول یا فروشگاه" autocomplete="off">
-  <button type="submit">جستجو</button>
-</form>
-<h2>دسته‌بندی‌ها</h2>
-<ul class="card-list">
-{% for c in categories %}
-  <li><a href="{% url 'category_detail' c.id %}">{{ c.name|escape }}</a></li>
-{% empty %}<li>دسته‌بندی فعالی وجود ندارد.</li>{% endfor %}
-</ul>
-<h2>جدیدترین محصولات</h2>
-<ul class="card-list">
-{% for p in newest %}
-  <li><a href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a> — {{ p.store.name|escape }} — {{ p.price|toman }} تومان — {{ p.stock_label }}</li>
-{% empty %}<li>محصولی موجود نیست.</li>{% endfor %}
-</ul>
+<section class="hero" aria-labelledby="hero-title">
+  <span class="hero-shape one" aria-hidden="true"></span>
+  <span class="hero-shape two" aria-hidden="true"></span>
+  <span class="hero-shape three" aria-hidden="true"></span>
+  <div class="hero-content">
+    <h1 id="hero-title">از بچه‌های خوابگاه خرید کن! 🛍️</h1>
+    <p>بازارچه آنلاین کسب‌وکارهای کوچک دانشجویی در خوابگاه و پردیس</p>
+    <div class="pill-row" aria-label="ویژگی‌ها">
+      <span class="hero-pill">🚪 تحویل دم اتاق</span>
+      <span class="hero-pill">🤝 مستقیم و بی‌واسطه</span>
+      <span class="hero-pill">💳 پرداخت امن آنلاین از طریق سایت</span>
+    </div>
+  </div>
+</section>
+
+<div class="checker-band">
+  <h2>توی خوابگاه چی داغه؟ 🔥</h2>
+</div>
+
+<div class="home-layout">
+  <div class="home-main">
+    <ul class="card-list" id="product-grid">
+    {% for p in newest %}
+      {% include 'catalog/_product_card.html' %}
+    {% empty %}
+      <li class="product-card"><span>هنوز محصولی برای نمایش نیست.</span></li>
+    {% endfor %}
+    </ul>
+    {% if has_more %}
+    <div class="show-more-wrap">
+      <a class="btn show-more" id="show-more" href="?page={{ next_page }}" data-next-page="{{ next_page }}">نمایش بیشتر</a>
+    </div>
+    {% endif %}
+  </div>
+
+  <aside class="home-sidebar" aria-label="بخش‌های کنار محصولات">
+    <section class="sidebar-card" aria-labelledby="live-feed-heading">
+      <h2 id="live-feed-heading">سفارش‌های زنده خوابگاه 🔔</h2>
+      {% if live_feed %}
+      <ul class="sidebar-list">
+        {% for item in live_feed %}
+        <li>
+          <span>{{ item.text|escape }}</span>
+          <span class="feed-time">{{ item.relative_time }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p>هنوز سفارشی تکمیل نشده؛ اولین خرید می‌تونه مال تو باشه! ✨</p>
+      {% endif %}
+    </section>
+
+    {% if best_sellers %}
+    <section class="sidebar-card" aria-labelledby="best-sellers-heading">
+      <h2 id="best-sellers-heading">پرفروش‌ترین‌های این هفته ⭐</h2>
+      <ul class="sidebar-list">
+        {% for b in best_sellers %}
+        <li class="best-seller">
+          <a href="{% url 'search' %}?q={{ b.store_name|urlencode }}">{{ b.store_name|escape }}</a>
+          <span class="best-count">{{ b.count_display }}</span>
+        </li>
+        {% endfor %}
+      </ul>
+    </section>
+    {% endif %}
+
+    <section class="sidebar-card cta-card" aria-labelledby="seller-cta-heading">
+      <h2 id="seller-cta-heading">خودت کسب‌وکار داری؟</h2>
+      <p>فروشگاهت رو بساز و محصولاتت رو به بچه‌های خوابگاه برسون.</p>
+      <a class="btn" href="{% url 'seller_apply' %}">فروشنده شو</a>
+    </section>
+  </aside>
+</div>
 {% endblock %}

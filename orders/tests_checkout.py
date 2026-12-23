@@ -196,7 +196,12 @@ class CheckoutPageTests(CheckoutTestBase):
 
     def test_page_has_no_card_fields(self):
         html = self.buyer_client().get('/checkout/').content.decode()
-        inputs = re.findall(r'<input[^>]*>', html)
+        # The redesigned site header carries the visible site-wide search box
+        # (id="home-search"); every other input on checkout must stay hidden.
+        inputs = [
+            tag for tag in re.findall(r'<input[^>]*>', html)
+            if 'id="home-search"' not in tag
+        ]
         self.assertTrue(inputs)
         for tag in inputs:
             self.assertIn('type="hidden"', tag)

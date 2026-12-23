@@ -67,6 +67,28 @@
     <li>راه تماس تحویل: {{ store.delivery_contact|default:'—'|escape }}</li>
   </ul>
   <p>تعداد محصولات: {{ product_count }}</p>
+  <p><a href="{% url 'seller_store' %}">مدیریت فروشگاه و برچسب مکان عمومی</a></p>
+  <div class="consent-box" id="account-public-room-consent">
+    <h3>نمایش مکان عمومی 🏠</h3>
+    {% if store.show_public_room and store.public_room_label %}
+    <p>وضعیت: <span class="status-visible">نمایش داده می‌شود — {{ store.public_room_label|escape }}</span></p>
+    {% else %}
+    <p>وضعیت: <span class="status-anonymous">ناشناس (برچسب مکان عمومی نمایش داده نمی‌شود)</span></p>
+    {% endif %}
+    <p><small>این انتخاب اختیاری است و هر زمان می‌توانی از «فروشگاه من» یا همین‌جا تغییرش بدی. خوابگاه/ساختمان خصوصی هرگز عمومی نمی‌شود.</small></p>
+    <form method="post" action="{% url 'seller_room_consent' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{% url 'account_profile' %}">
+      <p>
+        <label for="account-public-room-label">برچسب مکان عمومی (اختیاری، حداکثر ۳۰ نویسه)</label>
+        <input id="account-public-room-label" type="text" name="public_room_label" maxlength="30" value="{{ store.public_room_label|escape }}" placeholder="مثلاً اتاق ۲۰۵">
+      </p>
+      <div class="seller-actions">
+        <button type="submit" name="action" value="show">باشه، نمایش بده</button>
+        <button type="submit" name="action" value="anonymous" class="btn-secondary">نه، ناشناس بمونم</button>
+      </div>
+    </form>
+  </div>
   {% else %}
   <p>فروشگاهی ثبت نشده است.</p>
   {% endif %}

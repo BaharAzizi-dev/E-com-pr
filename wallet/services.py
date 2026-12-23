@@ -469,6 +469,12 @@ def reject_payout(admin_user, payout_id, *, reason, ip=None):
             ip=ip,
             requires_reason=True,
         )
+        from core.notifications import notify
+
+        notify(
+            payout.seller_id, 'payout_rejected', f'payout:{payout.id}:rejected',
+            ref_type='payout', ref_id=payout.id, link='/sell/wallet/',
+        )
     return payout
 
 
@@ -531,6 +537,12 @@ def mark_payout_paid(admin_user, payout_id, *, bank_reference=None, reason=None,
             reason=(reason or '').strip() or f'bank transfer recorded: {ref}',
             ip=ip,
         )
+        from core.notifications import notify
+
+        notify(
+            payout.seller_id, 'payout_paid', f'payout:{payout.id}:paid',
+            ref_type='payout', ref_id=payout.id, link='/sell/wallet/',
+        )
     return payout
 
 
@@ -571,5 +583,11 @@ def mark_payout_failed(admin_user, payout_id, *, reason, ip=None):
             reason=reason,
             ip=ip,
             requires_reason=True,
+        )
+        from core.notifications import notify
+
+        notify(
+            payout.seller_id, 'payout_failed', f'payout:{payout.id}:failed',
+            ref_type='payout', ref_id=payout.id, link='/sell/wallet/',
         )
     return payout

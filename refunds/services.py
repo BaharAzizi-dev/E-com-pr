@@ -143,6 +143,12 @@ def request_refund(order, *, reason, gateway=None, actor_user_id=None):
             reason=reason,
         )
         notify_security_alerts()
+        from core.notifications import notify_order
+
+        notify_order(
+            order, 'refund_pending', 'refund_pending',
+            link=f'/orders/{order.id}/',
+        )
 
     if refund.status == STATUS_SUCCESS:
         return refund
@@ -199,6 +205,12 @@ def confirm_refund(refund_id, provider_ref, *, actor_user_id=None):
             },
             reason=refund.reason,
         )
+        from core.notifications import notify_order
+
+        notify_order(
+            order, 'refund_completed', f'refund:{refund.id}:completed',
+            link=f'/orders/{order.id}/',
+        )
     logger.warning(
         'refund_confirmed refund=%s order=%s amount=%s', refund.id, refund.order_id, refund.amount
     )
@@ -231,6 +243,12 @@ def fail_refund(refund_id, *, reason, actor_user_id=None):
                 'reason': reason,
             },
             reason=reason,
+        )
+        from core.notifications import notify_order
+
+        notify_order(
+            order, 'refund_failed', f'refund:{refund.id}:failed',
+            link=f'/orders/{order.id}/',
         )
     logger.warning('refund_failed refund=%s order=%s reason=%s', refund.id, refund.order_id, reason)
     return refund

@@ -1,0 +1,46 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}پیام‌های من{% endblock %}
+{% block content %}
+<section aria-labelledby="notifications-heading">
+  <div class="notification-head">
+    <h1 id="notifications-heading">پیام‌های من 🔔</h1>
+    <p><small>{{ unread_count|rials }} پیام خوانده‌نشده</small></p>
+    {% if unread_count %}
+    <form method="post" action="{% url 'notifications_read_all' %}" class="inline-form">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{% url 'notifications' %}">
+      <button type="submit">خواندن همه</button>
+    </form>
+    {% endif %}
+  </div>
+
+  {% if notifications %}
+  <ul class="notification-list">
+    {% for n in notifications %}
+    <li class="notification-item{% if not n.is_read %} unread{% endif %}">
+      <div>
+        <a class="notification-message" href="{% url 'notification_open' n.id %}">{{ n.text|escape }}</a>
+        <span class="notification-meta">
+          {{ n.created_at|jalali }}
+          {% if not n.is_read %} — خوانده‌نشده{% endif %}
+        </span>
+      </div>
+      <div class="notification-actions">
+        <a class="btn btn-secondary" href="{% url 'notification_open' n.id %}">مشاهده</a>
+        {% if not n.is_read %}
+        <form method="post" action="{% url 'notification_mark_read' n.id %}">
+          {% csrf_token %}
+          <input type="hidden" name="next" value="{% url 'notifications' %}">
+          <button type="submit">خواندم</button>
+        </form>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  <p>هنوز پیامی نداری. وقتی سفارش یا درخواستت تغییر کنه، همین‌جا خبردار می‌شی! ✨</p>
+  {% endif %}
+</section>
+{% endblock %}

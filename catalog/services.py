@@ -6,10 +6,25 @@ from accounts.mixins import has_role
 from catalog.models import Category, SellerProfile, StockMovement
 from core.audit import write_audit
 from core.models import Product, Store
+from core.notifications import notify
+from core.persian import normalize_digits
 
 
 class ServiceError(Exception):
     pass
+
+
+def _clean_optional_text(value, max_length, label):
+    text = (value or '').strip()
+    if len(text) > max_length:
+        raise ServiceError(f'{label} حداکثر {max_length} نویسه است.')
+    return text
+
+
+def _clean_public_room_label(value):
+    return (normalize_digits(value or '')).strip()[:30] if len(
+        (normalize_digits(value or '')).strip()
+    ) <= 30 else None
 
 
 def _actor_id(actor):
@@ -116,6 +131,12 @@ def admin_review_seller(admin_user, target_user_id, action, *, reason, ip=None):
                         target_id=target_user_id, before_state=before,
                         after_state={'review_status': 'approved'}, reason=reason_clean, ip=ip,
                         requires_reason=True)
+            notify(
+                target_user_id, 'application_approved',
+                f'seller_application:{target_user_id}:approved:{int(now.timestamp())}',
+                ref_type='seller_profile', ref_id=target_user_id,
+                link='/sell/apply/',
+            )
         else:
             profile.review_status = 'rejected'
             profile.reviewed_by_id = _actor_id(admin_user)
@@ -126,6 +147,12 @@ def admin_review_seller(admin_user, target_user_id, action, *, reason, ip=None):
                         target_id=target_user_id, before_state=before,
                         after_state={'review_status': 'rejected'}, reason=reason_clean, ip=ip,
                         requires_reason=True)
+            notify(
+                target_user_id, 'application_rejected',
+                f'seller_application:{target_user_id}:rejected:{int(now.timestamp())}',
+                ref_type='seller_profile', ref_id=target_user_id,
+                link='/sell/apply/',
+            )
         return profile
 
 
@@ -144,7 +171,8 @@ def get_or_none_store(user):
     return Store.objects.filter(seller_id=uid).first()
 
 
-def create_store(user, *, name, description, category_id, delivery_instructions, delivery_contact, ip=None):
+def create_store(user, *, name, description, category_id, delivery_instructions, delivery_contact,
+                 public_room_label='', show_public_room=False, room_consent_prompted=False, ip=None):
     require_approved_seller(user)
     uid = _actor_id(user)
     name = (name or '').strip()
@@ -153,6 +181,12 @@ def create_store(user, *, name, description, category_id, delivery_instructions,
     delivery_contact = (delivery_contact or '').strip() or None
     if not name:
         raise ServiceError('نام فروشگاه الزامی است.')
+    raw_label = normalize_digits(public_room_label or '').strip()
+    if len(raw_label) > 30:
+        raise ServiceError('برچسب مکان عمومی حداکثر ۳۰ نویسه است.')
+    show_room = bool(show_public_room)
+    if show_room and not raw_label:
+        raise ServiceError('برای نمایش عمومی، یک برچسب کوتاه مثل «اتاق ۲۰۵» بنویس.')
     if Store.objects.filter(seller_id=uid).exists():
         raise ServiceError('هر فروشنده فقط یک فروشگاه می‌تواند داشته باشد.')
     cat = Category.objects.filter(id=category_id, is_active=True).first()
@@ -168,12 +202,68 @@ def create_store(user, *, name, description, category_id, delivery_instructions,
                 status='active',
                 delivery_instructions=delivery_instructions,
                 delivery_contact=delivery_contact,
+                public_room_label=raw_label,
+                show_public_room=show_room,
+                room_consent_prompted=bool(room_consent_prompted),
             )
             write_audit(uid, 'store.created', target_type='store', target_id=store.id,
-                        after_state={'name': name, 'category_id': cat.id}, ip=ip)
+                        after_state={
+                            'name': name, 'category_id': cat.id,
+                            'show_public_room': show_room,
+                        }, ip=ip)
+            if show_room or raw_label or room_consent_prompted:
+                write_audit(
+                    uid, 'store.room_consent_updated', target_type='store',
+                    target_id=store.id,
+                    before_state={'show_public_room': False, 'public_room_label': ''},
+                    after_state={
+                        'show_public_room': show_room,
+                        'public_room_label': raw_label,
+                    },
+                    ip=ip,
+                )
             return store
     except IntegrityError:
         raise ServiceError('هر فروشنده فقط یک فروشگاه می‌تواند داشته باشد.')
+
+
+def update_store_room_consent(user, store, *, show_public_room, public_room_label='', prompted=True, ip=None):
+    """Update the opt-in public room label and audit every actual change."""
+    uid = _actor_id(user)
+    if str(store.seller_id) != str(uid):
+        raise ServiceError('دسترسی غیرمجاز.')
+    label = normalize_digits(public_room_label or '').strip()
+    if len(label) > 30:
+        raise ServiceError('برچسب مکان عمومی حداکثر ۳۰ نویسه است.')
+    show = bool(show_public_room)
+    if show and not label:
+        raise ServiceError('برای نمایش عمومی، یک برچسب کوتاه مثل «اتاق ۲۰۵» بنویس.')
+    before = {
+        'public_room_label': store.public_room_label,
+        'show_public_room': store.show_public_room,
+        'room_consent_prompted': store.room_consent_prompted,
+    }
+    after = {
+        'public_room_label': label,
+        'show_public_room': show,
+        'room_consent_prompted': bool(prompted) or store.room_consent_prompted,
+    }
+    if before == after:
+        return store
+    with transaction.atomic():
+        store.public_room_label = after['public_room_label']
+        store.show_public_room = after['show_public_room']
+        store.room_consent_prompted = after['room_consent_prompted']
+        store.save(update_fields=[
+            'public_room_label', 'show_public_room', 'room_consent_prompted',
+        ])
+        write_audit(
+            uid, 'store.room_consent_updated', target_type='store',
+            target_id=store.id, before_state=before, after_state=after, ip=ip,
+        )
+    from catalog.discovery import invalidate_live_feed_cache
+    invalidate_live_feed_cache()
+    return store
 
 
 def validate_price_rials(value):
@@ -189,13 +279,16 @@ def validate_price_rials(value):
     return price
 
 
-def create_product(user, store, *, name, category_id, description, price, stock_on_hand, is_active, ip=None):
+def create_product(user, store, *, name, category_id, description, price, stock_on_hand, is_active,
+                   unit='', badge='', ip=None):
     uid = _actor_id(user)
     if str(getattr(store, 'seller_id', None)) != str(uid):
         raise ServiceError('دسترسی غیرمجاز.')
     name = (name or '').strip()
     if not name:
         raise ServiceError('نام محصول الزامی است.')
+    unit_val = _clean_optional_text(unit, 15, 'واحد محصول')
+    badge_val = _clean_optional_text(badge, 20, 'برچسب محصول')
     price_val = validate_price_rials(price)
     try:
         stock_val = int(str(stock_on_hand).strip())
@@ -213,6 +306,8 @@ def create_product(user, store, *, name, category_id, description, price, stock_
             name=name,
             description=(description or '').strip(),
             price=price_val,
+            unit=unit_val,
+            badge=badge_val,
             stock_on_hand=stock_val,
             stock_reserved=0,
             is_active=bool(is_active),
@@ -229,17 +324,21 @@ def create_product(user, store, *, name, category_id, description, price, stock_
                 actor_user_id=uid,
             )
         write_audit(uid, 'product.created', target_type='product', target_id=product.id,
-                    after_state={'name': name, 'price': price_val, 'stock_on_hand': stock_val, 'is_active': bool(is_active)}, ip=ip)
+                    after_state={'name': name, 'price': price_val, 'unit': unit_val, 'badge': badge_val,
+                                 'stock_on_hand': stock_val, 'is_active': bool(is_active)}, ip=ip)
         return product
 
 
-def update_product(user, product, *, name, category_id, description, price, stock_on_hand, is_active, ip=None):
+def update_product(user, product, *, name, category_id, description, price, stock_on_hand, is_active,
+                   unit='', badge='', ip=None):
     uid = _actor_id(user)
     if str(getattr(product.store, 'seller_id', None)) != str(uid):
         raise ServiceError('دسترسی غیرمجاز.')
     name = (name or '').strip()
     if not name:
         raise ServiceError('نام محصول الزامی است.')
+    unit_val = _clean_optional_text(unit, 15, 'واحد محصول')
+    badge_val = _clean_optional_text(badge, 20, 'برچسب محصول')
     price_val = validate_price_rials(price)
     try:
         new_stock = int(str(stock_on_hand).strip())
@@ -259,6 +358,8 @@ def update_product(user, product, *, name, category_id, description, price, stoc
         locked.category_id = cat.id
         locked.description = (description or '').strip()
         locked.price = price_val
+        locked.unit = unit_val
+        locked.badge = badge_val
         locked.stock_on_hand = new_stock
         locked.is_active = bool(is_active)
         locked.save()

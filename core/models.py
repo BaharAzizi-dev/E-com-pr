@@ -113,3 +113,25 @@ class Product(models.Model):
     class Meta:
         db_table = 'product'
         managed = False
+
+
+class Notification(models.Model):
+    user = models.ForeignKey(
+        User, on_delete=models.CASCADE, db_column='user_id', related_name='+'
+    )
+    type = models.CharField(max_length=60)
+    ref_type = models.CharField(max_length=50, null=True, blank=True)
+    ref_id = models.BigIntegerField(null=True, blank=True)
+    is_read = models.BooleanField(default=False)
+    created_at = models.DateTimeField()
+    message = models.TextField(blank=True, default='')
+    link = models.TextField(blank=True, default='')
+    event_key = models.TextField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'notification'
+        managed = False
+        ordering = ['-created_at', '-id']  # noqa: RUF012
+
+    def __str__(self):
+        return f'{self.type} for user {self.user_id}'

@@ -4,112 +4,73 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Dorm Marketplace{% endblock %}</title>
-  <link rel="icon" href="data:,">
+  <title>{% block title %}دورمی‌بیز{% endblock %}</title>
+  <link rel="icon" type="image/png" href="{% static 'img/favicon.png' %}">
   <link rel="preload" href="{% static 'fonts/Vazirmatn-Regular.woff2' %}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{% static 'css/fonts.css' %}">
+  <link rel="stylesheet" href="{% static 'css/theme.css' %}">
   <style>
+    /* Tiny critical fallback kept inline so the shell still works if the
+       stylesheet is slow to load. The full theme lives in css/theme.css. */
     * { box-sizing: border-box; }
-    html { -webkit-text-size-adjust: 100%; }
-    body {
-      margin: 0;
-      font-family: 'Vazirmatn', 'Vazir', 'Segoe UI', Tahoma, Arial, sans-serif;
-      direction: rtl;
-      line-height: 1.7;
-      overflow-wrap: anywhere;
-    }
-    .container { width: 100%; max-width: 1100px; margin: 0 auto; padding: 1rem; }
-    a { color: #0b57d0; }
-    a:hover { text-decoration-thickness: 2px; }
-    :focus-visible { outline: 3px solid #0b57d0; outline-offset: 2px; }
-    .skip-link {
-      position: absolute;
-      right: 0.75rem;
-      top: -4rem;
-      z-index: 1000;
-      padding: 0.5rem 0.75rem;
-      background: #ffffff;
-      color: #0b57d0;
-      border: 2px solid #0b57d0;
-      border-radius: 0.375rem;
-    }
-    .skip-link:focus { top: 0.75rem; }
-    .visually-hidden {
-      position: absolute !important;
-      width: 1px;
-      height: 1px;
-      padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
-      border: 0;
-    }
-    .navbar { background: #f8f9fa; padding: 0.75rem 1rem; margin-bottom: 1rem; }
-    .navbar .container { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
-    .nav-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }
-    .nav-links form { margin: 0; }
-    .nav-links button { cursor: pointer; }
-    .messages p { padding: 0.5rem 0.75rem; border-radius: 0.375rem; background: #eef6ff; }
-    .messages p.error { background: #fff0f0; }
-    .row { display: flex; flex-wrap: wrap; gap: 1rem; }
-    .col { flex: 1 1 300px; min-width: 0; }
-    .card-list {
-      list-style: none;
-      padding: 0;
-      margin: 0;
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-      gap: 0.75rem;
-    }
-    .card-list li { border: 1px solid #e5e7eb; border-radius: 0.5rem; padding: 0.75rem; }
-    .search-form { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .search-form input { flex: 1 1 220px; min-width: 0; }
-    .table-wrap { overflow-x: auto; -webkit-overflow-scrolling: touch; }
-    .site-footer { margin-top: 2rem; padding: 1rem 0; border-top: 1px solid #e5e7eb; background: #f8f9fa; }
-    .product-images { display: flex; flex-wrap: wrap; gap: 0.5rem; }
-    .product-images img { max-width: 100%; height: auto; border-radius: 0.5rem; }
     img { max-width: 100%; height: auto; }
-    input, button, select, textarea { font: inherit; max-width: 100%; }
+    :focus-visible { outline: 3px solid #0b57d0; outline-offset: 3px; }
+    .skip-link { position: absolute; right: .75rem; top: -6rem; z-index: 2000; }
+    .skip-link:focus { top: .75rem; }
+    .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; }
     @media (max-width: 600px) {
-      .container { padding: 0.75rem; }
-      .col { flex-basis: 100%; }
-      .card-list { grid-template-columns: 1fr; }
-      .navbar { padding: 0.5rem 0.75rem; }
-    }
-    @media (max-width: 480px) {
-      .container { padding: 0.5rem; }
-      .col { flex: 1 1 100%; }
-      h1 { font-size: 1.35rem; }
+      .container { padding: .75rem; }
     }
   </style>
   {% block extra_head %}{% endblock %}
 </head>
 <body>
-  <a class="skip-link" href="#main-content">پرش به محتوای اصلی</a>
+  <a class="skip-link" href="#main-content">برو به محتوای اصلی</a>
   <nav class="navbar" aria-label="ناوبری اصلی">
-    <div class="container">
-      <a href="/">{% block brand %}Dorm Marketplace{% endblock %}</a>
+    <div class="container nav-shell">
+      <a class="brand" href="/" aria-label="دورمی‌بیز — صفحهٔ اصلی">
+        <img class="brand-full" src="{% static 'img/brand/logo.png' %}" alt="DormBiz">
+        <img class="brand-mascot" src="{% static 'img/brand/mascot.png' %}" alt="DormBiz">
+      </a>
+      <div class="header-center">
+        <form class="search-form header-search" method="get" action="{% url 'search' %}" role="search">
+          <label class="visually-hidden" for="home-search">جست‌وجو در محصولات و فروشگاه‌ها</label>
+          <input id="home-search" type="text" name="q" value="{{ request.GET.q|default:''|escape }}" placeholder="جست‌وجو در محصولات و فروشگاه‌ها" autocomplete="off">
+          <button type="submit">جست‌وجو</button>
+        </form>
+        {% if nav_categories %}
+        <div class="chip-row" aria-label="دسته‌بندی‌ها">
+          {% for c in nav_categories %}
+          <a class="chip" href="{% url 'category_detail' c.id %}">🛍️ {{ c.name|escape }}</a>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
       <div class="nav-links">
         {% if user.is_authenticated %}
-          <a href="{% url 'account_profile' %}">حساب من</a>
-          <a href="{% url 'cart_detail' %}">سبد خرید</a>
-          {% if 'buyer' in user_roles %}<a href="{% url 'buyer_orders' %}">سفارش‌های من</a>{% endif %}
-          {% if 'seller' in user_roles %}<a href="{% url 'seller_orders' %}">سفارش‌های فروش</a>{% endif %}
-          {% if 'seller' in user_roles %}<a href="{% url 'seller_wallet' %}">کیف پول</a>{% endif %}
-          {% if 'admin' in user_roles %}<a href="{% url 'admin_payouts' %}">صف پرداخت‌ها</a>{% endif %}
-          {% if 'admin' in user_roles %}<a href="{% url 'admin_reports' %}">داشبورد مالی</a>{% endif %}
-          {% if 'admin' in user_roles %}<a href="{% url 'admin_audit_log' %}">تاریخچهٔ حسابرسی</a>{% endif %}
-          {% if 'admin' in user_roles %}{% if demo_mode %}<a href="{% url 'demo_controls' %}">کنترل‌های نمایش</a>{% endif %}{% endif %}
+          <a class="nav-pill" href="{% url 'account_profile' %}">حساب کاربری من</a>
+          <a class="nav-pill bell-link" href="{% url 'notifications' %}" aria-label="پیام‌ها، {{ nav_unread_count }} پیام خوانده‌نشده">🔔 پیام‌ها <span class="count-badge" id="header-unread-count">{{ nav_unread_count }}</span></a>
+          <a class="nav-pill" href="{% url 'cart_detail' %}">🛒 سبد خرید <span class="count-badge">{{ nav_cart_count }}</span></a>
+          {% if 'seller' not in user_roles %}
+          <a class="nav-pill seller-cta" href="{% url 'seller_apply' %}">شروع فروشندگی</a>
+          {% endif %}
+          {% if 'buyer' in user_roles %}<a class="nav-pill" href="{% url 'buyer_orders' %}">سفارش‌های من</a>{% endif %}
+          {% if 'seller' in user_roles %}<a class="nav-pill" href="{% url 'seller_orders' %}">سفارش‌های فروش</a>{% endif %}
+          {% if 'seller' in user_roles %}<a class="nav-pill" href="{% url 'seller_wallet' %}">کیف پول</a>{% endif %}
+          {% if 'seller' in user_roles %}<a class="nav-pill" href="{% url 'seller_store' %}">فروشگاه من</a>{% endif %}
+          {% if 'admin' in user_roles %}<a class="nav-pill" href="{% url 'admin_payouts' %}">صف پرداخت‌ها</a>{% endif %}
+          {% if 'admin' in user_roles %}<a class="nav-pill" href="{% url 'admin_reports' %}">داشبورد مالی</a>{% endif %}
+          {% if 'admin' in user_roles %}<a class="nav-pill" href="{% url 'admin_audit_log' %}">تاریخچهٔ حسابرسی</a>{% endif %}
+          {% if 'admin' in user_roles %}{% if demo_mode %}<a class="nav-pill" href="{% url 'demo_controls' %}">کنترل‌های نمایش</a>{% endif %}{% endif %}
           <form method="post" action="{% url 'logout_all_devices' %}">{% csrf_token %}
-            <button type="submit">خروج از همه دستگاه‌ها</button>
+            <button type="submit" class="nav-pill">خروج از همه دستگاه‌ها</button>
           </form>
           <form method="post" action="{% url 'logout' %}">{% csrf_token %}
-            <button type="submit">خروج</button>
+            <button type="submit" class="nav-pill">خروج</button>
           </form>
         {% else %}
-          <a href="{% url 'login' %}">ورود</a>
-          <a href="{% url 'signup' %}">ثبت‌نام</a>
+          <a class="nav-pill" href="{% url 'login' %}">ورود</a>
+          <a class="nav-pill seller-cta" href="{% url 'signup' %}">ثبت‌نام</a>
         {% endif %}
       </div>
     </div>
@@ -122,31 +83,45 @@
   </main>
   <footer class="site-footer">
     <div class="container">
+      <span>دورمی‌بیز — بازارچهٔ دانشجویی خوابگاه</span>
       <a href="{% url 'rules' %}">قوانین و حریم خصوصی</a>
     </div>
   </footer>
-  <script>
-    // Phase 10: a double-clicked submit button must not send the form twice.
-    // The server-side guards (idempotency keys, state checks and one-shot
-    // form tokens on create forms) remain the authority; this only prevents
-    // an accidental browser double-submit. Buttons are disabled after the
-    // submit event so the clicked button's name/value is still submitted.
-    document.addEventListener('submit', function (event) {
-      var form = event.target;
-      if (!form || form.tagName !== 'FORM') { return; }
-      if (form.dataset.submitting === '1') {
-        event.preventDefault();
-        return;
-      }
-      form.dataset.submitting = '1';
-      window.setTimeout(function () {
-        if (!form.isConnected) { return; }
-        form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (button) {
-          button.disabled = true;
-        });
-      }, 0);
-    });
-  </script>
+
+  {% if room_consent_modal %}
+  <div class="modal-backdrop" id="room-consent-modal">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="room-consent-title" aria-describedby="room-consent-desc">
+      <button type="submit" class="modal-close" form="room-consent-close-form" data-modal-close aria-label="بستن (ناشناس می‌مونم)">×</button>
+      <h2 id="room-consent-title">مکانت رو عمومی نشون بدیم؟ 🏠</h2>
+      <p id="room-consent-desc">
+        اگه یه برچسب کوتاه از مکانت (مثلاً «اتاق ۲۰۵») با اجازهٔ خودت نمایش داده بشه،
+        خریدارها سریع‌تر پیدات می‌کنن و سفارش‌های زندهٔ خوابگاه هم واقعی‌تر دیده می‌شن.
+      </p>
+      <p>
+        این کار کاملاً اختیاریه؛ هر وقت خواستی می‌تونی از «فروشگاه من» یا «حساب من»
+        خاموشش کنی. اگه بدون انتخاب ببندی، ناشناس می‌مونی.
+      </p>
+      <form method="post" action="{% url 'seller_room_consent' %}">
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <p>
+          <label for="public-room-label">برچسب مکان عمومی (اختیاری، حداکثر ۳۰ نویسه)</label>
+          <input id="public-room-label" type="text" name="public_room_label" maxlength="30" value="{{ room_consent_modal.label|escape }}" placeholder="مثلاً اتاق ۲۰۵">
+        </p>
+        <div class="modal-actions">
+          <button type="submit" name="action" value="show" class="btn-primary">باشه، نمایش بده</button>
+          <button type="submit" name="action" value="anonymous" class="btn-secondary">نه، ناشناس بمونم</button>
+        </div>
+      </form>
+      <form method="post" action="{% url 'seller_room_consent' %}" id="room-consent-close-form" hidden>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ request.path }}">
+        <input type="hidden" name="action" value="anonymous">
+      </form>
+    </div>
+  </div>
+  {% endif %}
+  <script src="{% static 'js/site.js' %}" defer></script>
   {% block extra_scripts %}{% endblock %}
 </body>
 </html>

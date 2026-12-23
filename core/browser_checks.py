@@ -43,7 +43,10 @@ from core.demo_reset import (
     _restore_system_settings,
 )
 from core.management.commands.seed_demo import DEMO_PASSWORD
-from core.models import AuditLog, Product, User
+from core.models import AuditLog, Notification, Product, Store, User
+from core.notification_messages import TEXTS
+from core.notifications import notify
+from core.persian import format_rials
 from ledger.models import LedgerTransaction
 from orders.models import Order, Payment
 from wallet.crypto import KEY_ENV
@@ -74,6 +77,8 @@ FAKE_IBAN = valid_iban('0011223344556677889900')
 FAKE_REASON = 'browser fixture check reason'
 FAKE_DELIVERY_NOTE = 'browser fixture delivery note'
 SCREENSHOT_ROOT = Path(__file__).resolve().parent.parent / 'browser_screenshots'
+DOCS_SCREENSHOT_ROOT = Path(__file__).resolve().parent.parent / 'docs' / 'design' / 'screens'
+ANON_SELLER_PHONE = '09000000012'
 
 
 def _overflow_problems(page):
@@ -282,6 +287,14 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         self._screenshots.append(path)
         return path
 
+    def _docs_capture(self, page, filename):
+        DOCS_SCREENSHOT_ROOT.mkdir(parents=True, exist_ok=True)
+        path = DOCS_SCREENSHOT_ROOT / filename
+        page.screenshot(path=str(path), full_page=True)
+        self.assertGreater(path.stat().st_size, 0, f'empty screenshot {path}')
+        self._screenshots.append(path)
+        return path
+
     def _check_page(self, page, browser_name, viewport_name, slug, *, check_layout=True):
         if check_layout:
             problems = _overflow_problems(page)
@@ -295,8 +308,11 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         page.fill('#id_phone', phone)
         page.fill('#id_password', DEMO_PASSWORD)
         with page.expect_navigation():
-            page.click('button[type=submit]')
-        self.assertTrue(page.url.rstrip('/') == self.live_server_url.rstrip('/'))
+            page.click('form[action="/accounts/login/"] button[type=submit]')
+        self.assertTrue(
+            page.url.rstrip('/') == self.live_server_url.rstrip('/'),
+            f'login landed on {page.url}',
+        )
 
     def _submit_and_wait(self, page, locator):
         with page.expect_navigation():
@@ -672,6 +688,120 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
             (SCREENSHOT_ROOT / 'chromium' / 'desktop' / 'home.png').is_file()
         )
 
+    def test_redesign_home_more_consent_modal_bell_login_and_my_account(self):
+        """Real desktop + 390px checks for the redesigned pages/features.
+
+        Saves reviewable screenshots under docs/design/screens/.
+        """
+        browser_name = 'chromium'
+        viewports = [
+            ('desktop', {'width': 1280, 'height': 800}),
+            ('phone', {'width': 390, 'height': 844}),
+        ]
+        buyer_user = User.objects.get(phone=BUYER_PHONE)
+        notify(
+            buyer_user.id,
+            'payment_confirmed',
+            'browser-redesign-demo',
+            link='/orders/',
+        )
+        anon_seller = User.objects.get(phone=ANON_SELLER_PHONE)
+        total_products = Product.objects.filter(
+            is_active=True, stock_on_hand__gte=1
+        ).count()
+        self.assertGreater(total_products, 4)
+
+        for viewport_name, viewport in viewports:
+            # Anonymous home + show more (no reload, button disappears).
+            anon_context = self._context(viewport=viewport)
+            anon = self._page(anon_context)
+            anon.goto(self.live_server_url + '/')
+            self.assertIn('از بچه‌های خوابگاه خرید کن', anon.content())
+            initial_cards = anon.locator('#product-grid .product-card').count()
+            self.assertEqual(initial_cards, 4)
+            more = anon.locator('#show-more')
+            self.assertTrue(more.is_visible())
+            self.assertEqual(more.get_attribute('href'), '?page=2')
+            self._check_page(anon, browser_name, viewport_name, f'redesign-{viewport_name}-home')
+            self._docs_capture(anon, f'{viewport_name}-home.png')
+
+            with anon.expect_response(
+                lambda response: '/products/more/' in response.url
+            ):
+                more.click()
+            anon.wait_for_function("() => !document.getElementById('show-more')")
+            self.assertEqual(
+                anon.locator('#product-grid .product-card').count(), total_products
+            )
+            self._docs_capture(anon, f'{viewport_name}-home-more.png')
+
+            # Login page (anonymous).
+            anon.goto(self.live_server_url + '/accounts/login/')
+            self._check_page(anon, browser_name, viewport_name, f'redesign-{viewport_name}-login')
+            self._docs_capture(anon, f'{viewport_name}-login.png')
+
+            # Signed-in header bell / notifications page and My account.
+            buyer_context = self._context(viewport=viewport)
+            buyer = self._page(buyer_context)
+            self._login(buyer, BUYER_PHONE)
+            expected_unread = Notification.objects.filter(
+                user_id=buyer_user.id, is_read=False
+            ).count()
+            self.assertGreaterEqual(expected_unread, 1)
+            self.assertEqual(
+                buyer.locator('#header-unread-count').inner_text().strip(),
+                format_rials(expected_unread, grouping=False),
+            )
+            self.assertTrue(
+                buyer.locator('a.bell-link').get_attribute('href') == '/notifications/'
+            )
+            buyer.goto(self.live_server_url + '/notifications/')
+            self.assertIn('پیام‌های من', buyer.content())
+            self.assertIn(TEXTS['payment_confirmed'], buyer.content())
+            self._check_page(
+                buyer, browser_name, viewport_name, f'redesign-{viewport_name}-notifications'
+            )
+            self._docs_capture(buyer, f'{viewport_name}-notifications.png')
+
+            buyer.goto(self.live_server_url + '/account/')
+            self.assertIn('حساب کاربری من', buyer.content())
+            self._check_page(buyer, browser_name, viewport_name, f'redesign-{viewport_name}-account')
+            self._docs_capture(buyer, f'{viewport_name}-account.png')
+
+        # First visit to the seller area shows the keyboard-accessible consent
+        # modal; Escape closes it as anonymous and records the choice.
+        desktop_context = self._context(viewport=viewports[0][1])
+        phone_context = self._context(viewport=viewports[1][1])
+        desktop_seller = self._page(desktop_context)
+        phone_seller = self._page(phone_context)
+        self._login(desktop_seller, ANON_SELLER_PHONE)
+        self._login(phone_seller, ANON_SELLER_PHONE)
+        desktop_seller.goto(self.live_server_url + '/sell/products/')
+        phone_seller.goto(self.live_server_url + '/sell/products/')
+        for page_obj, label in ((desktop_seller, 'desktop'), (phone_seller, 'phone')):
+            modal = page_obj.locator('#room-consent-modal')
+            self.assertTrue(modal.is_visible())
+            self.assertEqual(
+                modal.locator('[role="dialog"]').get_attribute('aria-modal'), 'true'
+            )
+            self.assertTrue(modal.locator('button[value="show"]').is_visible())
+            self.assertTrue(modal.locator('button[value="anonymous"]').is_visible())
+            self.assertEqual(_overflow_problems(page_obj), [])
+            self._docs_capture(page_obj, f'{label}-room-popup.png')
+            self._assert_no_console_errors(page_obj, f'{label}-room-popup')
+
+        with desktop_seller.expect_navigation():
+            desktop_seller.keyboard.press('Escape')
+        self.assertEqual(desktop_seller.locator('#room-consent-modal').count(), 0)
+        store = Store.objects.get(seller_id=anon_seller.id)
+        self.assertFalse(store.show_public_room)
+        self.assertTrue(store.room_consent_prompted)
+        desktop_seller.goto(self.live_server_url + '/account/')
+        self.assertIn('account-public-room-consent', desktop_seller.content())
+        self.assertIn('ناشناس', desktop_seller.content())
+        self._check_page(desktop_seller, browser_name, 'desktop', 'redesign-desktop-account-seller')
+        self._docs_capture(desktop_seller, 'desktop-account-seller.png')
+
     def test_keyboard_only_login_and_focus_visibility(self):
         context = self._context(viewport={'width': 1280, 'height': 800})
         page = self._page(context)
@@ -708,7 +838,10 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         page.keyboard.type(DEMO_PASSWORD)
         with page.expect_navigation():
             page.keyboard.press('Enter')
-        self.assertTrue(page.url.rstrip('/') == self.live_server_url.rstrip('/'))
+        self.assertTrue(
+            page.url.rstrip('/') == self.live_server_url.rstrip('/'),
+            f'keyboard login landed on {page.url}',
+        )
 
         # Keyboard-only search form (Tab + Enter).
         for _ in range(40):

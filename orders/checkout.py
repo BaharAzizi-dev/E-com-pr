@@ -277,6 +277,9 @@ def _create_attempt(user_id, *, key, delivery_note, displayed_subtotal, displaye
             status='created',
             idempotency_key=key,
         )
+        from core.notifications import notify_order
+
+        notify_order(order, 'order_created', 'created')
     return order, payment
 
 

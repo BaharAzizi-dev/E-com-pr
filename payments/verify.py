@@ -136,6 +136,10 @@ def _commit_paid(payment, result, *, ip):
         },
         ip=ip,
     )
+    from core.notifications import notify_order
+
+    notify_order(order, 'payment_confirmed', 'payment_confirmed')
+    notify_order(order, 'new_paid_order', 'new_paid_order')
     return payment
 
 

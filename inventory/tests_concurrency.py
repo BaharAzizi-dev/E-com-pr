@@ -26,6 +26,7 @@ CLEANUP_TABLES = (
     'stock_reservation',
     'stock_movement',
     'order_status_history',
+    'notification',
     'order_item',
     'shop_order',
     'product_image',

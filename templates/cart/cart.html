@@ -5,7 +5,7 @@
 <h1>سبد خرید</h1>
 
 {% if conflict %}
-<div role="alert" style="border:2px solid #b45309;background:#fffbeb;padding:0.75rem;border-radius:0.5rem;margin-bottom:1rem;">
+<div role="alert" class="alert-warning">
   <p>
     محصول «{{ conflict.product.name|escape }}» از فروشگاه «{{ conflict.new_store.name|escape }}» است،
     اما سبد فعلی شما از فروشگاه «{{ conflict.current_store.name|escape }}» است.

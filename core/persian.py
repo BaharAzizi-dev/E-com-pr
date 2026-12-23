@@ -31,6 +31,27 @@ def format_toman(amount, grouping=True):
     return format_rials(rials_to_toman(amount), grouping=grouping)
 
 
+def relative_time(dt, now=None):
+    """Persian relative time such as '۲ دقیقه پیش' with Persian digits."""
+    from django.utils import timezone
+
+    if dt is None:
+        return ''
+    if now is None:
+        now = timezone.now()
+    seconds = max(0, int((now - dt).total_seconds()))
+    if seconds < 60:
+        return 'لحظاتی پیش'
+    minutes = seconds // 60
+    if minutes < 60:
+        return f'{format_rials(minutes, grouping=False)} دقیقه پیش'
+    hours = minutes // 60
+    if hours < 24:
+        return f'{format_rials(hours, grouping=False)} ساعت پیش'
+    days = hours // 24
+    return f'{format_rials(days, grouping=False)} روز پیش'
+
+
 def normalize_digits(value):
     """Convert Persian/Arabic digits in input to Latin digits."""
     if value is None:

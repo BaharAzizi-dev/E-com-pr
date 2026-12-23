@@ -4,6 +4,7 @@ from django.urls import include, path
 from django.views.generic import TemplateView
 
 from accounts import views as accounts_views
+from core import notification_views
 from core.dev_views import dev_inbox
 
 urlpatterns = [
@@ -24,6 +25,22 @@ urlpatterns = [
         'accounts/password/reset/<str:token>/',
         accounts_views.password_reset_complete,
         name='password_reset_complete',
+    ),
+    path('notifications/', notification_views.notification_list, name='notifications'),
+    path(
+        'notifications/read-all/',
+        notification_views.notification_read_all,
+        name='notifications_read_all',
+    ),
+    path(
+        'notifications/<int:notification_id>/read/',
+        notification_views.notification_mark_read,
+        name='notification_mark_read',
+    ),
+    path(
+        'notifications/<int:notification_id>/open/',
+        notification_views.notification_link,
+        name='notification_open',
     ),
     path('account/', accounts_views.account_profile, name='account_profile'),
     path('account/<int:user_id>/', accounts_views.account_profile_by_id, name='account_profile_by_id'),

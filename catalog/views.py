@@ -2,6 +2,7 @@ import mimetypes
 from pathlib import Path
 
 from django.conf import settings
+from django.contrib import messages
 from django.db import connection
 from django.db.models import F
 from django.http import FileResponse, Http404
@@ -11,6 +12,16 @@ from django.views.decorators.http import require_POST
 
 from accounts.mixins import get_client_ip, has_role
 from accounts.permissions import role_required
+from catalog.discovery import (
+    active_categories_with_products,
+    badge_display,
+    best_sellers_this_week,
+    completed_order_counts,
+    decorate_product_list,
+    decorate_store,
+    live_orders_feed,
+    stock_label,
+)
 from catalog.forms import (
     AdminCategoryForm,
     ProductForm,
@@ -32,6 +43,7 @@ from catalog.services import (
     create_store,
     require_approved_seller,
     update_product,
+    update_store_room_consent,
 )
 from core import form_tokens
 from core.audit import write_audit
@@ -180,58 +192,92 @@ def admin_category_edit(request, cat_id):
 # --- browsing ---
 
 def _active_categories_with_products():
-    # active categories that have at least one store with an active in-stock product
-    with connection.cursor() as cur:
-        cur.execute(
-            """
-            SELECT DISTINCT c.id
-            FROM category c
-            JOIN product p ON p.category_id = c.id
-            JOIN store s ON s.id = p.store_id
-            WHERE c.is_active = TRUE
-              AND p.is_active = TRUE AND s.status = 'active'
-              AND p.stock_on_hand > p.stock_reserved
-            """
+    return active_categories_with_products()
+
+
+HOME_PAGE_SIZE = 4
+
+
+def _home_queryset():
+    cat_ids = list(active_categories_with_products().values_list('id', flat=True))
+    if not cat_ids:
+        return Product.objects.none()
+    return (
+        Product.objects.select_related('store')
+        .filter(
+            is_active=True,
+            stock_on_hand__gt=F('stock_reserved'),
+            store__status='active',
+            category_id__in=cat_ids,
+            store__category_id__in=cat_ids,
         )
-        ids = [r[0] for r in cur.fetchall()]
-    if not ids:
-        return Category.objects.none()
-    return Category.objects.filter(id__in=ids).order_by('sort_order', 'name')
+        .order_by('-created_at', '-id')
+    )
+
+
+def _page_number(request):
+    try:
+        page = int(request.GET.get('page', '1'))
+    except (TypeError, ValueError):
+        page = 1
+    return max(1, page)
 
 
 def home(request):
-    categories = _active_categories_with_products()
-    newest = Product.objects.select_related('store').filter(
-        is_active=True, stock_on_hand__gt=F('stock_reserved'), store__status='active',
-    ).order_by('-created_at')[:12]
-    # filter by active category ids
-    active_cat_ids = set(Category.objects.filter(is_active=True).values_list('id', flat=True))
-    newest = [p for p in newest if p.store.category_id in active_cat_ids and p.category_id in active_cat_ids]
-    for p in newest:
-        p.price_toman = format_toman(p.price)
-        avail = p.stock_on_hand - p.stock_reserved
-        p.stock_label = _stock_label(avail)
-    return render(request, 'catalog/home.html', {'categories': categories, 'newest': newest})
+    categories = list(active_categories_with_products())
+    qs = _home_queryset()
+    total = qs.count()
+    page = _page_number(request)
+    newest = decorate_product_list(qs[:page * HOME_PAGE_SIZE])
+    has_more = total > len(newest)
+    next_page = page + 1 if has_more else 0
+    return render(request, 'catalog/home.html', {
+        'categories': categories,
+        'newest': newest,
+        'page': page,
+        'has_more': has_more,
+        'next_page': next_page,
+        'best_sellers': best_sellers_this_week(),
+        'live_feed': live_orders_feed(),
+    })
+
+
+def home_more(request):
+    """Small HTML fragment endpoint for the no-reload 'show more' row."""
+    qs = _home_queryset()
+    total = qs.count()
+    page = _page_number(request)
+    start = (page - 1) * HOME_PAGE_SIZE
+    products = decorate_product_list(qs[start:start + HOME_PAGE_SIZE])
+    shown = min(start + len(products), total)
+    has_more = total > shown
+    response = render(request, 'catalog/_product_cards_fragment.html', {
+        'newest': products,
+        'has_more': has_more,
+        'next_page': page + 1 if has_more else 0,
+    })
+    response['X-Has-More'] = '1' if has_more else '0'
+    response['X-Next-Page'] = str(page + 1) if has_more else ''
+    return response
 
 
 def _stock_label(available):
-    if available <= 0:
-        return 'ناموجود'
-    if available < 5:
-        return 'محدود'
-    return 'موجود'
+    return stock_label(available)
 
 
 def category_detail(request, cat_id):
     cat = get_object_or_404(Category, id=cat_id, is_active=True)
-    # stores with at least one active in-stock product in this category
-    stores = Store.objects.filter(
-        status='active', category_id=cat.id,
-        product__is_active=True,
-        product__stock_on_hand__gt=F('product__stock_reserved'),
-        product__category_id=cat.id,
-    ).distinct().order_by('name')
-    # if category has no such stores, it's effectively empty/hidden in listing; but direct link: show no results
+    stores = list(
+        Store.objects.filter(
+            status='active', category_id=cat.id,
+            product__is_active=True,
+            product__stock_on_hand__gt=F('product__stock_reserved'),
+            product__category_id=cat.id,
+        ).distinct().order_by('name')
+    )
+    counts = completed_order_counts([s.id for s in stores])
+    for store in stores:
+        decorate_store(store, counts.get(store.id, 0))
     return render(request, 'catalog/category_detail.html', {'category': cat, 'stores': stores})
 
 
@@ -255,30 +301,31 @@ def search(request):
             cur.execute(sql, [frm, to, pattern, frm, to, pattern])
             pids = [r[0] for r in cur.fetchall()]
         if pids:
-            results = list(Product.objects.select_related('store').filter(id__in=pids).order_by('-created_at'))
-            for p in results:
-                p.price_toman = format_toman(p.price)
-                p.stock_label = _stock_label(p.stock_on_hand - p.stock_reserved)
+            results = decorate_product_list(
+                Product.objects.select_related('store')
+                .filter(id__in=pids).order_by('-created_at', '-id')
+            )
     return render(request, 'catalog/search.html', {'q': q, 'results': results})
 
 
 def product_detail(request, product_id):
     product = get_object_or_404(Product.objects.select_related('store'), id=product_id)
-    # only active products in active stores visible publicly? spec: "active items only" for search/browse; detail: show info; but inactive product shouldn't be public.
     if not product.is_active or product.store.status != 'active':
-        # owner/admin can view? treat as not found for others
         if not request.user.is_authenticated:
             raise Http404()
         uid = request.user.id
         if not (has_role(uid, 'admin') or str(product.store.seller_id) == str(uid)):
             raise Http404()
     images = list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order', 'id')[:3])
+    decorate_product_list([product])
+    decorate_store(product.store)
     available = product.stock_on_hand - product.stock_reserved
     return render(request, 'catalog/product_detail.html', {
         'product': product,
         'images': images,
         'price_toman': format_toman(product.price),
         'stock_label': _stock_label(available),
+        'badge_display': badge_display(product, available),
         'available': available,
         'once_token': form_tokens.new_token(),
     })
@@ -303,6 +350,7 @@ def seller_store(request):
         form = StoreForm(request.POST)
         if form.is_valid():
             try:
+                pending = request.session.pop('room_consent_pending', None) or {}
                 create_store(
                     request.user,
                     name=form.cleaned_data['name'],
@@ -310,14 +358,98 @@ def seller_store(request):
                     category_id=int(form.cleaned_data['category']),
                     delivery_instructions=form.cleaned_data.get('delivery_instructions', ''),
                     delivery_contact=form.cleaned_data.get('delivery_contact', ''),
+                    public_room_label=pending.get('label', ''),
+                    show_public_room=bool(pending.get('show')),
+                    room_consent_prompted=bool(pending),
                     ip=get_client_ip(request),
                 )
+                if pending:
+                    messages.success(request, 'نظرت دربارهٔ نمایش مکان عمومی ذخیره شد.')
                 return redirect('seller_store')
             except ServiceError as e:
                 form.add_error(None, str(e))
     else:
         form = StoreForm()
-    return render(request, 'catalog/seller_store.html', {'store': store, 'form': form if store is None else None, 'can_create': store is None})
+    if store is not None:
+        decorate_store(store)
+    return render(request, 'catalog/seller_store.html', {
+        'store': store,
+        'form': form if store is None else None,
+        'can_create': store is None,
+        'room_consent_action': reverse_room_consent(),
+    })
+
+
+def reverse_room_consent():
+    from django.urls import reverse
+    return reverse('seller_room_consent')
+
+
+@role_required('seller')
+@csrf_protect
+@require_POST
+def seller_room_consent(request):
+    """Save the opt-in public room label/consent (modal or store page form)."""
+    try:
+        require_approved_seller(request.user)
+    except ServiceError:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+    store = Store.objects.filter(seller_id=request.user.id).first()
+    action = request.POST.get('action', 'save')
+    label = request.POST.get('public_room_label', '')
+    if action == 'show':
+        show = True
+    elif action == 'anonymous':
+        show = False
+    else:
+        show = request.POST.get('show_public_room') in ('1', 'on', 'true', 'True')
+    if store is not None:
+        try:
+            update_store_room_consent(
+                request.user, store,
+                show_public_room=show,
+                public_room_label=label,
+                prompted=True,
+                ip=get_client_ip(request),
+            )
+        except ServiceError as e:
+            messages.error(request, str(e))
+        else:
+            messages.success(request, 'تنظیم نمایش مکان عمومی ذخیره شد.')
+        return redirect(_safe_next(request, 'seller_store'))
+    # No store yet (the create-store pop-up): keep the choice for creation.
+    label_clean = normalize_digits(label or '').strip()
+    if len(label_clean) > 30:
+        messages.error(request, 'برچسب مکان عمومی حداکثر ۳۰ نویسه است.')
+        return redirect(_safe_next(request, 'seller_store'))
+    if show and not label_clean:
+        messages.error(request, 'برای نمایش عمومی، یک برچسب کوتاه مثل «اتاق ۲۰۵» بنویس.')
+        return redirect(_safe_next(request, 'seller_store'))
+    request.session['room_consent_pending'] = {
+        'show': bool(show), 'label': label_clean,
+    }
+    write_audit(
+        request.user.id, 'store.room_consent_pending', target_type='user',
+        target_id=request.user.id,
+        after_state={'show_public_room': bool(show), 'public_room_label': label_clean},
+        ip=get_client_ip(request),
+    )
+    return redirect(_safe_next(request, 'seller_store'))
+
+
+def _safe_next(request, default_name):
+    from django.urls import reverse
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    next_url = (request.POST.get('next') or '').strip()
+    if (
+        next_url.startswith('/')
+        and not next_url.startswith('//')
+        and url_has_allowed_host_and_scheme(next_url, allowed_hosts={request.get_host()})
+    ):
+        return next_url
+    return reverse(default_name)
 
 
 @role_required('seller')
@@ -359,6 +491,8 @@ def seller_product_create(request):
                     category_id=int(form.cleaned_data['category']),
                     description=form.cleaned_data.get('description', ''),
                     price=form.cleaned_data['price'],
+                    unit=form.cleaned_data.get('unit', ''),
+                    badge=form.cleaned_data.get('badge', ''),
                     stock_on_hand=form.cleaned_data['stock_on_hand'],
                     is_active=form.cleaned_data.get('is_active', False),
                     ip=get_client_ip(request),
@@ -400,6 +534,8 @@ def seller_product_edit(request, product_id):
                     category_id=int(form.cleaned_data['category']),
                     description=form.cleaned_data.get('description', ''),
                     price=form.cleaned_data['price'],
+                    unit=form.cleaned_data.get('unit', ''),
+                    badge=form.cleaned_data.get('badge', ''),
                     stock_on_hand=form.cleaned_data['stock_on_hand'],
                     is_active=form.cleaned_data.get('is_active', False),
                     ip=get_client_ip(request),
@@ -411,7 +547,8 @@ def seller_product_edit(request, product_id):
     else:
         form = ProductForm(initial={
             'name': product.name, 'category': str(product.category_id), 'description': product.description,
-            'price': str(product.price), 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active,
+            'price': str(product.price), 'unit': product.unit, 'badge': product.badge,
+            'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active,
         })
     return render(request, 'catalog/seller_product_form.html', {
         'form': form, 'store': store, 'product': product, 'images': images, 'mode': 'edit',
@@ -435,7 +572,7 @@ def seller_product_image_upload(request, product_id):
     if form_tokens.is_replayed(request, image_once_token):
         return redirect('seller_product_edit', product_id=product.id)
     edit_context = {
-        'form': ProductForm(initial={'name': product.name, 'category': str(product.category_id), 'description': product.description, 'price': str(product.price), 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active}),
+        'form': ProductForm(initial={'name': product.name, 'category': str(product.category_id), 'description': product.description, 'price': str(product.price), 'unit': product.unit, 'badge': product.badge, 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active}),
         'store': store, 'product': product, 'images': list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order')),
         'mode': 'edit', 'once_token': form_tokens.new_token(),
         'image_once_token': image_once_token or form_tokens.new_token(),

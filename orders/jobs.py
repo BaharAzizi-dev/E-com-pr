@@ -58,6 +58,12 @@ def enforce_seller_sla(*, now=None, limit=DEFAULT_BATCH_LIMIT):
     faked here.
     """
     now = now or timezone.now()
+    from core.notifications import notify_order_reminders
+
+    try:
+        notify_order_reminders(now=now)
+    except Exception:
+        logger.warning('order_reminders_failed', exc_info=True)
     queryset = Order.objects.filter(
         order_status='awaiting_seller', sla_deadline_at__lte=now,
     )

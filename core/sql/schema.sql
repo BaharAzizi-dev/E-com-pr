@@ -432,9 +432,13 @@ CREATE TABLE notification (
     ref_type   text,
     ref_id     bigint,
     is_read    boolean NOT NULL DEFAULT false,
-    created_at timestamptz NOT NULL DEFAULT now()
+    created_at timestamptz NOT NULL DEFAULT now(),
+    event_key  text,
+    message    text   NOT NULL DEFAULT '',
+    link       text   NOT NULL DEFAULT ''
 );
 CREATE INDEX notification_unread ON notification (user_id, created_at DESC) WHERE NOT is_read;
+CREATE UNIQUE INDEX notification_user_event_key_uniq ON notification (user_id, event_key);
 
 CREATE TABLE reconciliation_run (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}تأیید شماره موبایل{% endblock %}
 {% block content %}
-<h2>تأیید شماره موبایل (حالت نمایشی)</h2>
+<section class="auth-card" aria-labelledby="otp-request-heading">
+<h2 id="otp-request-heading">تأیید شماره موبایل (حالت نمایشی)</h2>
 <p>این مرحله اختیاری است و فقط در حالت نمایشی در دسترس است.</p>
 <form method="post" action="{% url 'otp_request' %}" novalidate>
   {% csrf_token %}
@@ -19,4 +20,5 @@
 <p role="status">کد تأیید برای شمارهٔ شما ساخته شد. در حالت نمایشی کد را در <a href="{% url 'dev_inbox' %}">صندوق پیام توسعه</a> ببینید و در <a href="{% url 'otp_verify' %}?phone={{ phone }}">صفحهٔ تأیید کد</a> وارد کنید.</p>
 {% endif %}
 <p><a href="{% url 'account_profile' %}">بازگشت به حساب من</a></p>
+</section>
 {% endblock %}

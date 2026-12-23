@@ -1,7 +1,8 @@
 {% extends 'base.html' %}
 {% block title %}ثبت‌نام{% endblock %}
 {% block content %}
-<h1>ثبت‌نام</h1>
+<section class="auth-card" aria-labelledby="signup-heading">
+<h1 id="signup-heading">ثبت‌نام</h1>
 <form method="post" action="{% url 'signup' %}" novalidate>
   {% csrf_token %}
   {% if form.non_field_errors %}
@@ -26,4 +27,5 @@
   <button type="submit">ساخت حساب</button>
 </form>
 <p>حساب دارید؟ <a href="{% url 'login' %}">ورود</a></p>
+</section>
 {% endblock %}

@@ -597,8 +597,11 @@ class CallbackSecurityTests(CallbackTestBase):
         for marker in NO_CARD_MARKERS:
             with self.subTest(marker=marker):
                 self.assertNotIn(marker, lowered)
-        # no visible input anywhere: only the hidden CSRF token if logged in
+        # no visible input anywhere except the redesigned header search box;
+        # all other inputs are hidden (e.g. the CSRF token if logged in).
         for tag in re.findall(r'<input\b[^>]*>', html):
+            if 'id="home-search"' in tag:
+                continue
             with self.subTest(input=tag):
                 self.assertIn('type="hidden"', tag)
 

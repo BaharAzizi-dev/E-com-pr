@@ -43,8 +43,16 @@ class ProductForm(forms.Form):
     category = forms.ChoiceField(label='دسته‌بندی')
     description = forms.CharField(required=False, widget=forms.Textarea, label='توضیحات')
     price = forms.CharField(label='قیمت (ریال)')
+    unit = forms.CharField(required=False, max_length=15, label='واحد (اختیاری، مثلاً دانه یا بسته)')
+    badge = forms.CharField(required=False, max_length=20, label='برچسب کوتاه (اختیاری)')
     stock_on_hand = forms.CharField(label='موجودی فیزیکی')
     is_active = forms.BooleanField(required=False, initial=True, label='فعال')
+
+    def clean_unit(self):
+        return (self.cleaned_data.get('unit') or '').strip()
+
+    def clean_badge(self):
+        return (self.cleaned_data.get('badge') or '').strip()
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

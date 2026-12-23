@@ -21,6 +21,7 @@ from catalog.services import (
     apply_for_seller,
     create_product,
     create_store,
+    update_store_room_consent,
 )
 from core.audit import write_audit
 from core.models import Product, Store, User, UserRole
@@ -57,6 +58,10 @@ SELLERS = (
         'description': 'فروشگاه نمایشی محصولات آرایشی و بهداشتی.',
         'delivery_instructions': 'تحویل در ورودی خوابگاه نمایشی ۱.',
         'delivery_contact': '09000000011',
+        # Demo of an opted-in public room label (digits normalized).
+        'public_room_label': 'اتاق ۳۰۲',
+        'show_public_room': True,
+        'room_consent_prompted': True,
     },
     {
         'phone': '09000000012',
@@ -67,6 +72,10 @@ SELLERS = (
         'description': 'فروشگاه نمایشی خوراکی و شیرینی خانگی.',
         'delivery_instructions': 'تحویل در لابی خوابگاه نمایشی ۲.',
         'delivery_contact': '09000000012',
+        # Deliberately anonymous; opening the seller area shows the pop-up.
+        'public_room_label': '',
+        'show_public_room': False,
+        'room_consent_prompted': False,
     },
 )
 
@@ -94,6 +103,8 @@ PRODUCTS = (
         'price': 450_000,
         'stock': 12,
         'active': True,
+        'unit': 'تایی',
+        'badge': 'پرطرفدار',
         'description': 'محصول نمایشی؛ موجودی زیاد.',
     },
     {
@@ -103,6 +114,8 @@ PRODUCTS = (
         'price': 320_000,
         'stock': 7,
         'active': True,
+        'unit': 'بطری',
+        'badge': 'خوش‌عطر',
         'description': 'محصول نمایشی.',
     },
     {
@@ -112,6 +125,8 @@ PRODUCTS = (
         'price': 180_000,
         'stock': 20,
         'active': True,
+        'unit': 'دانه',
+        'badge': 'رنگ جدید',
         'description': 'محصول نمایشی.',
     },
     {
@@ -121,6 +136,8 @@ PRODUCTS = (
         'price': 990_000,
         'stock': 1,
         'active': True,
+        'unit': 'دانه',
+        'badge': '',
         'description': 'برای سناریوی خرید هم‌زمان آخرین موجودی (PRD 12.4).',
     },
     {
@@ -130,6 +147,8 @@ PRODUCTS = (
         'price': 150_000,
         'stock': 8,
         'active': True,
+        'unit': 'برش',
+        'badge': 'تازه پخته',
         'description': 'محصول نمایشی.',
     },
     {
@@ -139,6 +158,8 @@ PRODUCTS = (
         'price': 90_000,
         'stock': 15,
         'active': True,
+        'unit': 'بسته',
+        'badge': 'پرفروش',
         'description': 'محصول نمایشی.',
     },
     {
@@ -148,6 +169,8 @@ PRODUCTS = (
         'price': 60_000,
         'stock': 0,
         'active': True,
+        'unit': 'بطری',
+        'badge': '',
         'description': 'محصول نمایشی بدون موجودی (PRD 12.4).',
     },
     {
@@ -157,6 +180,8 @@ PRODUCTS = (
         'price': 120_000,
         'stock': 5,
         'active': False,
+        'unit': 'بسته',
+        'badge': '',
         'description': 'محصول نمایشی غیرفعال (PRD 12.4).',
     },
 )
@@ -336,6 +361,9 @@ class Command(BaseCommand):
                 category_id=category.id,
                 delivery_instructions=spec['delivery_instructions'],
                 delivery_contact=spec['delivery_contact'],
+                public_room_label=spec.get('public_room_label', ''),
+                show_public_room=spec.get('show_public_room', False),
+                room_consent_prompted=spec.get('room_consent_prompted', False),
             )
             self.created['store'] += 1
         else:
@@ -343,12 +371,31 @@ class Command(BaseCommand):
             if store.status != 'active':
                 store.status = 'active'
                 store.save(update_fields=['status'])
+            update_store_room_consent(
+                user,
+                store,
+                show_public_room=spec.get('show_public_room', False),
+                public_room_label=spec.get('public_room_label', ''),
+                prompted=spec.get('room_consent_prompted', False),
+            )
 
         for item in PRODUCTS:
             if item['seller'] != spec['phone']:
                 continue
-            if Product.objects.filter(store_id=store.id, name=item['name']).exists():
+            existing_product = Product.objects.filter(
+                store_id=store.id, name=item['name']
+            ).first()
+            if existing_product is not None:
                 self.existing['product'] += 1
+                changed = []
+                if existing_product.unit != item.get('unit', ''):
+                    existing_product.unit = item.get('unit', '')
+                    changed.append('unit')
+                if existing_product.badge != item.get('badge', ''):
+                    existing_product.badge = item.get('badge', '')
+                    changed.append('badge')
+                if changed:
+                    existing_product.save(update_fields=changed)
                 continue
             create_product(
                 user,
@@ -357,6 +404,8 @@ class Command(BaseCommand):
                 category_id=categories[item['category']].id,
                 description=item['description'],
                 price=item['price'],
+                unit=item.get('unit', ''),
+                badge=item.get('badge', ''),
                 stock_on_hand=item['stock'],
                 is_active=item['active'],
             )

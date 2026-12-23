@@ -1,0 +1,21 @@
+{% load persian_tags %}
+<li class="product-card">
+  {% if p.badge_display %}<span class="product-badge">{{ p.badge_display|escape }}</span>{% endif %}
+  <a class="product-thumb" href="{% url 'product_detail' p.id %}" tabindex="-1" aria-label="{{ p.name|escape }} — تصویر محصول">
+    {% if p.primary_image_id %}
+      <img src="{% url 'serve_product_image' p.primary_image_id %}" alt="{{ p.name|escape }}" loading="lazy">
+    {% else %}
+      <span class="no-photo">🧺</span>
+    {% endif %}
+  </a>
+  {% if p.category_name %}<span class="category-pill">{{ p.category_name|escape }}</span>{% endif %}
+  <a class="product-name" href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a>
+  <span class="store-name">{{ p.store.name|escape }}</span>
+  {% if p.store_completed_count %}
+  <span class="store-meta">{{ p.store_completed_display }} تکمیل‌شده</span>
+  {% endif %}
+  {% if p.store_public_room_label %}
+  <span class="room-tag">📍 {{ p.store_public_room_label|escape }}</span>
+  {% endif %}
+  <span class="price">{{ p.price_toman }} تومان{% if p.unit %} / {{ p.unit|escape }}{% endif %}</span>
+</li>

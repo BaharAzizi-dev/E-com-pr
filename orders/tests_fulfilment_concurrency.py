@@ -41,6 +41,7 @@ CLEANUP_TABLES = (
     'ledger_entry',
     'ledger_transaction',
     'audit_log',
+    'notification',
     'order_status_history',
     'stock_reservation',
     'stock_movement',

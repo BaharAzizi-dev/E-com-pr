@@ -1456,7 +1456,10 @@ class ColdStartHttpOnlyTests(SimpleTestCase):
         self.assertNotIn('name="action" value="approve"', applications)
 
         # Buyer browses through the real home page, adds to cart and checks out.
-        status, _final, home = self._get(buyer, base_url + '/')
+        # The redesigned home shows one row first; ?page=2 shows the next row
+        # server-side (the no-JS fallback of "show more") so the older seeded
+        # moisturizer is reachable.
+        status, _final, home = self._get(buyer, base_url + '/?page=2')
         self.assertEqual(status, 200)
         products = re.findall(r'href="(/products/\d+/)"', home)
         self.assertTrue(products, 'no product link on the seeded home page')

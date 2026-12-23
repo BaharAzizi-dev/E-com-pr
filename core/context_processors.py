@@ -1,12 +1,77 @@
 """Small template context shared by every page."""
 from django.conf import settings
+from django.db import DatabaseError
+from django.db.models import Sum
 
 from accounts.mixins import get_user_roles
 
 
 def user_roles(request):
-    """Expose the signed-in user's active roles to templates without queries in HTML."""
+    """Expose signed-in roles, nav counts, category chips and consent modal."""
     demo_mode = str(getattr(settings, 'PAYMENT_MODE', 'mock')).lower() == 'mock'
+    base = {
+        'user_roles': [],
+        'demo_mode': demo_mode,
+        'nav_categories': [],
+        'nav_unread_count': 0,
+        'nav_cart_count': 0,
+        'room_consent_modal': None,
+    }
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
-        return {'user_roles': [], 'demo_mode': demo_mode}
-    return {'user_roles': get_user_roles(request.user.id), 'demo_mode': demo_mode}
+        try:
+            from catalog.discovery import active_categories_with_products
+
+            base['nav_categories'] = list(active_categories_with_products())
+        except DatabaseError:
+            pass
+        return base
+
+    uid = request.user.id
+    roles = get_user_roles(uid)
+    base['user_roles'] = roles
+    try:
+        from cart.models import CartItem
+        from catalog.discovery import active_categories_with_products
+        from core.models import Notification, Store
+        from core.persian import format_rials
+
+        base['nav_categories'] = list(active_categories_with_products())
+        base['nav_unread_count'] = format_rials(
+            Notification.objects.filter(user_id=uid, is_read=False).count(),
+            grouping=False,
+        )
+        base['nav_cart_count'] = format_rials(
+            CartItem.objects.filter(cart__user_id=uid).aggregate(
+                total=Sum('quantity')
+            )['total']
+            or 0,
+            grouping=False,
+        )
+        path = getattr(request, 'path', '') or ''
+        if (
+            request.method == 'GET'
+            and 'seller' in roles
+            and path.startswith('/sell/')
+        ):
+            store = Store.objects.filter(seller_id=uid).first()
+            if store is not None and not store.room_consent_prompted:
+                base['room_consent_modal'] = {
+                    'store': store,
+                    'label': store.public_room_label or '',
+                    'show': store.show_public_room,
+                    'creating': False,
+                }
+            elif (
+                store is None
+                and path.startswith('/sell/store/')
+                and not request.session.get('room_consent_pending')
+            ):
+                base['room_consent_modal'] = {
+                    'store': None,
+                    'label': '',
+                    'show': False,
+                    'creating': True,
+                }
+    except DatabaseError:
+        pass
+    return base

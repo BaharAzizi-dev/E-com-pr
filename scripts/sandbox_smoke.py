@@ -258,6 +258,12 @@ def journey():
     expect(buyer_user.status == 'active', 'new buyer is not active')
     home = buyer.get('/')
     expect(home.status_code == 200, f'home page returned {home.status_code}')
+    home_html = home.content.decode('utf-8')
+    expect('id="show-more"' in home_html, 'home show-more button missing on seeded home')
+    expect('href="?page=2"' in home_html, 'home no-JS next page link missing')
+    more_page = buyer.get('/products/more/?page=1')
+    expect(more_page.status_code == 200, f'home fragment returned {more_page.status_code}')
+    expect('X-Has-More' in more_page and 'X-Next-Page' in more_page, 'home fragment pagination headers missing')
     search = buyer.get('/search/?q=Last+Item+Demo')
     expect(search.status_code == 200, f'search returned {search.status_code}')
     expect('Last Item Demo' in search.content.decode('utf-8'), 'search did not find seeded Last Item Demo')
@@ -334,6 +340,28 @@ def journey():
     )
     store = Store.objects.get(seller_id=seller_user.id)
     expect(store.name == STORE_NAME and store.status == 'active', 'store not created active')
+    expect(store.show_public_room is False, 'new store public room consent must default OFF')
+    seller_area = seller.get('/sell/products/')
+    expect(
+        'id="room-consent-modal"' in seller_area.content.decode('utf-8'),
+        'first seller-area visit did not show the room consent pop-up',
+    )
+    consent = csrf_post(
+        seller,
+        '/sell/store/room-consent/',
+        {'action': 'show', 'public_room_label': 'اتاق 909', 'next': '/sell/store/'},
+    )
+    post_snapshot('seller room consent', consent)
+    store.refresh_from_db()
+    expect(
+        store.show_public_room and store.public_room_label == 'اتاق 909',
+        'seller public room consent was not saved',
+    )
+    account_page = seller.get('/account/')
+    expect(
+        account_page.status_code == 200 and 'account-public-room-consent' in account_page.content.decode('utf-8'),
+        'My account page did not show the public room consent status',
+    )
     snapshot('B3 store created', seller_id=seller_user.id)
 
     # 5. Seller creates product (600,000 rials).
@@ -350,6 +378,8 @@ def journey():
             'category': str(hand.id),
             'description': 'Sandbox smoke product (fake data).',
             'price': str(PRODUCT_PRICE_RIALS),
+            'unit': 'بسته',
+            'badge': 'تازه',
             'stock_on_hand': '5',
             'is_active': 'on',
         },
@@ -362,6 +392,7 @@ def journey():
     product = Product.objects.get(store_id=store.id, name=PRODUCT_NAME)
     expect(product.price == PRODUCT_PRICE_RIALS, f'product price expected {PRODUCT_PRICE_RIALS}, got {product.price}')
     expect(product.stock_on_hand == 5 and product.is_active, 'product stock/active mismatch')
+    expect(product.unit == 'بسته' and product.badge == 'تازه', 'product unit/badge were not saved')
     snapshot('B4 product created', seller_id=seller_user.id)
     print(f'PRODUCT: id={product.id} price_rials={product.price} stock_on_hand={product.stock_on_hand} active={product.is_active}')
 
@@ -397,6 +428,8 @@ def journey():
     product_html = product_page.content.decode('utf-8')
     expect(PRODUCT_NAME in product_html, 'product name not shown on product page')
     expect(f'/images/{image.id}/' in product_html, 'uploaded image not shown on product page')
+    expect('بسته' in product_html and 'تازه' in product_html, 'product unit/badge not shown on product page')
+    expect('اتاق 909' in product_html, 'consented public room label not shown on product page')
     cart_once = parse_hidden(product_html, 'once_token')
     cart_added = csrf_post(
         buyer,
@@ -477,6 +510,12 @@ def journey():
         wallet_paid['pending'] == order.seller_net_s,
         f'wallet pending expected seller_net_s={order.seller_net_s}, got {wallet_paid["pending"]}',
     )
+    buyer_notes = buyer.get('/notifications/')
+    expect(buyer_notes.status_code == 200, f'buyer notifications returned {buyer_notes.status_code}')
+    expect('پرداختت تایید شد' in buyer_notes.content.decode('utf-8'), 'buyer payment notification missing')
+    seller_notes = seller.get('/notifications/')
+    expect(seller_notes.status_code == 200, f'seller notifications returned {seller_notes.status_code}')
+    expect('سفارش پرداخت‌شدهٔ جدید' in seller_notes.content.decode('utf-8'), 'seller new-order notification missing')
     snapshot('A4 paid/awaiting_seller', seller_id=seller_user.id, order_id=order.id)
     print(
         f'ORDER MONEY: subtotal_p={order.subtotal_p} commission_c={order.commission_c} '
@@ -521,6 +560,17 @@ def journey():
         wallet_completed['available'] == order.seller_net_s,
         f'wallet available expected {order.seller_net_s}, got {wallet_completed["available"]}',
     )
+    buyer_notes_done = buyer.get('/notifications/').content.decode('utf-8')
+    expect('خرید محصول مورد نظرت تکمیل شد. مبارک!' in buyer_notes_done, 'buyer order-completed notification missing')
+    seller_notes_done = seller.get('/notifications/').content.decode('utf-8')
+    expect('پولش رفت کیف پولت' in seller_notes_done, 'seller order-completed notification missing')
+    home_done = buyer.get('/').content.decode('utf-8')
+    expect('اتاق 909' in home_done, 'consented room label missing from the live orders feed')
+    expect(
+        PRODUCT_NAME + ' تحویل داد' in home_done,
+        'completed order missing from the live feed',
+    )
+    expect(BUYER_PHONE not in home_done, 'buyer phone must never appear on the public home page')
     snapshot('C3 completed', seller_id=seller_user.id, order_id=order.id)
 
     # 12. Seller submits fake payout details.

@@ -1,21 +1,47 @@
 {% extends 'base.html' %}
+{% load persian_tags %}
 {% block title %}فروشگاه من{% endblock %}
 {% block content %}
-<h1>فروشگاه من</h1>
-{% if store %}
-<p>نام: {{ store.name|escape }}</p>
-<p>وضعیت: {{ store.status }}</p>
-<p><a href="{% url 'seller_products' %}">مدیریت محصولات</a></p>
-{% else %}
-  {% if can_create %}
-  <h2>ایجاد فروشگاه</h2>
-  <form method="post">{% csrf_token %}
-    {{ form.as_p }}
-    <button type="submit">ایجاد</button>
-  </form>
+<section aria-labelledby="seller-store-heading">
+  <h1 id="seller-store-heading">فروشگاه من</h1>
+  {% if store %}
+  <p>نام: <strong>{{ store.name|escape }}</strong></p>
+  <p>وضعیت: <strong>{{ store.status }}</strong></p>
+  {% if store.completed_count_display %}<p>{{ store.completed_count_display }} تکمیل‌شده</p>{% endif %}
+  <p><a class="btn" href="{% url 'seller_products' %}">مدیریت محصولات</a></p>
+
+  <div class="consent-box" id="public-room-consent">
+    <h2>نمایش مکان عمومی 🏠</h2>
+    {% if store.public_room_label_display %}
+    <p>وضعیت فعلی: <span class="status-visible">نمایش داده می‌شود — {{ store.public_room_label_display|escape }}</span></p>
+    {% else %}
+    <p>وضعیت فعلی: <span class="status-anonymous">ناشناس (فقط عبارت عمومی مثل «یک سفارش…» نمایش داده می‌شود)</span></p>
+    {% endif %}
+    <p><small>این برچسب کاملاً اختیاری است و هر زمان می‌توانی خاموشش کنی. خوابگاه/ساختمان خصوصی تو هیچ‌وقت عمومی نمی‌شود.</small></p>
+    <form method="post" action="{% url 'seller_room_consent' %}">
+      {% csrf_token %}
+      <input type="hidden" name="next" value="{% url 'seller_store' %}">
+      <p>
+        <label for="store-public-room-label">برچسب مکان عمومی (اختیاری، حداکثر ۳۰ نویسه)</label>
+        <input id="store-public-room-label" type="text" name="public_room_label" maxlength="30" value="{{ store.public_room_label|escape }}" placeholder="مثلاً اتاق ۲۰۵">
+      </p>
+      <div class="seller-actions">
+        <button type="submit" name="action" value="show">باشه، نمایش بده</button>
+        <button type="submit" name="action" value="anonymous" class="btn-secondary">نه، ناشناس بمونم</button>
+      </div>
+    </form>
+  </div>
   {% else %}
-  <p>برای ایجاد فروشگاه باید فروشندهٔ تأییدشده باشید.</p>
-  <p><a href="{% url 'seller_apply' %}">درخواست فروشندگی</a></p>
+    {% if can_create %}
+    <h2>ایجاد فروشگاه</h2>
+    <form method="post">{% csrf_token %}
+      {{ form.as_p }}
+      <button type="submit">ایجاد</button>
+    </form>
+    {% else %}
+    <p>برای ایجاد فروشگاه باید فروشندهٔ تأییدشده باشید.</p>
+    <p><a href="{% url 'seller_apply' %}">درخواست فروشندگی</a></p>
+    {% endif %}
   {% endif %}
-{% endif %}
+</section>
 {% endblock %}

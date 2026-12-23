@@ -269,11 +269,16 @@ class MockEndpointTests(TestCase):
             with self.subTest(scenario=code):
                 self.assertIn(f'value="{code}"', html)
         # PRD 12.1: buttons and a scenario selector, no card fields.
-        inputs = re.findall(r'<input\b[^>]*>', html)
+        # The redesigned site header carries the visible site-wide search box;
+        # all other inputs on the mock gateway page are hidden (CSRF tokens).
+        inputs = [
+            tag for tag in re.findall(r'<input\b[^>]*>', html)
+            if 'id="home-search"' not in tag
+        ]
         self.assertTrue(inputs)
         for tag in inputs:
             with self.subTest(input=tag):
-                self.assertIn('type="hidden"', tag)  # only csrf tokens
+                self.assertIn('type="hidden"', tag)
         lowered = re.sub(
             r'<input[^>]*name="csrfmiddlewaretoken"[^>]*>', '', html
         ).lower()

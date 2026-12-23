@@ -1,10 +1,15 @@
 {% extends 'base.html' %}
 {% block title %}{{ category.name }}{% endblock %}
 {% block content %}
-<h1>{{ category.name|escape }}</h1>
+<h1>🛍️ {{ category.name|escape }}</h1>
+<p>فروشگاه‌های فعال این دسته‌بندی:</p>
 <ul class="card-list">
 {% for s in stores %}
-  <li><a href="{% url 'search' %}?q={{ s.name|urlencode }}">{{ s.name|escape }}</a></li>
-{% empty %}<li>فروشگاهی با کالای موجود در این دسته نیست.</li>{% endfor %}
+  <li class="product-card">
+    <a class="product-name" href="{% url 'search' %}?q={{ s.name|urlencode }}">{{ s.name|escape }}</a>
+    {% if s.completed_count %}<span class="store-meta">{{ s.completed_count_display }} تکمیل‌شده</span>{% endif %}
+    {% if s.public_room_label_display %}<span class="room-tag">📍 {{ s.public_room_label_display|escape }}</span>{% endif %}
+  </li>
+{% empty %}<li class="product-card">فروشگاهی با کالای موجود در این دسته پیدا نشد.</li>{% endfor %}
 </ul>
 {% endblock %}

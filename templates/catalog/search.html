@@ -1,18 +1,17 @@
 {% extends 'base.html' %}
-{% load persian_tags %}
-{% block title %}جستجو{% endblock %}
+{% block title %}جست‌وجو{% endblock %}
 {% block content %}
-<h1>جستجو</h1>
-<form method="get" action="{% url 'search' %}" class="search-form" role="search">
-  <label class="visually-hidden" for="search-q">جستجوی محصول یا فروشگاه</label>
-  <input id="search-q" type="text" name="q" value="{{ q|escape }}" placeholder="جستجوی محصول یا فروشگاه" autocomplete="off">
-  <button type="submit">جستجو</button>
+<h1>جست‌وجو</h1>
+<form method="get" action="{% url 'search' %}" class="search-form panel" role="search">
+  <label class="visually-hidden" for="search-q">جست‌وجو در محصولات و فروشگاه‌ها</label>
+  <input id="search-q" type="text" name="q" value="{{ q|escape }}" placeholder="جست‌وجو در محصولات و فروشگاه‌ها" autocomplete="off">
+  <button type="submit">جست‌وجو</button>
 </form>
 {% if q %}
   {% if results %}
   <ul class="card-list">
   {% for p in results %}
-    <li><a href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a> — {{ p.store.name|escape }} — {{ p.price|toman }} تومان — {{ p.stock_label }}</li>
+    {% include 'catalog/_product_card.html' %}
   {% endfor %}
   </ul>
   {% else %}

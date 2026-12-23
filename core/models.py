@@ -85,6 +85,9 @@ class Store(models.Model):
     status = models.CharField(max_length=20, default='active')
     delivery_instructions = models.TextField(blank=True, default='')
     delivery_contact = models.TextField(null=True, blank=True)
+    public_room_label = models.CharField(max_length=30, blank=True, default='')
+    show_public_room = models.BooleanField(default=False)
+    room_consent_prompted = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -99,6 +102,8 @@ class Product(models.Model):
     name = models.CharField(max_length=255)
     description = models.TextField(blank=True, default='')
     price = models.BigIntegerField()
+    unit = models.CharField(max_length=15, blank=True, default='')
+    badge = models.CharField(max_length=20, blank=True, default='')
     stock_on_hand = models.IntegerField(default=0)
     stock_reserved = models.IntegerField(default=0)
     is_active = models.BooleanField(default=True)

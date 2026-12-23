@@ -174,6 +174,10 @@ class Command(BaseCommand):
 
         self.created = Counter()
         self.existing = Counter()
+        # One salt/hash per seed run; all seeded demo users share this fake
+        # demo password hash. Hashing the full-strength PBKDF2 value 8 times
+        # made reset exceed the cold-start test's fixed 20s HTTP timeout.
+        self.demo_password_hash = make_password(DEMO_PASSWORD)
 
         with transaction.atomic():
             categories = self._ensure_categories()
@@ -241,7 +245,7 @@ class Command(BaseCommand):
                 cur.execute(
                     "INSERT INTO app_user (phone, display_name, status, created_at, password) "
                     "VALUES (%s, %s, 'active', %s, %s) RETURNING id",
-                    [phone, display_name, now, make_password(DEMO_PASSWORD)],
+                    [phone, display_name, now, self.demo_password_hash],
                 )
                 user_id = cur.fetchone()[0]
             write_audit(
@@ -256,7 +260,7 @@ class Command(BaseCommand):
         else:
             self.existing['user'] += 1
             if not user.password:
-                user.set_password(DEMO_PASSWORD)
+                user.password = self.demo_password_hash
                 user.save(update_fields=['password'])
 
         active_roles = set(

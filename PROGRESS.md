@@ -1,5 +1,103 @@
 # PROGRESS
 
+## UI redesign and in-app notifications — 2026-12-23 (branch `feat/ui-redesign-notifications`)
+
+### Approved plan (user-approved 2026-12-23)
+
+Work on the existing `feat/ui-redesign-notifications` branch in small commits,
+only when all five checks are green, updating this file after each step. No new
+external packages/CDNs; keep self-hosted Vazirmatn; do not change payment,
+ledger, refund, wallet, reservation, order-state or authentication logic; do not
+weaken/skip/delete tests. Run the five checks one at a time, never pytest and
+`manage.py test` in parallel.
+
+1. **Schema/Step 0 repair:** add an unmanaged-table migration for the Store/Product
+   fields, apply it, fix the baseline failures, rerun all five checks and report
+   real counts, T-02 100/100 and AC-03 20/20.
+2. **Features 4–5 foundations:** Product `unit` (max 15) and `badge` (max 20) in
+   form/service/UI with escaped text and automatic low-stock badge; consent-gated
+   optional public store label (max 30, normalized digits, default OFF), first-visit
+   keyboard-accessible seller modal with the two required Persian buttons, editing
+   on the store page and My account, audit every change, default anonymous on close.
+3. **Features 1–3 and 6:** home one-row pagination with no-reload “نمایش بیشتر”
+   plus normal `?page=` fallback and disappearance at end; real completed-order
+   count per store (hidden at 0, no ratings/stars); best sellers by completed
+   orders in last 7 days (hidden when empty); cached live completed-orders feed
+   with Persian relative time, consent-gated room label/anonymous fallback, no
+   buyer information, brief cache.
+4. **Feature 7 notifications:** Notification model/migration, all Persian messages
+   in one module, one idempotent service called from existing event paths, bell
+   unread count, own-only list page (404 otherwise), mark-read/all-read, reminders
+   and SLA warning via existing scheduler, and DB-level `UNIQUE(user_id, event_key)`
+   so duplicates are blocked by PostgreSQL, not only Python. `wallet/services.py`'s
+   existing notification insert must keep working; if routed through the service,
+   change only notification code and show the diff. Include all event types listed
+   in the task and never put sensitive data in notifications.
+5. **Feature 8 restyle:** one static CSS stylesheet with variables; restyle every
+   listed page including phone+password login, signup, change password, reset, OTP
+   verification, My account and notifications, preserving URLs, field names, CSRF
+   tokens and behaviour; existing test expectation changes only when legitimate and
+   documented.
+6. **Demo and browser evidence:** update `seed_demo` with fake units, badges, one
+   consenting seller, one non-consenting seller and sample notifications; keep
+   `core/browser_checks.py` passing; run real desktop and ~390px Playwright checks
+   for home, show more, room pop-up, bell, login and My account; save screenshots
+   to `docs/design/screens/`.
+7. **Docs/report:** update `PRD.md` (dated divergences), `Checklist.md`, `AUDIT.md`,
+   `PROGRESS.md`, `SANDBOX_WALKTHROUGH.md`, `scripts/sandbox_smoke.py`; report real
+   five-check outputs, proving tests, full notification text list, screenshots,
+   mockup claims that are not true, fix loops, blockers and restart commands.
+
+### User decisions/additions recorded
+
+- **Store surfaces decision (2026-12-23): Option A — no new public store page or
+  URL.** Show the store name, completed-order count and consent-gated public room
+  label on existing surfaces: product cards, product detail next to the store name,
+  and category/search store listings where names already appear. `/sell/store/`
+  and `/account/` remain seller management/consent pages, not public store pages.
+  Recorded in `PRD.md` with today's date.
+- **Duplicate notifications:** must be blocked by a DB unique constraint per
+  `(user_id, event_key)`, not only a Python check.
+- **Consent OFF:** turning room consent OFF must hide the label immediately,
+  including from the cached live feed; add a test for this.
+- **Wallet compatibility:** new notification columns must not break the existing
+  `wallet/services.py` insert; if changed, only notification code changes and the
+  diff is shown.
+- **Cold-start test rule:** if it fails again, diagnose before fixing; do not raise
+  the timeout, skip/change the test or change reset behaviour without approval.
+- **Commits/PROGRESS:** small commits only when all five checks are green; update
+  this file each time so another session can resume.
+
+### Step 0/seed fix — completed and committed (2026-12-23)
+
+- Added `core/migrations/0006_store_product_ui_fields.py` (separate DB/state
+  operations, `ADD COLUMN IF NOT EXISTS` + reverse drops) for `store.public_room_label`,
+  `store.show_public_room`, `store.room_consent_prompted`, `product.unit`,
+  `product.badge`; added the same columns to `core/sql/schema.sql`. Applied
+  `core.0006_store_product_ui_fields` locally: **OK**.
+- Cold-start failure diagnosed: the test's fixed 20s reset POST timed out because
+  `seed_demo` ran the full-strength PBKDF2 hasher once per seeded user (~2.98s
+  each, ~24s total). The reset connection held table locks while the scheduler
+  waited; it was not a lock wait/deadlock.
+- Approved fix (only `seed_demo`, no timeout/reset/hasher/test change): compute
+  `make_password(DEMO_PASSWORD)` once per seed run and reuse the hash for all
+  seeded users (including existing users with empty password). Fresh scratch DB
+  `seed_demo`: **5.91s** (was 24.86s); demo logins for buyer/seller/admin through
+  the real login view verified. Cold-start test passed (`migrate=4.33s seed=6.08s
+  server+scheduler=3.91s demo_flow=23.09s total=37.93s`).
+- Final five checks on this step (sequential, 2026-12-23):
+  - `pytest -q -s` → **475 passed, 1 warning, 494 subtests passed in 177.10s**;
+    `T-02 result: 100/100 runs had exactly one winner (PostgreSQL).`;
+    `AC-03 result: 20/20 runs had exactly one order for 2 of 3 units.`
+  - `manage.py test` → **Ran 475 tests in 207.388s, OK**; cold start HTTP-only
+    `migrate=7.00s seed=6.21s server+scheduler=8.18s demo_flow=26.11s total=48.16s`;
+    `AC-03 result: 20/20`; `T-02 result: 100/100`.
+  - `ruff check .` → **All checks passed!**
+  - `manage.py check` → **System check identified no issues (0 silenced).**
+  - `makemigrations --check --dry-run` → **No changes detected**
+- Next: features 4–5 foundations, then 1–3 and 6, then feature 7 notifications,
+  then feature 8 restyle/demo/browser evidence/docs (see approved plan above).
+
 ## Accounts / profile / password change — 2026-12-22 (branch `feat/accounts-profile-password`)
 
 **OD-01 reversed on 2026-12-22 by user request:** phone + OTP sign-in was replaced

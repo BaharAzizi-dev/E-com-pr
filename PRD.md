@@ -619,6 +619,17 @@ Evidence means database/ledger/log records, not just the UI. **P0** tests gate t
 | Seller | Application; dashboard (orders needing action with SLA countdown, wallet summary); store (with delivery instructions); products and product form (stock and reserved); orders and detail; **wallet**; **payout requests** (first-time identity + IBAN form). *P1:* CSV export. |
 | Admin | Seller applications; users/stores/products/categories; orders and payments (three-axis status, events); unknown payments queue; refunds queue; **payout queue** (identity/IBAN approval, reject / mark paid with reference, per-seller totals); **financial dashboard**; Audit Log; **Demo Controls** and **Mock Gateway pages** (mock mode only). *P1:* settings, disputes, deactivation, data health. |
 
+> **Divergence recorded 2026-12-23 (redesign and notifications, approved; not yet fully implemented).**
+> **There is no public store page, and this work will not add one or a new store URL.**
+> Store name, completed-order count (hidden at 0; no ratings/stars) and the
+> optional seller-consented public room label will be shown on existing surfaces:
+> product cards, product detail next to the store name, and category/search store
+> listings. The private dorm/building field stays private (PRV-01); the opt-in
+> room label is the only explicit exception. In-app notifications (F-20/OD-17)
+> are promoted from P1 to part of this work, in-app only (no SMS). All listed
+> pages are being restyled without changing URLs, field names or behaviour; the
+> sign-in pages use the phone + password flow recorded on 2026-12-22.
+
 ---
 
 ## 10. Non-Functional Requirements, Security and Privacy
@@ -810,7 +821,7 @@ Demo Controls also has **"Run jobs now"**. There is no fake system clock; timers
 | OD-14 | Legal/tax owner, VAT, seller terms | **Open (go-live)** | Needs an accountant/lawyer |
 | OD-15 | Dormitory regulations | **Open (go-live)** | Needs dorm administration input |
 | OD-16 | Deactivated store with active orders | Decided, **P1** | New orders blocked; paid orders continue unless admin cancels |
-| OD-17 | Notifications | Decided, **P1** | In-app; SMS only for OTP |
+| OD-17 | Notifications | **Promoted 2026-12-23** (was P1) | In-app; SMS only for OTP. Now being built as part of the redesign work, with a DB unique constraint per user and event key. |
 | OD-18 | Scale | Decided (assumption) | ≈500 users, ≤ 50 orders/day, one server and database |
 | OD-19 | Admin roles | Decided | One admin role |
 | OD-20 | Delivery info | Decided | Instruction text + optional contact, shown only to the order's buyer from `accepted` |

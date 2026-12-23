@@ -94,6 +94,9 @@ CREATE TABLE store (
     status                text   NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
     delivery_instructions text   NOT NULL DEFAULT '',          -- shown to buyer from 'accepted' (OD-20)
     delivery_contact      text,                                -- optional, same visibility
+    public_room_label     varchar(30) NOT NULL DEFAULT '',     -- optional opt-in public label
+    show_public_room      boolean NOT NULL DEFAULT false,      -- seller consent, default OFF
+    room_consent_prompted boolean NOT NULL DEFAULT false,      -- first-open modal state
     created_at            timestamptz NOT NULL DEFAULT now(),
     updated_at            timestamptz NOT NULL DEFAULT now()
 );
@@ -105,6 +108,8 @@ CREATE TABLE product (
     name           text    NOT NULL,
     description    text    NOT NULL DEFAULT '',
     price          bigint  NOT NULL CONSTRAINT price_positive CHECK (price > 0),
+    unit           varchar(15) NOT NULL DEFAULT '',
+    badge          varchar(20) NOT NULL DEFAULT '',
     stock_on_hand  integer NOT NULL DEFAULT 0,
     stock_reserved integer NOT NULL DEFAULT 0,
     is_active      boolean NOT NULL DEFAULT true,

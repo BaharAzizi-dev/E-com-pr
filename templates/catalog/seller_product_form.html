@@ -1,26 +1,56 @@
 {% extends 'base.html' %}
 {% block title %}{% if mode == 'edit' %}ویرایش محصول{% else %}افزودن محصول{% endif %}{% endblock %}
 {% block content %}
+<p><a href="{% url 'seller_products' %}">بازگشت به محصولات من</a></p>
 <h1>{% if mode == 'edit' %}ویرایش محصول{% else %}افزودن محصول{% endif %}</h1>
-<form method="post">{% csrf_token %}
+<form method="post"{% if mode == 'create' %} enctype="multipart/form-data"{% endif %}>{% csrf_token %}
   <input type="hidden" name="once_token" value="{{ once_token }}">
   {{ form.as_p }}
+  {% if mode == 'create' %}
+  <p>
+    <label for="product-image-create">تصاویر محصول (اختیاری، حداکثر {{ max_images }} تصویر)</label>
+    <input id="product-image-create" type="file" name="image" accept="image/jpeg,image/png,image/webp" multiple>
+    <br><small>اولین تصویر به‌عنوان کاور کارت محصول نمایش داده می‌شود. فرمت‌های مجاز: JPG، PNG، WebP.</small>
+  </p>
+  {% endif %}
   <p>توجه: موجودی فیزیکی نمی‌تواند کمتر از موجودی رزروشده باشد. (موجودی رزروشده توسط سیستم مدیریت می‌شود.)</p>
   <button type="submit">ذخیره</button>
 </form>
 {% if mode == 'edit' and product %}
-  <h2>تصاویر (حداکثر ۳)</h2>
+  <h2>تصاویر (حداکثر {{ max_images }})</h2>
   {% if image_error %}<p class="error" role="alert">{{ image_error|escape }}</p>{% endif %}
-  <ul>
+  <p><small>تصویر اول کاور محصول است. با دکمه‌های «بالا» و «پایین» ترتیب را عوض کن.</small></p>
+  <ul class="seller-images">
   {% for img in images %}
-    <li><img src="{% url 'serve_product_image' img.id %}" alt="تصویر محصول" style="max-width:120px;max-height:120px;"></li>
+    <li class="seller-image-row">
+      <img src="{% url 'serve_product_image' img.id %}" alt="تصویر {{ forloop.counter }} از {{ images|length }}" style="max-width:120px;max-height:120px;">
+      <div>
+        <strong>تصویر {{ forloop.counter }}</strong>
+        {% if forloop.first %}<span class="category-pill">کاور</span>{% endif %}
+        <div class="seller-actions">
+          {% if not forloop.first %}
+          <form method="post" action="{% url 'seller_product_image_move' product.id img.id 'up' %}">{% csrf_token %}
+            <button type="submit" class="btn-quiet">بالا</button>
+          </form>
+          {% endif %}
+          {% if not forloop.last %}
+          <form method="post" action="{% url 'seller_product_image_move' product.id img.id 'down' %}">{% csrf_token %}
+            <button type="submit" class="btn-quiet">پایین</button>
+          </form>
+          {% endif %}
+          <form method="post" action="{% url 'seller_product_image_delete' product.id img.id %}">{% csrf_token %}
+            <button type="submit" class="btn-secondary">حذف</button>
+          </form>
+        </div>
+      </div>
+    </li>
   {% empty %}<li>تصویری ندارد.</li>{% endfor %}
   </ul>
-  {% if images|length < 3 %}
+  {% if images|length < max_images %}
   <form method="post" enctype="multipart/form-data" action="{% url 'seller_product_image_upload' product.id %}">{% csrf_token %}
     <input type="hidden" name="image_once_token" value="{{ image_once_token }}">
-    <label for="product-image">تصویر محصول</label>
-    <input id="product-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" required>
+    <label for="product-image">افزودن تصویر (حداکثر {{ max_images }} تصویر)</label>
+    <input id="product-image" type="file" name="image" accept="image/jpeg,image/png,image/webp" multiple required>
     <button type="submit">بارگذاری تصویر</button>
   </form>
   {% endif %}

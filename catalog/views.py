@@ -3,7 +3,7 @@ from pathlib import Path
 
 from django.conf import settings
 from django.contrib import messages
-from django.db import connection
+from django.db import connection, transaction
 from django.db.models import F
 from django.http import FileResponse, Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -49,6 +49,8 @@ from core import form_tokens
 from core.audit import write_audit
 from core.models import Product, Store, User
 from core.persian import format_toman, normalize_digits
+
+MAX_PRODUCT_IMAGES = 5
 
 
 def _forbidden():
@@ -459,7 +461,7 @@ def product_detail(request, product_id):
         uid = request.user.id
         if not (has_role(uid, 'admin') or str(product.store.seller_id) == str(uid)):
             raise Http404()
-    images = list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order', 'id')[:3])
+    images = list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order', 'id'))
     decorate_product_list([product])
     decorate_store(product.store)
     available = product.stock_on_hand - product.stock_reserved
@@ -634,28 +636,49 @@ def seller_product_create(request):
             return redirect('seller_products')
         form = ProductForm(request.POST)
         if form.is_valid():
-            try:
-                create_product(
-                    request.user, store,
-                    name=form.cleaned_data['name'],
-                    category_id=int(form.cleaned_data['category']),
-                    description=form.cleaned_data.get('description', ''),
-                    price=form.cleaned_data['price'],
-                    unit=form.cleaned_data.get('unit', ''),
-                    badge=form.cleaned_data.get('badge', ''),
-                    stock_on_hand=form.cleaned_data['stock_on_hand'],
-                    is_active=form.cleaned_data.get('is_active', False),
-                    ip=get_client_ip(request),
-                )
-                form_tokens.remember(request, once_token)
-                return redirect('seller_products')
-            except ServiceError as e:
-                form.add_error(None, str(e))
+            prepared = []
+            uploads = request.FILES.getlist('image')
+            if uploads:
+                try:
+                    prepared = _prepare_product_images(uploads, MAX_PRODUCT_IMAGES)
+                except ImageValidationError as e:
+                    form.add_error(None, str(e))
+            if form.is_valid():
+                try:
+                    product = create_product(
+                        request.user, store,
+                        name=form.cleaned_data['name'],
+                        category_id=int(form.cleaned_data['category']),
+                        description=form.cleaned_data.get('description', ''),
+                        price=form.cleaned_data['price'],
+                        unit=form.cleaned_data.get('unit', ''),
+                        badge=form.cleaned_data.get('badge', ''),
+                        stock_on_hand=form.cleaned_data['stock_on_hand'],
+                        is_active=form.cleaned_data.get('is_active', False),
+                        ip=get_client_ip(request),
+                    )
+                except ServiceError as e:
+                    form.add_error(None, str(e))
+                else:
+                    for slot, (payload, fname) in enumerate(prepared, start=1):
+                        saved = save_private_image(payload, fname)
+                        ProductImage.objects.create(
+                            product_id=product.id, file_path=saved, sort_order=slot
+                        )
+                        write_audit(
+                            request.user.id, 'product_image.uploaded',
+                            target_type='product', target_id=product.id,
+                            after_state={'slot': slot}, ip=get_client_ip(request),
+                        )
+                    form_tokens.remember(request, once_token)
+                    messages.success(request, 'محصول ذخیره شد.')
+                    return redirect('seller_products')
     else:
         form = ProductForm()
     return render(request, 'catalog/seller_product_form.html', {
         'form': form, 'store': store, 'mode': 'create',
         'once_token': once_token or form_tokens.new_token(),
+        'max_images': MAX_PRODUCT_IMAGES,
     })
 
 
@@ -704,7 +727,19 @@ def seller_product_edit(request, product_id):
         'form': form, 'store': store, 'product': product, 'images': images, 'mode': 'edit',
         'once_token': once_token or form_tokens.new_token(),
         'image_once_token': form_tokens.new_token(),
+        'max_images': MAX_PRODUCT_IMAGES,
     })
+
+
+def _prepare_product_images(uploads, remaining):
+    """Validate every image first so a bad file saves none of the batch."""
+    if remaining <= 0 or len(uploads) > remaining:
+        raise ImageValidationError(f'حداکثر {MAX_PRODUCT_IMAGES} تصویر مجاز است.')
+    prepared = []
+    for upload in uploads:
+        payload, fname = validate_and_reencode(upload)
+        prepared.append((payload, fname))
+    return prepared
 
 
 @role_required('seller')
@@ -721,31 +756,110 @@ def seller_product_image_upload(request, product_id):
     image_once_token = request.POST.get('image_once_token', '')
     if form_tokens.is_replayed(request, image_once_token):
         return redirect('seller_product_edit', product_id=product.id)
+    existing_images = list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order'))
     edit_context = {
         'form': ProductForm(initial={'name': product.name, 'category': str(product.category_id), 'description': product.description, 'price': str(product.price), 'unit': product.unit, 'badge': product.badge, 'stock_on_hand': str(product.stock_on_hand), 'is_active': product.is_active}),
-        'store': store, 'product': product, 'images': list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order')),
+        'store': store, 'product': product, 'images': existing_images,
         'mode': 'edit', 'once_token': form_tokens.new_token(),
         'image_once_token': image_once_token or form_tokens.new_token(),
+        'max_images': MAX_PRODUCT_IMAGES,
     }
-    if ProductImage.objects.filter(product_id=product.id).count() >= 3:
-        edit_context['image_error'] = 'حداکثر ۳ تصویر مجاز است.'
+    remaining = MAX_PRODUCT_IMAGES - len(existing_images)
+    uploads = request.FILES.getlist('image')
+    if remaining <= 0:
+        edit_context['image_error'] = f'حداکثر {MAX_PRODUCT_IMAGES} تصویر مجاز است.'
         return render(request, 'catalog/seller_product_form.html', edit_context)
-    upload = request.FILES.get('image')
+    if not uploads:
+        edit_context['image_error'] = 'تصویری انتخاب نشده است.'
+        return render(request, 'catalog/seller_product_form.html', edit_context)
     try:
-        payload, fname = validate_and_reencode(upload)
-        saved = save_private_image(payload, fname)
+        prepared = _prepare_product_images(uploads, remaining)
     except ImageValidationError as e:
         edit_context['image_error'] = str(e)
         return render(request, 'catalog/seller_product_form.html', edit_context)
-    # next sort order
-    used = set(ProductImage.objects.filter(product_id=product.id).values_list('sort_order', flat=True))
-    slot = next((i for i in range(1, 4) if i not in used), None)
-    if slot is None:
-        # shouldn't happen due to count check
-        return redirect('seller_product_edit', product_id=product.id)
-    ProductImage.objects.create(product_id=product.id, file_path=saved, sort_order=slot)
-    write_audit(request.user.id, 'product_image.uploaded', target_type='product', target_id=product.id, after_state={'slot': slot}, ip=get_client_ip(request))
+    used = {img.sort_order for img in existing_images}
+    free_slots = [i for i in range(1, MAX_PRODUCT_IMAGES + 1) if i not in used]
+    for (payload, fname), slot in zip(prepared, free_slots, strict=False):
+        saved = save_private_image(payload, fname)
+        ProductImage.objects.create(product_id=product.id, file_path=saved, sort_order=slot)
+        write_audit(request.user.id, 'product_image.uploaded', target_type='product', target_id=product.id, after_state={'slot': slot}, ip=get_client_ip(request))
     form_tokens.remember(request, image_once_token)
+    return redirect('seller_product_edit', product_id=product.id)
+
+
+@role_required('seller')
+@csrf_protect
+@require_POST
+def seller_product_image_delete(request, product_id, image_id):
+    """Delete one of the seller's product images and close the slot gap."""
+    try:
+        require_approved_seller(request.user)
+    except ServiceError:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+    store = get_object_or_404(Store, seller_id=request.user.id)
+    product = get_object_or_404(Product, id=product_id, store_id=store.id)
+    image = get_object_or_404(ProductImage, id=image_id, product_id=product.id)
+    old_order = image.sort_order
+    with transaction.atomic():
+        image.delete()
+        remaining = list(
+            ProductImage.objects.filter(product_id=product.id).order_by('sort_order', 'id')
+        )
+        for new_order, img in enumerate(remaining, start=1):
+            if img.sort_order != new_order:
+                img.sort_order = new_order
+                img.save(update_fields=['sort_order'])
+    write_audit(
+        request.user.id, 'product_image.deleted', target_type='product',
+        target_id=product.id, before_state={'sort_order': old_order},
+        ip=get_client_ip(request),
+    )
+    messages.success(request, 'تصویر حذف شد.')
+    return redirect('seller_product_edit', product_id=product.id)
+
+
+@role_required('seller')
+@csrf_protect
+@require_POST
+def seller_product_image_move(request, product_id, image_id, direction):
+    """Move an image one step earlier/later; the first image is the cover."""
+    if direction not in ('up', 'down'):
+        raise Http404()
+    try:
+        require_approved_seller(request.user)
+    except ServiceError:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+    store = get_object_or_404(Store, seller_id=request.user.id)
+    product = get_object_or_404(Product, id=product_id, store_id=store.id)
+    image = get_object_or_404(ProductImage, id=image_id, product_id=product.id)
+    with transaction.atomic():
+        images = list(
+            ProductImage.objects.select_for_update()
+            .filter(product_id=product.id).order_by('sort_order', 'id')
+        )
+        index = next((i for i, img in enumerate(images) if img.id == image.id), None)
+        if index is None:
+            raise Http404()
+        target = index - 1 if direction == 'up' else index + 1
+        if not (0 <= target < len(images)):
+            return redirect('seller_product_edit', product_id=product.id)
+        paths = [img.file_path for img in images]
+        paths[index], paths[target] = paths[target], paths[index]
+        # Swap via delete + recreate inside one transaction: this keeps IDs
+        # stable-enough while respecting the immediate UNIQUE(product, sort).
+        ProductImage.objects.filter(product_id=product.id).delete()
+        for order, path in enumerate(paths, start=1):
+            ProductImage.objects.create(
+                product_id=product.id, file_path=path, sort_order=order
+            )
+    write_audit(
+        request.user.id, 'product_image.reordered', target_type='product',
+        target_id=product.id, after_state={'direction': direction},
+        ip=get_client_ip(request),
+    )
+    messages.success(request, 'ترتیب تصاویر به‌روزرسانی شد.')
     return redirect('seller_product_edit', product_id=product.id)
 
 

@@ -6,16 +6,20 @@ rows.  Where a service function exists it is used (seller applications,
 approvals, stores, products); user/role/category rows are written directly
 because the project has no service layer for them yet.
 """
+import zlib
 from collections import Counter
+from io import BytesIO
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
 from django.core.management.base import BaseCommand, CommandError
 from django.db import connection, transaction
 from django.utils import timezone
+from PIL import Image, ImageDraw, ImageFont
 
 from cart.services import add_to_cart, cart_summary
-from catalog.models import Category, SellerProfile
+from catalog.images import save_private_image
+from catalog.models import Category, ProductImage, SellerProfile
 from catalog.services import (
     admin_review_seller,
     apply_for_seller,
@@ -397,20 +401,68 @@ class Command(BaseCommand):
                     changed.append('badge')
                 if changed:
                     existing_product.save(update_fields=changed)
-                continue
-            create_product(
-                user,
-                store,
-                name=item['name'],
-                category_id=categories[item['category']].id,
-                description=item['description'],
-                price=item['price'],
-                unit=item.get('unit', ''),
-                badge=item.get('badge', ''),
-                stock_on_hand=item['stock'],
-                is_active=item['active'],
-            )
-            self.created['product'] += 1
+                product = existing_product
+            else:
+                product = create_product(
+                    user,
+                    store,
+                    name=item['name'],
+                    category_id=categories[item['category']].id,
+                    description=item['description'],
+                    price=item['price'],
+                    unit=item.get('unit', ''),
+                    badge=item.get('badge', ''),
+                    stock_on_hand=item['stock'],
+                    is_active=item['active'],
+                )
+                self.created['product'] += 1
+            self._ensure_demo_image(product, item)
+
+    def _ensure_demo_image(self, product, item):
+        """Create one obviously fake Pillow card image for a demo product.
+
+        Idempotent: a product that already has any image is left untouched.
+        Only runs inside this mock-mode-only command; real seller uploads are
+        never touched.
+        """
+        if ProductImage.objects.filter(product_id=product.id).exists():
+            self.existing['product_image'] += 1
+            return
+        palette = (
+            (255, 122, 26), (255, 214, 102), (215, 245, 232),
+            (255, 179, 198), (219, 234, 254), (249, 232, 207),
+        )
+        color = palette[zlib.crc32(item['name'].encode()) % len(palette)]
+        image = Image.new('RGB', (480, 360), color)
+        draw = ImageDraw.Draw(image)
+        ink = (35, 31, 32)
+        draw.rectangle((14, 14, 466, 346), outline=ink, width=6)
+        draw.ellipse((360, 30, 440, 110), fill=(255, 255, 255), outline=ink, width=4)
+        draw.rectangle((36, 250, 200, 322), fill=(255, 255, 255), outline=ink, width=4)
+        try:
+            font = ImageFont.load_default(size=34)
+            small = ImageFont.load_default(size=18)
+        except TypeError:  # old Pillow without sized default font
+            font = ImageFont.load_default()
+            small = font
+        title = item['name']
+        try:
+            draw.text((34, 50), title, fill=ink, font=font)
+            draw.text((52, 272), 'Demo mock product', fill=ink, font=small)
+        except (UnicodeEncodeError, OSError):
+            draw.text((34, 50), f'Demo product #{product.id}', fill=ink, font=font)
+        buf = BytesIO()
+        image.save(buf, format='PNG')
+        saved = save_private_image(buf.getvalue(), 'demo-card.png')
+        ProductImage.objects.create(
+            product_id=product.id, file_path=saved, sort_order=1
+        )
+        write_audit(
+            None, 'demo_seed.product_image_created',
+            target_type='product', target_id=product.id,
+            after_state={'mock_card': True},
+        )
+        self.created['product_image'] += 1
 
     def _ensure_demo_wallet_balance(self):
         """Give seller 0011 an available balance above the minimum payout.

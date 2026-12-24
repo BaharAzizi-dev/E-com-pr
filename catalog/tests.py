@@ -276,7 +276,9 @@ class BrowsingTests(CatalogBase):
         self.assertContains(home, 'class="card-list"')
         self.assertContains(home, '@media (max-width: 600px)')
         detail = Client().get(f'/products/{self.prod.id}/')
-        self.assertContains(detail, 'class="product-images"')
+        # Phase C product gallery keeps the product-images hook and adds the
+        # slideshow class product-gallery (documented in PROGRESS.md).
+        self.assertContains(detail, 'class="product-images product-gallery"')
         self.assertContains(detail, 'max-width: 100%')
 
 
@@ -413,14 +415,14 @@ class ImageTests(CatalogBase):
             self.assertFalse(any(static.rglob(img.file_path)))
         self.assertTrue((TEST_MEDIA / img.file_path).exists())
 
-    def test_fourth_image_refused(self):
-        for i in range(3):
+    def test_sixth_image_refused(self):
+        for i in range(5):
             buf = io.BytesIO(); Image.new('RGB', (5, 5), (i, 0, 0)).save(buf, format='PNG'); buf.seek(0)
             self._upload(SimpleUploadedFile(f'{i}.png', buf.read(), content_type='image/png'))
-        self.assertEqual(ProductImage.objects.filter(product_id=self.prod.id).count(), 3)
+        self.assertEqual(ProductImage.objects.filter(product_id=self.prod.id).count(), 5)
         buf = io.BytesIO(); Image.new('RGB', (5, 5)).save(buf, format='PNG'); buf.seek(0)
-        self._upload(SimpleUploadedFile('4.png', buf.read(), content_type='image/png'))
-        self.assertEqual(ProductImage.objects.filter(product_id=self.prod.id).count(), 3)
+        self._upload(SimpleUploadedFile('5.png', buf.read(), content_type='image/png'))
+        self.assertEqual(ProductImage.objects.filter(product_id=self.prod.id).count(), 5)
 
     def test_inactive_image_access(self):
         buf = io.BytesIO(); Image.new('RGB', (5, 5)).save(buf, format='PNG'); buf.seek(0)

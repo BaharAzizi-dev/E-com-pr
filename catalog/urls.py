@@ -19,6 +19,8 @@ urlpatterns = [
     path('sell/products/new/', views.seller_product_create, name='seller_product_create'),
     path('sell/products/<int:product_id>/edit/', views.seller_product_edit, name='seller_product_edit'),
     path('sell/products/<int:product_id>/images/', views.seller_product_image_upload, name='seller_product_image_upload'),
+    path('sell/products/<int:product_id>/images/<int:image_id>/delete/', views.seller_product_image_delete, name='seller_product_image_delete'),
+    path('sell/products/<int:product_id>/images/<int:image_id>/move/<str:direction>/', views.seller_product_image_move, name='seller_product_image_move'),
 
     path('manage/', views.admin_panel, name='admin_panel'),
     path('manage/seller-applications/', views.admin_seller_applications, name='admin_seller_applications'),

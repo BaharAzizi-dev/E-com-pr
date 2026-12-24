@@ -70,3 +70,51 @@ document.addEventListener('click', function (event) {
   var first = modal.querySelector('input[name="public_room_label"]');
   if (first) { first.focus(); }
 })();
+
+(function () {
+  document.querySelectorAll('[data-slideshow]').forEach(function (gallery) {
+    var slides = Array.prototype.slice.call(gallery.querySelectorAll('.slide'));
+    var thumbs = Array.prototype.slice.call(gallery.querySelectorAll('.slide-thumb'));
+    if (slides.length <= 1) { return; }
+    var current = 0;
+    function show(index) {
+      current = (index + slides.length) % slides.length;
+      slides.forEach(function (slide, i) {
+        slide.classList.toggle('is-active', i === current);
+      });
+      thumbs.forEach(function (thumb, i) {
+        var active = i === current;
+        thumb.classList.toggle('is-active', active);
+        thumb.setAttribute('aria-pressed', active ? 'true' : 'false');
+      });
+    }
+    thumbs.forEach(function (thumb) {
+      thumb.addEventListener('click', function () {
+        show(parseInt(thumb.dataset.slideThumb, 10));
+      });
+    });
+    var prev = gallery.querySelector('.slide-prev');
+    var next = gallery.querySelector('.slide-next');
+    if (prev) { prev.addEventListener('click', function () { show(current - 1); }); }
+    if (next) { next.addEventListener('click', function () { show(current + 1); }); }
+    gallery.addEventListener('keydown', function (event) {
+      if (event.key === 'ArrowLeft') { event.preventDefault(); show(current + 1); }
+      if (event.key === 'ArrowRight') { event.preventDefault(); show(current - 1); }
+    });
+    var main = gallery.querySelector('.slides-main');
+    if (main) {
+      var startX = null;
+      main.addEventListener('touchstart', function (event) {
+        if (event.touches.length === 1) { startX = event.touches[0].clientX; }
+      }, { passive: true });
+      main.addEventListener('touchend', function (event) {
+        if (startX === null) { return; }
+        var endX = event.changedTouches[0].clientX;
+        var delta = endX - startX;
+        startX = null;
+        if (Math.abs(delta) < 40) { return; }
+        show(delta < 0 ? current + 1 : current - 1);
+      }, { passive: true });
+    }
+  });
+})();

@@ -125,7 +125,7 @@ CREATE TABLE product_image (
     id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     product_id bigint  NOT NULL REFERENCES product(id),
     file_path  text    NOT NULL,
-    sort_order smallint NOT NULL CHECK (sort_order BETWEEN 1 AND 3),      -- max 3 images
+    sort_order smallint NOT NULL CHECK (sort_order BETWEEN 1 AND 5),      -- max 5 images
     UNIQUE (product_id, sort_order)
 );
 

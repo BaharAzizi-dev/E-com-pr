@@ -4,12 +4,32 @@
 {% block content %}
 <div class="product-detail">
   <div>
-    <div class="product-images">
-    {% for img in images %}
-      <img src="{% url 'serve_product_image' img.id %}" alt="{{ product.name|escape }}" width="200" height="200">
-    {% empty %}
-      <div class="no-photo" aria-hidden="true">🧺</div>
-    {% endfor %}
+    <div class="product-images product-gallery" data-slideshow>
+      {% if images %}
+      <div class="slides-main" tabindex="0" aria-label="گالری تصاویر {{ product.name|escape }}">
+        {% for img in images %}
+        <img class="slide{% if forloop.first %} is-active{% endif %}" data-slide-index="{{ forloop.counter0 }}" src="{% url 'serve_product_image' img.id %}" alt="{{ product.name|escape }} — تصویر {{ forloop.counter }} از {{ images|length }}" width="200" height="200">
+        {% endfor %}
+        {% if images|length > 1 %}
+        <button type="button" class="slide-nav slide-prev" aria-label="تصویر قبلی">‹</button>
+        <button type="button" class="slide-nav slide-next" aria-label="تصویر بعدی">›</button>
+        {% endif %}
+      </div>
+      {% if images|length > 1 %}
+      <div class="slide-thumbs" role="group" aria-label="انتخاب تصویر">
+        {% for img in images %}
+        <button type="button" class="slide-thumb{% if forloop.first %} is-active{% endif %}" data-slide-thumb="{{ forloop.counter0 }}" aria-label="نمایش تصویر {{ forloop.counter }}" aria-pressed="{% if forloop.first %}true{% else %}false{% endif %}">
+          <img src="{% url 'serve_product_image' img.id %}" alt="" width="64" height="64">
+        </button>
+        {% endfor %}
+      </div>
+      {% endif %}
+      {% else %}
+      <div class="no-photo gallery-placeholder" aria-label="این محصول تصویری ندارد">
+        <span aria-hidden="true">🧺</span>
+        <small>هنوز تصویری برای این محصول ثبت نشده است.</small>
+      </div>
+      {% endif %}
     </div>
   </div>
   <div class="product-info">

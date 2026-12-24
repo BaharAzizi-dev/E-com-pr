@@ -514,6 +514,7 @@ details summary { cursor: pointer; font-weight: 700; }
 
 /* Account dropdown (one keyboard-accessible menu in the header) */
 .account-menu { position: relative; }
+.account-menu:not([open]) > .account-menu-panel { display: none; }
 .account-menu summary { list-style: none; }
 .account-menu summary::-webkit-details-marker { display: none; }
 .account-menu[open] > summary { color: var(--orange-dark); border-bottom-color: var(--orange); }
@@ -633,6 +634,7 @@ details summary { cursor: pointer; font-weight: 700; }
   line-height: 1;
   z-index: 2;
 }
+.slide-nav:active { transform: translateY(-50%) translate(2px, 2px); }
 .slide-prev { right: 0.5rem; }
 .slide-next { left: 0.5rem; }
 .slide-thumbs { display: flex; flex-wrap: wrap; gap: 0.45rem; }

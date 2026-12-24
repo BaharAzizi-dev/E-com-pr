@@ -567,3 +567,88 @@ seeded buyer/seller and open `/notifications/` (or click the bell).
   desktop/phone screenshots into `docs/design/screens/` and checks the consent
   modal's Escape-to-anonymous behavior, header bell/unread count, login page and
   My account; the existing five browser checks also pass.
+
+## 10. UX usability fixes Phase A–E (2026-12-24)
+
+### 10.1 What to click
+
+1. **Header/menu:** sign in as buyer, seller or admin. The header shows the
+   logo, search, category chips (now Persian: آرایشی و بهداشتی، خوراکی و
+   شیرینی، پوشاک، صنایع دستی، سایر), bell, cart (buyer/seller only) and one
+   «حساب من» dropdown. The dropdown contains «حساب کاربری من» and the one
+   «خروج» button; «خروج از همه دستگاه‌ها» is on `/account/#account-security`.
+2. **Role panels:** approved seller opens `/sell/` (پنل فروشنده) for new-order
+   and product counts, wallet balance, add-product button and «تاریخچه فروش».
+   Admin opens `/manage/` (پنل مدیریت) for «کارهای امروز» counts and all admin
+   links. The menu links to both resolve for the right role.
+3. **Room pop-up:** a seller with no stored choice sees the modal on `/sell/...`
+   with «باشه، نمایش بده», «نه، ناشناس بمونم» and «دیگه نشون نده»; any choice,
+   Escape or close persists and it does not reappear.
+4. **Product images:** `/sell/products/new/` and product edit accept up to 5
+   images (6 rejected before saving). Edit supports move up/down and delete;
+   first image is the cover. Product detail has a slideshow (main image,
+   thumbnails, prev/next, ArrowLeft/ArrowRight, touch swipe, placeholder if no
+   image). `seed_demo` adds one fake demo card image per demo product.
+5. **Order progress and help:** buyer `/orders/<id>/` and seller `/sell/orders/`
+   show the 5-step progress bar (current step highlighted), «حالا چه کار کنم؟»
+   guidance, live countdowns for pending-payment expiry and seller SLA, and
+   explicit alert text/badges for cancelled, rejected, refund and disputed
+   states. Buyer/seller order lists use colored status badges.
+6. **Seller sales history:** `/sell/sales/` shows only the signed-in seller's
+   orders, 20 per page, with status filter, Jalali date, product × quantity,
+   buyer display name only, amount, commission, net and colored status. Buyer
+   phone, Telegram ID and private note never appear; another seller's orders
+   never appear. Buyers/anonymous users get 404/redirect. The old
+   `/sell/wallet/#sales-history` anchor still exists.
+7. **Admin notifications and user contact:** seller application submit,
+   payout-details submit, payout request, failed refund and unknown payment each
+   create one admin notification per active admin (no sensitive values). A user
+   may optionally save a Telegram ID on `/account/` with the privacy sentence.
+   Admin `/manage/users/<id>/` shows phone/Telegram/roles/status/store/
+   application/recent orders and writes `admin.user_contact_viewed` on each open.
+8. **Honest wording:** home hero says «پرداخت آزمایشی با درگاه نمایشی (بدون پول
+   واقعی)», checkout says «پرداخت آزمایشی» and explains no real money moves, and
+   `/rules/` explains mock payment/refund/payout, hashed-password sign-in,
+   display-name-only seller reports and Telegram privacy.
+
+### 10.2 Exact restart commands (PowerShell, from the repo root)
+
+Same as 9.4; migrations are already applied by `migrate`:
+
+```powershell
+.venv\Scripts\python.exe manage.py migrate
+.venv\Scripts\python.exe manage.py seed_demo
+# terminal 1:
+.venv\Scripts\python.exe manage.py runserver
+# terminal 2 (separate terminal, one scheduler only):
+.venv\Scripts\python.exe manage.py run_scheduler
+```
+
+Then open `http://127.0.0.1:8000/`; use `/sell/`, `/manage/`, `/sell/sales/`,
+`/orders/`, `/account/`, `/rules/` as above.
+
+### 10.3 Automated checks and screenshots
+
+- `scripts/sandbox_smoke.py` now also asserts the slideshow hook, seller
+  progress/countdown before accept, completed and rejected buyer progress/alerts,
+  `/sell/` and `/manage/` panels, `/sell/sales/` isolation (no buyer phone) and
+  honest home/rules wording; run on 2026-12-24 printed `SANDBOX SMOKE: PASS`.
+- `core/browser_checks.py` has a new real-Chrome test for buyer/seller/admin
+  account menus, panels, slideshow, order progress with ticking countdown, and
+  sales history at desktop and 390px phone; full file result **7 passed in
+  114.49s**. Screenshots are in `docs/design/screens/`:
+  `desktop-`/`phone-` + `account-menu-buyer.png`, `account-menu-seller.png`,
+  `account-menu-admin.png`, `seller-panel.png`, `admin-panel.png`,
+  `product-slideshow.png`, `buyer-order-progress.png`,
+  `seller-order-progress.png`, `sales-history.png`, plus refreshed
+  `home`, `home-more`, `login`, `account`, `account-seller`, `notifications`,
+  `room-popup`.
+- Five checks on the final tree: `pytest -q -s` **544 passed, 1 warning, 494
+  subtests passed in 194.48s**; `manage.py test --noinput` **Ran 544 tests in
+  184.037s, OK**; `ruff check .` **All checks passed!**; `manage.py check`
+  **System check identified no issues (0 silenced).**;
+  `makemigrations --check --dry-run` **No changes detected**.
+- Excluded/unmodified content: reports escrow labels pinned by
+  `reports/tests.py`, admin audit-log/refund/payout queue wording, mock
+  gateway/dev-inbox internals and live-mode-only pages; no URL removed and no
+  payment/ledger/refund/wallet/reservation/order-state/auth logic changed.

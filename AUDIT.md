@@ -1459,8 +1459,11 @@ search/add-to-cart, 19 pages at phone/desktop widths).
   and is served from `static/img/favicon.png`.
 - Mockup claims not true for this system: star ratings (not built) and the
   "۷٬۰۰۰ دانشجو" social-proof number (not implemented). The hero pill
-  "پرداخت امن آنلاین از طریق سایت" is kept as required but the demo uses only
-  the mock gateway; no real payment provider is connected.
+  "پرداخت امن آنلاین از طریق سایت" was originally kept as required, but
+  **superseded 2026-12-24**: the hero now states «پرداخت آزمایشی با درگاه
+  نمایشی (بدون پول واقعی)» and `/rules/` explains that payment/refund/payout are
+  mock-demo only with no real money transfer; no real payment provider is
+  connected.
 
 ### Verification and remaining limits
 
@@ -1469,3 +1472,120 @@ search/add-to-cart, 19 pages at phone/desktop widths).
 - No git remote/gh: no push/PR possible. Manual G4 rehearsal, real SMS/OTP
   provider, live payment adapter, public store page/new store URL and ratings
   remain not built/blocked as documented.
+
+## UX usability fixes Phases A–E (2026-12-24, branch `feat/ux-fixes`)
+
+Audit focus: usability problems 1–13, role/privacy visibility, honest demo
+wording, and real-browser layout. No payment, ledger, refund, wallet,
+reservation, order-state or authentication logic was changed; all URLs kept.
+
+### What changed and how it was tested
+
+- **Persian categories:** migration `catalog/0002_persian_categories.py` renames
+  only the four old English seed names; `seed_demo` seeds four Persian
+  categories plus `سایر`; seller description is optional with a hint. Tests:
+  `core/tests_ux_phase_a.py::PersianCategoryMigrationTests`,
+  `OtherCategoryApplicationTests`; seed count updates 4→5 in seed/demo tests.
+- **One account menu / logout / button hierarchy:** header has one
+  keyboard-accessible account dropdown and one «خروج» POST; «خروج از همه
+  دستگاه‌ها» moved to `/account/#account-security`; filled orange primary,
+  outlined secondary, quiet actions. Tests: `SingleLogoutAndSecurityTests`,
+  `core/tests_ux_phase_b.py::HeaderMenuTests`, browser layout/accessibility
+  checks.
+- **Room prompt:** only sellers with no stored choice see it; all close/Escape/
+  anonymous/dismiss paths persist prompt state; explicit «دیگه نشون نده»
+  (`action=dismiss`). Test: `RoomConsentDismissTests`.
+- **Role panels and visibility audit:** new `/sell/` seller panel (counts,
+  first-seller-oriented tiles, rebuilt product list with cover thumbnails) and
+  `/manage/` admin panel with live todo counts; cart hidden for admin-only.
+  `RolePanelTests` and `B4VisibilityAuditTests` request every header/menu/panel
+  link for anonymous/buyer/seller/admin and require 200; POST logout, admin
+  mutation endpoints, data links and fragments are documented exclusions.
+- **Product images:** cap 3→5 via `catalog/0003_five_product_images.py`; create
+  upload, edit multi-upload, reorder/delete keeping contiguous slots, cover
+  first; detail slideshow with thumbnails, prev/next, keyboard arrows and touch
+  swipe; `seed_demo` fake Pillow card images idempotent and mock-only. Tests:
+  `core/tests_ux_phase_c.py` (6 tests) and legitimate updated
+  `catalog/tests.py` (`test_sixth_image_refused`, gallery class marker).
+- **Admin notifications:** five events call `notify_admins` (idempotent per
+  event per active admin, never raises): seller application submitted, payout
+  details submitted, payout requested, refund failed, unknown payment (hashed
+  authority key). No phone, amount, IBAN, legal name, room or raw authority.
+  Tests: `core/tests_ux_phase_d.py::AdminNotificationTests`.
+- **Telegram ID and admin user detail:** optional `User.telegram_id`
+  (`@username` 5–32 chars or 5–15 digits, empty clears), separate `form_type`
+  POST on profile, audit `profile.telegram_id_updated`; privacy sentence beside
+  field and on `/rules/`. Admin-only `/manage/users/<id>/` shows phone,
+  Telegram, roles, status, store/application and recent orders, audits
+  `admin.user_contact_viewed` with section names only. Tests:
+  `TelegramProfileAndAdminDetailTests` and isolation assertions.
+- **Order progress and guidance:** `orders/views.py` presentation helpers
+  compute five steps, current step, viewer/status «حالا چه کار کنم؟» guidance,
+  alerts for cancelled/rejected/refund/disputed, and real remaining-time
+  countdowns (server fallback + `site.js` one-second tick). Buyer detail and
+  seller cards show progress; buyer/seller lists use colored `.status-badge`.
+  Tests: `core/tests_ux_phase_e.py::OrderProgressTests`.
+- **Seller sales history:** seller-only `/sell/sales/` uses
+  `wallet.services.seller_orders(request.user.id)` (ignores spoofed seller_id),
+  shows Jalali date, product names × quantities, buyer display name only,
+  subtotal/commission/net, status badge, status filter (invalid ignored) and
+  20/page pagination preserving filter. No other seller's order/product/store
+  and no buyer phone, Telegram ID or private note. Linked from `/sell/`,
+  `/sell/wallet/#sales-history`, account menu and wallet history. Tests:
+  `SellerSalesHistoryTests`, `wallet/tests_seller_reports.py`.
+- **Honest wording:** home hero pill now «پرداخت آزمایشی با درگاه نمایشی (بدون
+  پول واقعی)»; checkout button «پرداخت آزمایشی» with mock/no-real-money note;
+  `/rules/` explains mock payment/refund/payout, removes stale “not active”
+  claims, replaces OTP wording with hashed-password sign-in and documents
+  display-name-only seller reports. Tests:
+  `test_honest_mock_wording_on_rules_home_and_checkout`,
+  `test_rules_page_states_telegram_privacy`.
+
+### Real-browser verification and fix loops
+
+- Added
+  `core/browser_checks.py::TestRealBrowserDemo::test_ux_fixes_header_panels_slideshow_order_progress_and_sales`:
+  logs in buyer/seller/admin at 1280×800 and 390×844, opens each account menu
+  and checks it stays inside the viewport with no document overflow, checks
+  `/sell/` and `/manage/`, exercises slideshow next/thumbnail/keyboard, buyer
+  order progress + live countdown ticking, seller order-card progress, and
+  `/sell/sales/`, and captures screenshots in `docs/design/screens/`. It also
+  asserts no console errors and no horizontal overflow.
+- Fix loop 1: the new slideshow test could not click the next arrow. Root cause
+  was real CSS: global `button:active { transform: translate(2px, 2px) }`
+  overrode `.slide-nav { transform: translateY(-50%) }` on mousedown, so the
+  button jumped ~19px and mouseup landed on the image. Fixed with
+  `.slide-nav:active { transform: translateY(-50%) translate(2px, 2px); }`;
+  the real click then advances the slide.
+- Fix loop 2: existing browser accessibility/layout tests flagged the closed
+  account dropdown links as covered/unnamed because Chrome kept layout boxes
+  for `<details>` hidden content. Added
+  `.account-menu:not([open]) > .account-menu-panel { display: none; }` and
+  updated the accessibility scanner to skip non-rendered controls (hidden
+  dropdown links are not in the accessibility tree); the UX test opens the menu
+  and verifies visible links/box. All 7 browser tests pass.
+- Fix loop 3: full pytest flaked once in
+  `accounts/tests_profile.py::...test_seller_sees_persisted_store_payout_masked_and_no_dorm`
+  because a random CSRF hidden value contained `D1` (the private dorm-building
+  marker). The test now removes only random CSRF hidden values before privacy
+  assertions; all displayed HTML is still checked.
+- Excluded/unmodified content: `reports/tests.py` pinned escrow labels were
+  kept unchanged; admin audit log, refund/payout queue business wording, mock
+  gateway/dev-inbox internals and live-mode-only pages were not redesigned.
+  Global header/button CSS applies to all pages; no URL was removed.
+
+### Observed results (2026-12-24, final tree)
+
+- `pytest -q -s` → **544 passed, 1 warning, 494 subtests passed in 194.48s**
+  (the one warning is Pillow `DecompressionBombWarning` in
+  `catalog/tests.py::ImageTests::test_reject_bad_images`).
+- `manage.py test --noinput` → **Ran 544 tests in 184.037s, OK**; T-02 100/100,
+  AC-03 20/20, cold start total 31.56s.
+- `ruff check .` → **All checks passed!**
+- `manage.py check` → **System check identified no issues (0 silenced).**
+- `manage.py makemigrations --check --dry-run` → **No changes detected**.
+- `pytest -q -s core/browser_checks.py` → **7 passed in 114.49s**.
+- `scripts/sandbox_smoke.py` → **`SANDBOX SMOKE: PASS`**.
+- Open: manual G4 rehearsal, live gateway/SMS adapter and ratings/public store
+  page remain outside this work as previously documented; no new open bug in
+  the implemented UX fixes.

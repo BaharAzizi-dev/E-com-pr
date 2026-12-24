@@ -36,7 +36,8 @@ from django.db import connection, transaction
 from django.test import override_settings
 from django.utils import timezone
 
-from catalog.models import SellerProfile
+from catalog.images import save_private_image
+from catalog.models import ProductImage, SellerProfile
 from core.demo_reset import (
     DELETE_ORDER,
     _append_only_triggers_temporarily_disabled,
@@ -60,7 +61,7 @@ from wallet.services import (
     mask_iban,
     mask_national_id,
 )
-from wallet.support import valid_iban
+from wallet.support import create_paid_order, valid_iban
 
 try:
     from playwright.sync_api import sync_playwright
@@ -802,6 +803,216 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         self._check_page(desktop_seller, browser_name, 'desktop', 'redesign-desktop-account-seller')
         self._docs_capture(desktop_seller, 'desktop-account-seller.png')
 
+    def _add_browser_slideshow_images(self, product, count=2):
+        """Add fake Pillow images in free sort slots so slideshow has 3 slides."""
+        from io import BytesIO
+
+        from PIL import Image, ImageDraw
+
+        used = set(
+            ProductImage.objects.filter(product_id=product.id)
+            .values_list('sort_order', flat=True)
+        )
+        added = 0
+        for slot in range(1, 6):
+            if added >= count:
+                break
+            if slot in used:
+                continue
+            image = Image.new(
+                'RGB', (480, 360), ('#ffd166', '#a0e7e5', '#ffadad')[slot % 3]
+            )
+            draw = ImageDraw.Draw(image)
+            draw.rectangle((18, 18, 461, 341), outline='#231f20', width=6)
+            draw.text((32, 32), f'Demo slide {slot}', fill='#231f20')
+            buf = BytesIO()
+            image.save(buf, format='PNG')
+            saved = save_private_image(buf.getvalue(), 'browser-slide.png')
+            ProductImage.objects.create(
+                product_id=product.id, file_path=saved, sort_order=slot
+            )
+            added += 1
+        self.assertGreaterEqual(added, count)
+
+    def test_ux_fixes_header_panels_slideshow_order_progress_and_sales(self):
+        """Real Chrome checks at desktop and ~390px for Phases B-E UX fixes."""
+        viewports = [
+            ('desktop', {'width': 1280, 'height': 800}),
+            ('phone', {'width': 390, 'height': 844}),
+        ]
+        buyer_user = User.objects.get(phone=BUYER_PHONE)
+        seller_user = User.objects.get(phone=SELLER_PHONE)
+        product = (
+            Product.objects.filter(
+                is_active=True, stock_on_hand__gte=1,
+                store__seller_id=seller_user.id,
+            )
+            .order_by('id')
+            .first()
+        )
+        self.assertIsNotNone(product)
+        self._add_browser_slideshow_images(product, count=2)
+        self.assertGreaterEqual(
+            ProductImage.objects.filter(product_id=product.id).count(), 3
+        )
+        order = create_paid_order(buyer_user, product)
+
+        for viewport_name, viewport in viewports:
+            pages = {}
+            for role, phone in (
+                ('buyer', BUYER_PHONE),
+                ('seller', SELLER_PHONE),
+                ('admin', ADMIN_PHONE),
+            ):
+                context = self._context(viewport=viewport)
+                page_obj = self._page(context)
+                self._login(page_obj, phone)
+                pages[role] = page_obj
+            buyer = pages['buyer']
+            seller = pages['seller']
+            admin = pages['admin']
+
+            # Header/account menu for every role: opens, stays inside viewport.
+            for role, page_obj in pages.items():
+                page_obj.goto(self.live_server_url + '/')
+                summary = page_obj.locator('details.account-menu summary')
+                self.assertTrue(summary.is_visible(), f'{viewport_name} {role}')
+                summary.click()
+                self.assertTrue(
+                    page_obj.locator('details.account-menu').evaluate(
+                        'el => el.open'
+                    ),
+                    f'{viewport_name} {role} menu did not open',
+                )
+                panel = page_obj.locator('nav.account-menu-panel')
+                self.assertTrue(panel.is_visible())
+                box = panel.bounding_box()
+                self.assertIsNotNone(box)
+                self.assertGreaterEqual(
+                    box['x'], -1,
+                    f'{viewport_name} {role} menu clipped on right',
+                )
+                self.assertLessEqual(
+                    box['x'] + box['width'], viewport['width'] + 1,
+                    f'{viewport_name} {role} menu clipped on left',
+                )
+                self.assertEqual(_overflow_problems(page_obj), [])
+                self._docs_capture(
+                    page_obj, f'{viewport_name}-account-menu-{role}.png'
+                )
+                summary.click()
+
+            # Seller and admin panels.
+            seller.goto(self.live_server_url + '/sell/')
+            self.assertIn('پنل فروشنده', seller.content())
+            self.assertEqual(_overflow_problems(seller), [])
+            self._docs_capture(seller, f'{viewport_name}-seller-panel.png')
+            admin.goto(self.live_server_url + '/manage/')
+            self.assertIn('پنل مدیریت', admin.content())
+            self.assertEqual(_overflow_problems(admin), [])
+            self._docs_capture(admin, f'{viewport_name}-admin-panel.png')
+
+            # Product slideshow: next button, keyboard arrow and thumbnails.
+            buyer.goto(self.live_server_url + f'/products/{product.id}/')
+            gallery = buyer.locator('[data-slideshow]')
+            self.assertEqual(gallery.locator('.slide').count(), 3)
+            self.assertEqual(gallery.locator('.slide-thumb').count(), 3)
+            buyer.wait_for_function(
+                "() => Array.from(document.querySelectorAll("
+                "'[data-slideshow] .slide')).every(img => img.complete)"
+            )
+            self.assertTrue(
+                gallery.locator('.slide').nth(0).evaluate(
+                    "el => el.classList.contains('is-active')"
+                )
+            )
+            gallery.locator('.slide-next').click()
+            self.assertTrue(
+                gallery.locator('.slide').nth(1).evaluate(
+                    "el => el.classList.contains('is-active')"
+                )
+            )
+            self.assertEqual(
+                gallery.locator('.slide-thumb').nth(1).get_attribute(
+                    'aria-pressed'
+                ),
+                'true',
+            )
+            gallery.locator('.slides-main').focus()
+            buyer.keyboard.press('ArrowLeft')
+            self.assertTrue(
+                gallery.locator('.slide').nth(2).evaluate(
+                    "el => el.classList.contains('is-active')"
+                )
+            )
+            gallery.locator('.slide-thumb').nth(1).click()
+            self.assertTrue(
+                gallery.locator('.slide').nth(1).evaluate(
+                    "el => el.classList.contains('is-active')"
+                )
+            )
+            self.assertEqual(_overflow_problems(buyer), [])
+            self._docs_capture(
+                buyer, f'{viewport_name}-product-slideshow.png'
+            )
+
+            # Buyer order list label and order progress + live countdown.
+            buyer.goto(self.live_server_url + '/orders/')
+            self.assertIn('status-badge status-awaiting_seller', buyer.content())
+            buyer.goto(
+                self.live_server_url + f'/orders/{order.id}/'
+            )
+            self.assertIn('order-progress', buyer.content())
+            self.assertEqual(
+                buyer.locator(
+                    '.progress-step.is-current .step-label'
+                ).inner_text().strip(),
+                'در انتظار فروشنده',
+            )
+            self.assertIn('حالا چه کار کنم؟', buyer.content())
+            self.assertTrue(buyer.locator('[data-countdown]').first.is_visible())
+            buyer.wait_for_function(
+                "() => { const n = document.querySelector('[data-countdown]'); " +
+                "return n && n.textContent.includes('ثانیه'); }"
+            )
+            first_tick = buyer.locator('[data-countdown]').first.inner_text()
+            self.assertIn('باقی‌مانده', first_tick)
+            buyer.wait_for_timeout(1200)
+            second_tick = buyer.locator('[data-countdown]').first.inner_text()
+            self.assertNotEqual(first_tick, second_tick)
+            self.assertEqual(_overflow_problems(buyer), [])
+            self._docs_capture(
+                buyer, f'{viewport_name}-buyer-order-progress.png'
+            )
+
+            # Seller order card progress and guidance.
+            seller.goto(self.live_server_url + '/sell/orders/')
+            self.assertIn(order.order_number, seller.content())
+            self.assertEqual(
+                seller.locator(
+                    '.progress-step.is-current .step-label'
+                ).first.inner_text().strip(),
+                'در انتظار فروشنده',
+            )
+            self.assertIn('حالا چه کار کنم؟', seller.content())
+            self.assertEqual(_overflow_problems(seller), [])
+            self._docs_capture(
+                seller, f'{viewport_name}-seller-order-progress.png'
+            )
+
+            # Seller sales history page.
+            seller.goto(self.live_server_url + '/sell/sales/')
+            self.assertIn(order.order_number, seller.content())
+            self.assertIn(product.name, seller.content())
+            self.assertIn('status-badge status-awaiting_seller', seller.content())
+            self.assertEqual(_overflow_problems(seller), [])
+            self._docs_capture(seller, f'{viewport_name}-sales-history.png')
+
+            for role, page_obj in pages.items():
+                self._assert_no_console_errors(
+                    page_obj, f'{viewport_name}-ux-{role}'
+                )
+
     def test_keyboard_only_login_and_focus_visibility(self):
         context = self._context(viewport={'width': 1280, 'height': 800})
         page = self._page(context)
@@ -913,6 +1124,19 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
                         'a[href], button, input:not([type=hidden]), select, textarea'
                     );
                     for (const el of controls) {
+                        // The account menu is a closed <details>; its links are
+                        // not rendered and not exposed to assistive tech until
+                        // the user opens it (checked by the UX menu test).
+                        const style = getComputedStyle(el);
+                        const rect = el.getBoundingClientRect();
+                        if (
+                            style.display === 'none' ||
+                            style.visibility === 'hidden' ||
+                            rect.width === 0 ||
+                            rect.height === 0
+                        ) {
+                            continue;
+                        }
                         const name = (
                             el.getAttribute('aria-label') ||
                             el.getAttribute('title') ||

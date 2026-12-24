@@ -1,4 +1,6 @@
 """CHANGE 3: the "My account" page and its strict per-user isolation."""
+import re
+
 from django.test import Client, override_settings
 from django.utils import timezone
 
@@ -90,12 +92,17 @@ class ProfileIsolationTests(WalletTestCaseBase):
         self.assertContains(response, masked_nid)
         # Raw national ID, raw IBAN, encrypted blobs, password hash and dorm
         # building are never rendered on the profile page (PRV-01/PRV-03).
-        self.assertNotIn(FAKE_NATIONAL_ID, html)
-        self.assertNotIn(self.iban, html)
-        self.assertNotIn('pbkdf2_', html)
-        self.assertNotIn(self.seller.password, html)
-        self.assertNotIn('D1', html)
-        self.assertNotIn(self.other_seller.phone, html)
+        # Strip random CSRF hidden values first: a random token can contain
+        # short sequences such as "D1" and must not cause false failures.
+        content_without_csrf = re.sub(
+            r'name="csrfmiddlewaretoken" value="[^"]*"', '', html
+        )
+        self.assertNotIn(FAKE_NATIONAL_ID, content_without_csrf)
+        self.assertNotIn(self.iban, content_without_csrf)
+        self.assertNotIn('pbkdf2_', content_without_csrf)
+        self.assertNotIn(self.seller.password, content_without_csrf)
+        self.assertNotIn('D1', content_without_csrf)
+        self.assertNotIn(self.other_seller.phone, content_without_csrf)
 
     def test_pending_or_rejected_applicant_sees_status_and_reason_only(self):
         applicant = make_user('09360000001', roles=('buyer',), password=FAKE_PASSWORD)

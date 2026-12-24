@@ -537,3 +537,59 @@ exact outputs are in `PROGRESS.md` and `AUDIT.md`.
 - [x] **8. Site-wide restyle:** one stylesheet `static/css/theme.css` with variables; self-hosted Vazirmatn; new pages `/notifications/` and `/products/more/`; phone+password login/signup/change-password/reset/OTP/My account all restyled without changing auth logic. Browser screenshots in `docs/design/screens/` for home, show more, login, My account, notifications and consent pop-up at desktop and 390px phone widths.
 - [x] **Schema/demo/reset/docs:** `core/sql/schema.sql`, `core/demo_reset.py`, `seed_demo` (fake units/badges, one consenting seller `09000000011` with `اتاق ۳۰۲`, one unprompted/non-consenting seller `09000000012`), `core/browser_checks.py`, `scripts/sandbox_smoke.py`, `PRD.md`, `AUDIT.md`, `PROGRESS.md`, `SANDBOX_WALKTHROUGH.md` updated.
 - [ ] **Not built by design:** ratings/stars, public store page/new store URL (Option A), SMS/email delivery of notifications, real payment gateway. `docs/design/mockup.png` was missing; only `docs/design/mockup.jpeg` exists.
+
+## UX usability fixes — Phases A–E (2026-12-24, branch `feat/ux-fixes`)
+
+All five automated checks passed on the final tree (see `PROGRESS.md` for exact
+outputs); real-Chrome Playwright checks and the sandbox smoke journey also
+passed. Payment, ledger, refund, wallet, reservation, order-state and
+authentication logic were not changed.
+
+| # | Problem before | Result after | Proof |
+| --- | --- | --- | --- |
+| 1 | English seed categories (`Cosmetics`, `Food`, `Clothing`, `Handmade`) | Persian names via migration `catalog/0002_persian_categories.py`; `seed_demo` adds `سایر`; optional description hint for `سایر` | `core/tests_ux_phase_a.py::PersianCategoryMigrationTests`, `OtherCategoryApplicationTests` |
+| 2 | Two/duplicate logout actions and scattered account links | One account dropdown with a single «خروج» POST; «خروج از همه دستگاه‌ها» on `/account/#account-security` | `SingleLogoutAndSecurityTests`, `HeaderMenuTests` |
+| 3 | Several competing filled buttons | One filled orange primary, outlined `.btn-secondary`, quiet `.btn-quiet`; plain nav links/chips | `static/css/theme.css`; browser layout/accessibility checks |
+| 4 | Room prompt could not be dismissed permanently | «دیگه نشون نده» (`action=dismiss`) plus close/Escape/anonymous all persist prompt state; only sellers with no recorded choice see it | `RoomConsentDismissTests` |
+| 5 | Dense header; admin-only users saw a broken cart link | Compact responsive header, cart hidden for admin-only, role-aware menu links all resolve | `HeaderMenuTests`, `B4VisibilityAuditTests` |
+| 6 | No seller landing page | `/sell/` seller panel with new-order/product counts, wallet balance and «افزودن محصول»; rebuilt products list with cover thumbnails | `RolePanelTests::test_seller_panel_tiles_counts_and_products_list`, browser `seller-panel` screenshots |
+| 7 | No admin landing page | `/manage/` admin panel with live «کارهای امروز» counts and links | `RolePanelTests::test_admin_panel_tiles_and_today_tasks`, browser `admin-panel` screenshots |
+| 8 | Max 3 images, no create-time upload/reorder/delete, no gallery, demo products had no images | Up to 5 images (`catalog/0003_five_product_images.py`), create/edit upload, move/delete with contiguous slots, cover = first, product slideshow with thumbs/prev/next/keyboard/swipe, `seed_demo` fake Pillow card images (idempotent, mock only) | `core/tests_ux_phase_c.py` (6 tests), `catalog/tests.py::ImageTests`, browser slideshow check |
+| 9 | Admins received no notifications for key events | `notify_admins` sends one idempotent notification per active admin for new seller application, payout details submitted, payout requested, refund failed and unknown payment (hashed authority, no sensitive data) | `core/tests_ux_phase_d.py::AdminNotificationTests` (5 tests) |
+| 10 | No admin view of user contact/Telegram | Optional validated `User.telegram_id` with privacy note and audit; admin-only `/manage/users/<id>/` shows contact/roles/store/application/orders and audits `admin.user_contact_viewed`; buyers/sellers never see others' phone/Telegram | `TelegramProfileAndAdminDetailTests` (4 tests), account/profile isolation tests |
+| 11 | Order status meaning and next action were unclear; no countdowns or explicit cancelled/refund alerts | Buyer detail and seller cards show 5-step progress with highlighted current step, «حالا چه کار کنم؟» per status/viewer, live second-by-second countdown to real deadlines (server fallback), explicit styled alerts for cancelled/rejected/refund/disputed states | `core/tests_ux_phase_e.py::OrderProgressTests` (4 tests), browser order-progress checks |
+| 12 | Plain status text and no dedicated seller sales history | Colored `.status-badge` classes in buyer/seller lists and sales history; seller-only `/sell/sales/` (20/page, status filter, Jalali dates, product × qty, buyer display name only, amount/commission/net, no other seller's data or buyer phone/note/Telegram) | `SellerSalesHistoryTests` (3 tests), `wallet/tests_seller_reports.py`, `wallet/tests_views.py` |
+| 13 | Home claimed «پرداخت امن آنلاین»; rules claimed features inactive and OTP | Home hero and checkout state mock demo payment/no real money; rules explain mock payment/refund/payout, hashed password sign-in, seller display-name-only reports and Telegram privacy | `test_honest_mock_wording_on_rules_home_and_checkout`, `test_rules_page_states_telegram_privacy`, browser `/rules/` and home checks |
+
+- Real-browser evidence: `pytest -q -s core/browser_checks.py` → **7 passed in
+  114.49s**, covering buyer/seller/admin account menus, `/sell/` and `/manage/`
+  panels, 3-image slideshow (next/thumb/keyboard), order progress and live
+  countdown, seller order cards and `/sell/sales/` at desktop 1280×800 and phone
+  390×844 with no overflow or console errors. Screenshots are in
+  `docs/design/screens/` (`desktop-*.png` / `phone-*.png` for
+  `account-menu-{buyer,seller,admin}`, `seller-panel`, `admin-panel`,
+  `product-slideshow`, `buyer-order-progress`, `seller-order-progress`,
+  `sales-history`, plus refreshed home/login/account/notifications/room-popup).
+- Browser checks found and fixed two real defects: the slideshow arrow moved on
+  `:active` (shared `button:active` transform overrode its `translateY(-50%)`),
+  making real clicks miss the button; and the closed account dropdown relied on
+  browser `<details>` hiding while its links still had layout boxes for the
+  accessibility scan. Fixed with a `.slide-nav:active` transform rule and
+  `.account-menu:not([open]) > .account-menu-panel { display: none; }`; the
+  keyboard accessibility check now skips non-rendered controls (hidden dropdown
+  links are not exposed to assistive tech), while the menu test opens and checks
+  them.
+- Sandbox smoke: `scripts/sandbox_smoke.py` now additionally verifies slideshow
+  hook, seller progress/countdown before accept, completed and rejected buyer
+  progress/alert, `/sell/` and `/manage/` panels, `/sell/sales/` isolation and
+  honest home/rules wording; final run printed `SANDBOX SMOKE: PASS`.
+- Deliberately excluded content/pages: financial report escrow labels pinned by
+  `reports/tests.py` («موجودی امانی نزد درگاه»، «تراز امانی با دفتر کل تطبیق
+  دارد»), admin audit-log viewing page, refund/payout queue business wording,
+  mock gateway/dev-inbox internals, live-mode-only pages and all
+  payment/ledger/refund/wallet/reservation/order-state/auth logic. Global header
+  and button styles still apply site-wide; no URL was removed.
+- Open/flaky item fixed: `accounts/tests_profile.py` asserted `'D1' not in html`
+  and could fail when a random CSRF token happened to contain `D1`; the test now
+  strips only random CSRF hidden values before privacy assertions and still
+  checks all rendered content.

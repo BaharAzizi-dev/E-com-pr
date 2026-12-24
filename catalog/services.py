@@ -6,7 +6,7 @@ from accounts.mixins import has_role
 from catalog.models import Category, SellerProfile, StockMovement
 from core.audit import write_audit
 from core.models import Product, Store
-from core.notifications import notify
+from core.notifications import notify, notify_admins
 from core.persian import normalize_digits
 
 
@@ -77,6 +77,11 @@ def apply_for_seller(user, *, store_name, description, activity_category, dorm_b
             )
             write_audit(uid, 'seller_application.submitted', target_type='seller_profile', target_id=uid,
                         after_state={'review_status': 'pending_review', 'store_name': store_name}, ip=ip)
+            notify_admins(
+                'admin_seller_application_submitted',
+                f'seller_application:{uid}:submitted:{int(now.timestamp() * 1_000_000)}',
+                ref_type='seller_profile', ref_id=uid,
+            )
             return profile
         if existing.review_status == 'pending_review':
             raise ServiceError('درخواست شما در حال بررسی است.')
@@ -96,6 +101,11 @@ def apply_for_seller(user, *, store_name, description, activity_category, dorm_b
         existing.save()
         write_audit(uid, 'seller_application.reapplied', target_type='seller_profile', target_id=uid,
                     before_state=before, after_state={'review_status': 'pending_review', 'store_name': store_name}, ip=ip)
+        notify_admins(
+            'admin_seller_application_submitted',
+            f'seller_application:{uid}:reapplied:{int(now.timestamp() * 1_000_000)}',
+            ref_type='seller_profile', ref_id=uid,
+        )
         return existing
 
 

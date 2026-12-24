@@ -10,6 +10,7 @@ class User(AbstractBaseUser):
 
     phone = models.CharField(max_length=11, unique=True)
     display_name = models.CharField(max_length=255, blank=True, default='')
+    telegram_id = models.CharField(max_length=64, blank=True, default='')
     status = models.CharField(max_length=20, default='active')
     created_at = models.DateTimeField(auto_now_add=True)
     last_login_at = models.DateTimeField(null=True, blank=True)

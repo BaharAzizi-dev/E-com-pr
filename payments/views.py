@@ -8,6 +8,7 @@ every number from the database, never from the query (step 8), and the
 rejection page is a single fixed message that reflects nothing back
 ("discloses nothing").
 """
+import hashlib
 import logging
 
 from django.shortcuts import render
@@ -15,6 +16,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods
 
 from core.audit import write_audit
+from core.notifications import notify_admins
 from core.ratelimit import rate_limit_hit
 from payments.verify import (
     CALLBACK_AUTHORITY_LIMIT,
@@ -70,6 +72,13 @@ def payment_callback(request):
         write_audit(
             None, 'security.forged_callback', target_type='payment',
             reason=f'callback for unknown authority {authority[:64]!r}', ip=ip,
+        )
+        # Admin notification: hash only, never the raw authority or caller data.
+        authority_digest = hashlib.sha256(authority.encode('utf-8')).hexdigest()[:16]
+        notify_admins(
+            'admin_unknown_payment',
+            f'unknown_payment:{authority_digest}',
+            ref_type='payment',
         )
         logger.warning('callback_rejected unknown_authority ip=%s', ip)
         return render(

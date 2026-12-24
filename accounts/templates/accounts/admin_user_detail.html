@@ -1,0 +1,70 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}جزئیات کاربر {{ target.id }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'admin_sessions' %}">بازگشت به فهرست کاربران</a></p>
+<h1>جزئیات کاربر #{{ target.id }}</h1>
+<p><small>باز کردن این صفحه در گزارش حسابرسی ثبت شد. اطلاعات تماس فقط برای مدیران نمایش داده می‌شود.</small></p>
+
+<section aria-labelledby="contact-heading">
+  <h2 id="contact-heading">اطلاعات تماس</h2>
+  <ul>
+    <li>شماره موبایل: <span dir="ltr">{{ target.phone }}</span></li>
+    <li>شناسهٔ تلگرام: {% if target.telegram_id %}<span dir="ltr">{{ target.telegram_id }}</span>{% else %}ثبت نشده{% endif %}</li>
+    <li>نام نمایشی: {{ target.display_name|default:'—'|escape }}</li>
+    <li>وضعیت حساب: {% if target.status == 'active' %}فعال{% elif target.status == 'blocked' %}مسدود{% else %}{{ target.status|escape }}{% endif %}</li>
+    <li>تاریخ عضویت: {{ target.created_at|jalali }}</li>
+  </ul>
+</section>
+
+<section aria-labelledby="roles-heading">
+  <h2 id="roles-heading">نقش‌ها</h2>
+  <p>
+    {% for r in roles %}
+      {% if r == 'buyer' %}خریدار{% elif r == 'seller' %}فروشنده{% elif r == 'admin' %}مدیر{% else %}{{ r|escape }}{% endif %}{% if not forloop.last %}، {% endif %}
+    {% empty %}—{% endfor %}
+  </p>
+</section>
+
+<section aria-labelledby="seller-heading">
+  <h2 id="seller-heading">فروشگاه و درخواست فروشندگی</h2>
+  {% if application %}
+  <p>وضعیت درخواست:
+    {% if application.review_status == 'approved' %}تأییدشده{% elif application.review_status == 'pending_review' %}در انتظار بررسی{% elif application.review_status == 'rejected' %}ردشده{% else %}{{ application.review_status|escape }}{% endif %}
+  </p>
+  <p>نام فروشگاه درخواست: {{ application.store_name|escape }}</p>
+  {% if application.review_status == 'rejected' and application.review_reason %}
+  <p>دلیل رد: {{ application.review_reason|escape }}</p>
+  {% endif %}
+  {% else %}
+  <p>درخواست فروشندگی ثبت نشده است.</p>
+  {% endif %}
+  {% if store %}
+  <ul>
+    <li>فروشگاه: {{ store.name|escape }} ({{ store.status|escape }})</li>
+    <li>راه تماس تحویل: {{ store.delivery_contact|default:'—'|escape }}</li>
+  </ul>
+  {% else %}<p>فروشگاه فعالی ندارد.</p>{% endif %}
+</section>
+
+<section aria-labelledby="orders-heading">
+  <h2 id="orders-heading">سفارش‌های اخیر</h2>
+  {% if recent_orders %}
+  <div class="table-wrap">
+  <table border="1" cellpadding="4">
+    <thead><tr><th scope="col">شماره سفارش</th><th scope="col">نقش</th><th scope="col">وضعیت</th><th scope="col">تاریخ</th></tr></thead>
+    <tbody>
+    {% for order in recent_orders %}
+    <tr>
+      <td>{{ order.order_number }}</td>
+      <td>{% if order.buyer_id == target.id %}خریدار{% elif order.seller_id == target.id %}فروشنده{% else %}—{% endif %}</td>
+      <td>{{ order.order_status|escape }}</td>
+      <td>{{ order.created_at|jalali }}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}<p>سفارشی ندارد.</p>{% endif %}
+</section>
+{% endblock %}

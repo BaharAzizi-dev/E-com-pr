@@ -6,6 +6,7 @@ from django.contrib.auth import authenticate, login, logout, update_session_auth
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import redirect_to_login
 from django.db import connection, transaction
+from django.db.models import Q
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -24,6 +25,7 @@ from accounts.forms import (
     PhoneForm,
     SetPasswordForm,
     SignupForm,
+    TelegramIdForm,
 )
 from accounts.mixins import (
     get_client_ip,
@@ -309,9 +311,36 @@ def _seller_profile_context(user):
 def account_profile(request):
     """The signed-in user's own account page. Never accepts a user id."""
     user = request.user
+    form = DisplayNameForm(
+        request.POST if request.method == 'POST' and request.POST.get('form_type') != 'telegram' else None,
+        initial={'display_name': user.display_name} if request.method != 'POST' or request.POST.get('form_type') == 'telegram' else None,
+    )
+    telegram_form = TelegramIdForm(
+        request.POST if request.method == 'POST' and request.POST.get('form_type') == 'telegram' else None,
+        initial={'telegram_id': user.telegram_id} if request.method != 'POST' or request.POST.get('form_type') == 'display_name' else None,
+    )
     if request.method == 'POST':
-        form = DisplayNameForm(request.POST)
-        if form.is_valid():
+        if request.POST.get('form_type') == 'telegram':
+            if telegram_form.is_valid():
+                new_value = telegram_form.cleaned_data.get('telegram_id') or ''
+                changed = new_value != (user.telegram_id or '')
+                if changed:
+                    user.telegram_id = new_value
+                    user.save(update_fields=['telegram_id'])
+                    write_audit(
+                        user.id,
+                        'profile.telegram_id_updated',
+                        target_type='user',
+                        target_id=user.id,
+                        after_state={'changed': True, 'cleared': new_value == ''},
+                        ip=get_client_ip(request),
+                    )
+                messages.success(
+                    request,
+                    'شناسهٔ تلگرام ذخیره شد.' if new_value else 'شناسهٔ تلگرام پاک شد.',
+                )
+                return redirect('account_profile')
+        elif form.is_valid():
             user.display_name = (form.cleaned_data.get('display_name') or '').strip()
             user.save(update_fields=['display_name'])
             write_audit(
@@ -325,6 +354,7 @@ def account_profile(request):
             return redirect('account_profile')
     else:
         form = DisplayNameForm(initial={'display_name': user.display_name})
+        telegram_form = TelegramIdForm(initial={'telegram_id': user.telegram_id})
 
     from orders.models import Order
 
@@ -339,6 +369,7 @@ def account_profile(request):
         'profile_user': user,
         'roles': roles,
         'form': form,
+        'telegram_form': telegram_form,
         'own_orders': own_orders,
         'is_seller': 'seller' in roles,
         'show_seller_section': 'seller' in roles or seller_context['seller_profile'] is not None,
@@ -354,6 +385,40 @@ def account_profile_by_id(request, user_id):
     if int(user_id) != int(request.user.id):
         raise Http404()
     return redirect('account_profile')
+
+
+@role_required('admin')
+@csrf_protect
+def admin_user_detail(request, user_id):
+    """Admin-only contact and account detail page; every open is audited."""
+    from catalog.models import SellerProfile
+    from core.models import Store
+    from orders.models import Order
+
+    target = get_object_or_404(User, id=user_id)
+    roles = get_user_roles(target.id)
+    application = SellerProfile.objects.filter(user_id=target.id).first()
+    store = Store.objects.filter(seller_id=target.id).first()
+    recent_orders = list(
+        Order.objects.filter(Q(buyer_id=target.id) | Q(seller_id=target.id))
+        .select_related('store')
+        .order_by('-created_at', '-id')[:10]
+    )
+    write_audit(
+        request.user.id,
+        'admin.user_contact_viewed',
+        target_type='user',
+        target_id=target.id,
+        after_state={'sections': ['phone', 'telegram_id', 'store_contact']},
+        ip=get_client_ip(request),
+    )
+    return render(request, 'accounts/admin_user_detail.html', {
+        'target': target,
+        'roles': roles,
+        'application': application,
+        'store': store,
+        'recent_orders': recent_orders,
+    })
 
 
 def logout_view(request):

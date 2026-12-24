@@ -3,6 +3,7 @@ CREATE TABLE app_user (
     phone         text        NOT NULL UNIQUE
                   CONSTRAINT phone_format CHECK (phone ~ '^09[0-9]{9}$'),
     display_name  text        NOT NULL DEFAULT '',
+    telegram_id   text        NOT NULL DEFAULT '',              -- optional, owner/admin only
     status        text        NOT NULL DEFAULT 'active'
                   CONSTRAINT user_status_valid CHECK (status IN ('active','blocked')),
     created_at    timestamptz NOT NULL DEFAULT now(),

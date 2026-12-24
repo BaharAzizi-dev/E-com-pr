@@ -10,13 +10,14 @@
 <p>خروج اجباری، همهٔ نشست‌های سرور آن کاربر را حذف می‌کند و در گزارش حسابرسی ثبت می‌شود.</p>
 <div class="table-wrap">
 <table border="1" cellpadding="4">
-  <tr><th scope="col">شناسه</th><th scope="col">موبایل</th><th scope="col">نام نمایشی</th><th scope="col">وضعیت</th><th scope="col">خروج اجباری</th><th scope="col">بازیابی رمز عبور</th></tr>
+  <tr><th scope="col">شناسه</th><th scope="col">موبایل</th><th scope="col">نام نمایشی</th><th scope="col">وضعیت</th><th scope="col">جزئیات</th><th scope="col">خروج اجباری</th><th scope="col">بازیابی رمز عبور</th></tr>
   {% for u in users %}
   <tr>
     <td>{{ u.id }}</td>
     <td>{{ u.phone }}</td>
     <td>{{ u.display_name|escape }}</td>
     <td>{{ u.status }}</td>
+    <td><a href="{% url 'admin_user_detail' u.id %}">مشاهدهٔ جزئیات</a></td>
     <td>
       <form method="post" action="{% url 'admin_revoke_sessions' u.id %}">{% csrf_token %}
         <input type="text" name="reason" placeholder="دلیل (الزامی)" aria-label="دلیل خروج اجباری" required>
@@ -30,7 +31,7 @@
       </form>
     </td>
   </tr>
-  {% empty %}<tr><td colspan="6">کاربری نیست.</td></tr>{% endfor %}
+  {% empty %}<tr><td colspan="7">کاربری نیست.</td></tr>{% endfor %}
 </table>
 </div>
 {% endblock %}

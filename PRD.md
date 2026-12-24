@@ -1015,6 +1015,19 @@ result in this addendum comes from a check observed on 2026-12-23.
   `/products/more/?page=N` (HTML fragment, `X-Has-More`/`X-Next-Page` headers)
   without a page reload and disappears at the end; without JavaScript the same
   link works as `?page=N`.
+- **Phase D admin notifications and optional Telegram ID (2026-12-24).** Active
+  admins are notified in-app (once per event per admin) for five events:
+  seller application submitted/reapplied, payout details submitted, payout
+  requested, refund failed, and unknown payment callback (`admin.*` texts in
+  `core/notification_messages.py`; messages contain no phone, amount, IBAN,
+  legal name, room, or raw payment authority). An optional, owner-provided
+  `telegram_id` column was added to `app_user` via
+  `core/migrations/0008_user_telegram_id.py` (unmanaged pattern) and is visible
+  only to the owner on `/account/` and to admins; it is never shown on public
+  pages or to other buyers/sellers, can be cleared at any time, and is audited.
+  A new admin-only page `/manage/users/<id>/` shows phone, optional Telegram
+  ID, roles, status, store, application status and recent orders, and writes
+  an `admin.user_contact_viewed` Audit Log row on every open.
 
 ### Schema / unmanaged-table handling
 

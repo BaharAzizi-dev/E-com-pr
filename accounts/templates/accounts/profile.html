@@ -16,6 +16,17 @@
     </p>
     <button type="submit">ذخیرهٔ نام نمایشی</button>
   </form>
+  <form method="post" action="{% url 'account_profile' %}">
+    {% csrf_token %}
+    <input type="hidden" name="form_type" value="telegram">
+    <p>
+      <label for="{{ telegram_form.telegram_id.id_for_label }}">{{ telegram_form.telegram_id.label }}</label>
+      {{ telegram_form.telegram_id }}
+      {% if telegram_form.telegram_id.errors %}<span class="errorlist" role="alert">{{ telegram_form.telegram_id.errors }}</span>{% endif %}
+      <br><small>این شناسه اختیاری است؛ فقط برای خودتان و مدیران نمایش داده می‌شود و در صفحه‌های عمومی یا برای کاربران دیگر نمایش داده نمی‌شود.</small>
+    </p>
+    <button type="submit" class="btn-secondary">ذخیرهٔ شناسهٔ تلگرام</button>
+  </form>
   <p>نقش‌ها:
     {% for r in roles %}
       {% if r == 'buyer' %}خریدار{% elif r == 'seller' %}فروشنده{% elif r == 'admin' %}مدیر{% else %}{{ r }}{% endif %}{% if not forloop.last %}، {% endif %}

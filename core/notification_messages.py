@@ -54,6 +54,22 @@ TEXTS = {
     'application_rejected': (
         'درخواست فروشندگیت تایید نشد؛ می‌تونی دوباره با توضیحات جدید اقدام کنی.'
     ),
+    # --- admin events (no phone, amount, IBAN, authority or other private data) ---
+    'admin_seller_application_submitted': (
+        'درخواست فروشندگی جدیدی ثبت شد 🧾 برای بررسی به صف درخواست‌ها سر بزن.'
+    ),
+    'admin_payout_details_submitted': (
+        'فروشنده اطلاعات پرداخت جدیدی فرستاد 💳 منتظر تأیید توست.'
+    ),
+    'admin_payout_requested': (
+        'درخواست تسویهٔ جدیدی ثبت شد 💸 برای بررسی به صف پرداخت‌ها سر بزن.'
+    ),
+    'admin_refund_failed': (
+        'یه بازپرداخت ناموفق شد ⚠️ لطفاً از صف بازپرداخت‌ها بررسی‌اش کن.'
+    ),
+    'admin_unknown_payment': (
+        'یه پرداخت ناشناس گزارش شد 🔍 بدون تغییر در سفارش‌ها، لطفاً بررسی کن.'
+    ),
 }
 
 DEFAULT_TEXTS = {
@@ -70,6 +86,11 @@ DEFAULT_LINKS = {
     'payout_paid': '/sell/wallet/',
     'payout_rejected': '/sell/wallet/',
     'payout_failed': '/sell/wallet/',
+    'admin_seller_application_submitted': '/manage/seller-applications/',
+    'admin_payout_details_submitted': '/manage/payouts/',
+    'admin_payout_requested': '/manage/payouts/',
+    'admin_refund_failed': '/manage/refunds/',
+    'admin_unknown_payment': '/manage/orders/',
 }
 
 

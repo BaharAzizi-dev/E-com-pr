@@ -71,6 +71,45 @@ def notify(
         return False
 
 
+def active_admin_ids():
+    """Active admin user ids (active admin role + active account), oldest first."""
+    try:
+        with connection.cursor() as cur:
+            cur.execute(
+                "SELECT u.id FROM app_user u "
+                "JOIN user_role r ON r.user_id = u.id "
+                "WHERE r.role = 'admin' AND r.status = 'active' "
+                "AND u.status = 'active' ORDER BY u.id"
+            )
+            return [row[0] for row in cur.fetchall()]
+    except Exception:
+        logger.warning('active_admin_ids_failed', exc_info=True)
+        return []
+
+
+def notify_admins(
+    notification_type,
+    event_key,
+    *,
+    ref_type=None,
+    ref_id=None,
+    link='',
+):
+    """Notify every active admin once per event; never raises to callers."""
+    sent = 0
+    for admin_id in active_admin_ids():
+        if notify(
+            admin_id,
+            notification_type,
+            f'admin:{event_key}',
+            ref_type=ref_type,
+            ref_id=ref_id,
+            link=link,
+        ):
+            sent += 1
+    return sent
+
+
 def notify_order(order, notification_type, event_type, *, link=None):
     """Notify a buyer/seller about an order using a stable idempotency key."""
     user_id = order.buyer_id

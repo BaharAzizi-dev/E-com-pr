@@ -1,9 +1,17 @@
 """Forms for phone + password authentication and the optional phone check."""
+import re
+
 from django import forms
 from django.core.exceptions import ValidationError
 
 from accounts.password_validation import validate_password_persian
 from accounts.validators import MSG_EMPTY, validate_iranian_mobile
+from core.persian import normalize_digits
+
+TELEGRAM_ID_ERROR = (
+    'شناسهٔ تلگرام باید نام کاربری معتبر (مثل @dormshop) '
+    'یا شناسهٔ عددی ۵ تا ۱۵ رقمی باشد.'
+)
 
 MSG_PASSWORD_REQUIRED = 'رمز عبور را وارد کنید.'
 MSG_PASSWORD2_REQUIRED = 'تکرار رمز عبور را وارد کنید.'
@@ -188,3 +196,27 @@ class DisplayNameForm(forms.Form):
         label='نام نمایشی',
         widget=forms.TextInput(attrs={'autocomplete': 'nickname'}),
     )
+
+
+class TelegramIdForm(forms.Form):
+    telegram_id = forms.CharField(
+        max_length=64,
+        required=False,
+        label='شناسهٔ تلگرام (اختیاری)',
+        widget=forms.TextInput(attrs={
+            'dir': 'ltr',
+            'placeholder': '@dormshop',
+            'autocomplete': 'off',
+        }),
+    )
+
+    def clean_telegram_id(self):
+        raw = normalize_digits((self.cleaned_data.get('telegram_id') or '').strip())
+        if not raw:
+            return ''
+        candidate = raw.removeprefix('@')
+        if re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{4,31}', candidate):
+            return '@' + candidate
+        if re.fullmatch(r'[0-9]{5,15}', raw):
+            return raw
+        raise ValidationError(TELEGRAM_ID_ERROR)

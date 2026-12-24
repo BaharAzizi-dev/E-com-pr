@@ -18,6 +18,7 @@ from accounts.mixins import has_role
 from catalog.models import SellerProfile
 from core.alerts import notify_security_alerts
 from core.audit import write_audit
+from core.notifications import notify_admins
 from core.persian import normalize_digits
 from core.settings_reader import get_system_setting
 from ledger.services import (
@@ -211,6 +212,11 @@ def submit_payout_details(seller_user, *, legal_name, national_id, iban, ip=None
         )
         if changed:
             notify_security_alerts()
+        notify_admins(
+            'admin_payout_details_submitted',
+            f'payout_details:{uid}:submitted:{int(timezone.now().timestamp() * 1_000_000)}',
+            ref_type='seller_profile', ref_id=uid,
+        )
     return profile
 
 
@@ -408,6 +414,11 @@ def request_payout(seller_user, *, amount, ip=None):
             },
             reason='seller requested a payout',
             ip=ip,
+        )
+        notify_admins(
+            'admin_payout_requested',
+            f'payout:{payout.id}:requested',
+            ref_type='payout', ref_id=payout.id,
         )
     return payout
 

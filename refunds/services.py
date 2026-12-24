@@ -24,6 +24,7 @@ from django.utils import timezone
 
 from core.alerts import notify_security_alerts
 from core.audit import write_audit
+from core.notifications import notify_admins
 from ledger.services import post_refund_before_completion
 from orders.models import Order, Payment
 from payments.gateway import GatewayError, get_gateway
@@ -249,6 +250,11 @@ def fail_refund(refund_id, *, reason, actor_user_id=None):
         notify_order(
             order, 'refund_failed', f'refund:{refund.id}:failed',
             link=f'/orders/{order.id}/',
+        )
+        notify_admins(
+            'admin_refund_failed',
+            f'refund:{refund.id}:failed',
+            ref_type='refund', ref_id=refund.id,
         )
     logger.warning('refund_failed refund=%s order=%s reason=%s', refund.id, refund.order_id, reason)
     return refund

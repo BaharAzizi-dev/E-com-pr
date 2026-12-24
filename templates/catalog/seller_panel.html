@@ -1,0 +1,52 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}پنل فروشنده{% endblock %}
+{% block content %}
+<section aria-labelledby="seller-panel-heading">
+  <h1 id="seller-panel-heading">پنل فروشنده</h1>
+  <p>سلام {{ request.user.display_name|default:request.user.phone|escape }}! از اینجا فروشگاه، محصول‌ها، سفارش‌ها و کیف پولت را مدیریت کن.</p>
+
+  {% if not store %}
+  <div class="alert-warning">
+    <p>هنوز فروشگاهی نساخته‌ای. برای گذاشتن محصول، اول فروشگاهت را بساز.</p>
+    <p><a class="btn btn-primary" href="{% url 'seller_store' %}">ساختن فروشگاه</a></p>
+  </div>
+  {% endif %}
+
+  <div class="tile-grid">
+    <a class="panel-tile" href="{% url 'seller_orders' %}">
+      <h2>سفارش‌های جدید</h2>
+      <p class="tile-count">{{ new_orders_count }}</p>
+      <p>سفارش پرداخت‌شده‌ای که منتظر پذیرش توست.</p>
+    </a>
+    <a class="panel-tile" href="{% if store %}{% url 'seller_products' %}{% else %}{% url 'seller_store' %}{% endif %}">
+      <h2>محصولات من</h2>
+      <p class="tile-count">{{ product_count }}</p>
+      <p>افزودن، ویرایش و مدیریت موجودی محصول‌ها.</p>
+    </a>
+    <a class="panel-tile" href="{% url 'seller_store' %}">
+      <h2>فروشگاه من</h2>
+      <p class="tile-note">{{ store.name|default:'هنوز ساخته نشده'|escape }}</p>
+      <p>نام، دسته‌بندی و برچسب مکان عمومی فروشگاه.</p>
+    </a>
+    <a class="panel-tile" href="{% url 'seller_wallet' %}">
+      <h2>کیف پول</h2>
+      {% if wallet %}
+      <p class="tile-count">{{ wallet.available|toman }} <small>تومان قابل برداشت</small></p>
+      {% else %}
+      <p class="tile-note">—</p>
+      {% endif %}
+      <p>موجودی، درخواست پرداخت و اطلاعات شبا.</p>
+    </a>
+    <a class="panel-tile" href="{% url 'seller_wallet' %}#sales-history">
+      <h2>تاریخچه فروش</h2>
+      <p class="tile-note">سفارش‌ها، خریدار و مبلغ خالص</p>
+      <p>گزارش فروش‌های فروشگاه خودت.</p>
+    </a>
+  </div>
+
+  {% if store %}
+  <p><a class="btn btn-primary" href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
+  {% endif %}
+</section>
+{% endblock %}

@@ -48,26 +48,43 @@
       </div>
       <div class="nav-links">
         {% if user.is_authenticated %}
-          <a class="nav-pill" href="{% url 'account_profile' %}">حساب کاربری من</a>
-          <a class="nav-pill bell-link" href="{% url 'notifications' %}" aria-label="پیام‌ها، {{ nav_unread_count }} پیام خوانده‌نشده">🔔 پیام‌ها <span class="count-badge" id="header-unread-count">{{ nav_unread_count }}</span></a>
-          <a class="nav-pill" href="{% url 'cart_detail' %}">🛒 سبد خرید <span class="count-badge">{{ nav_cart_count }}</span></a>
-          {% if 'seller' not in user_roles %}
-          <a class="nav-pill seller-cta" href="{% url 'seller_apply' %}">شروع فروشندگی</a>
-          {% endif %}
-          {% if 'buyer' in user_roles %}<a class="nav-pill" href="{% url 'buyer_orders' %}">سفارش‌های من</a>{% endif %}
-          {% if 'seller' in user_roles %}<a class="nav-pill" href="{% url 'seller_orders' %}">سفارش‌های فروش</a>{% endif %}
-          {% if 'seller' in user_roles %}<a class="nav-pill" href="{% url 'seller_wallet' %}">کیف پول</a>{% endif %}
-          {% if 'seller' in user_roles %}<a class="nav-pill" href="{% url 'seller_store' %}">فروشگاه من</a>{% endif %}
-          {% if 'admin' in user_roles %}<a class="nav-pill" href="{% url 'admin_payouts' %}">صف پرداخت‌ها</a>{% endif %}
-          {% if 'admin' in user_roles %}<a class="nav-pill" href="{% url 'admin_reports' %}">داشبورد مالی</a>{% endif %}
-          {% if 'admin' in user_roles %}<a class="nav-pill" href="{% url 'admin_audit_log' %}">تاریخچهٔ حسابرسی</a>{% endif %}
-          {% if 'admin' in user_roles %}{% if demo_mode %}<a class="nav-pill" href="{% url 'demo_controls' %}">کنترل‌های نمایش</a>{% endif %}{% endif %}
-          <form method="post" action="{% url 'logout' %}">{% csrf_token %}
-            <button type="submit" class="nav-pill">خروج</button>
-          </form>
+        <a class="nav-pill bell-link" href="{% url 'notifications' %}" aria-label="پیام‌ها، {{ nav_unread_count }} پیام خوانده‌نشده">🔔 پیام‌ها <span class="count-badge" id="header-unread-count">{{ nav_unread_count }}</span></a>
+        {% if 'buyer' in user_roles or 'seller' in user_roles %}
+        <a class="nav-pill" href="{% url 'cart_detail' %}">🛒 سبد خرید <span class="count-badge">{{ nav_cart_count }}</span></a>
+        {% endif %}
+        <details class="account-menu">
+          <summary class="nav-pill" aria-label="منوی حساب کاربری">حساب من ▾</summary>
+          <nav class="account-menu-panel" aria-label="منوی حساب کاربری">
+            <a href="{% url 'account_profile' %}">حساب کاربری من</a>
+            {% if 'buyer' in user_roles %}<a href="{% url 'buyer_orders' %}">سفارش‌های من</a>{% endif %}
+            {% if nav_is_seller %}
+              <a href="{% url 'seller_panel' %}">پنل فروشنده</a>
+              <a href="{% url 'seller_orders' %}">سفارش‌های فروش</a>
+              <a href="{% url 'seller_products' %}">محصولات من</a>
+              <a href="{% url 'seller_store' %}">فروشگاه من</a>
+              <a href="{% url 'seller_wallet' %}">کیف پول</a>
+            {% elif nav_has_seller_application %}
+              <a href="{% url 'seller_application_status' %}">وضعیت درخواست من</a>
+            {% else %}
+              <a href="{% url 'seller_apply' %}">شروع فروشندگی</a>
+            {% endif %}
+            {% if nav_is_admin %}
+              <a href="{% url 'admin_panel' %}">پنل مدیریت</a>
+              <a href="{% url 'admin_seller_applications' %}">درخواست‌های فروشندگی</a>
+              <a href="{% url 'admin_payouts' %}">صف پرداخت‌ها</a>
+              <a href="{% url 'admin_orders' %}">سفارش‌ها و پرداخت‌ها</a>
+              <a href="{% url 'admin_reports' %}">داشبورد مالی</a>
+              <a href="{% url 'admin_audit_log' %}">تاریخچهٔ حسابرسی</a>
+              {% if demo_mode %}<a href="{% url 'demo_controls' %}">کنترل‌های نمایش</a>{% endif %}
+            {% endif %}
+            <form method="post" action="{% url 'logout' %}" class="account-menu-logout">{% csrf_token %}
+              <button type="submit" class="btn-quiet">خروج</button>
+            </form>
+          </nav>
+        </details>
         {% else %}
           <a class="nav-pill" href="{% url 'login' %}">ورود</a>
-          <a class="nav-pill seller-cta" href="{% url 'signup' %}">ثبت‌نام</a>
+          <a class="btn btn-primary" href="{% url 'signup' %}">ثبت‌نام</a>
         {% endif %}
       </div>
     </div>

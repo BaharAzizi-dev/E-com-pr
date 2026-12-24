@@ -47,7 +47,7 @@ from catalog.services import (
 )
 from core import form_tokens
 from core.audit import write_audit
-from core.models import Product, Store
+from core.models import Product, Store, User
 from core.persian import format_toman, normalize_digits
 
 
@@ -97,6 +97,33 @@ def seller_application_status(request):
     profile = SellerProfile.objects.filter(user_id=request.user.id).first()
     # PRV-01: template must not render dorm_building
     return render(request, 'catalog/seller_application_status.html', {'profile': profile})
+
+
+@role_required('seller')
+def seller_panel(request):
+    """Seller's home panel with the five main tiles and counts."""
+    try:
+        require_approved_seller(request.user)
+    except ServiceError:
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+    from orders.models import Order
+    from wallet.services import get_wallet
+
+    store = Store.objects.filter(seller_id=request.user.id).first()
+    products_qs = Product.objects.filter(store_id=store.id) if store else Product.objects.none()
+    new_orders = Order.objects.filter(
+        seller_id=request.user.id,
+        payment_status='paid',
+        order_status='awaiting_seller',
+    ).count()
+    wallet = get_wallet(request.user.id) if store is not None else None
+    return render(request, 'catalog/seller_panel.html', {
+        'store': store,
+        'product_count': products_qs.count(),
+        'new_orders_count': new_orders,
+        'wallet': wallet,
+    })
 
 
 def can_create_store(user):
@@ -187,6 +214,122 @@ def admin_category_edit(request, cat_id):
     else:
         form = AdminCategoryForm(initial={'name': cat.name, 'is_active': cat.is_active, 'sort_order': cat.sort_order})
     return render(request, 'catalog/admin_category_edit.html', {'cat': cat, 'form': form})
+
+
+@role_required('admin')
+def admin_panel(request):
+    """Admin's home panel: status tiles and the «کارهای امروز» todo block."""
+    from core.settings_reader import get_system_setting
+    from orders.models import Order, Payment
+    from refunds.models import STATUS_FAILED, Refund
+    from wallet.models import PayoutRequest
+
+    pending_apps = SellerProfile.objects.filter(review_status='pending_review').count()
+    pending_details = SellerProfile.objects.filter(
+        payout_details_status='pending'
+    ).count()
+    open_payouts = PayoutRequest.objects.filter(status='requested').count()
+    failed_refunds = Refund.objects.filter(status=STATUS_FAILED).count()
+    unknown_payments = Payment.objects.filter(status='unknown').count()
+    awaiting_orders = Order.objects.filter(
+        payment_status='paid', order_status='awaiting_seller'
+    ).count()
+    user_count = User.objects.count()
+    category_count = Category.objects.count()
+    min_payout = int(get_system_setting('min_payout_amount', 500000) or 0)
+    tasks = [
+        {
+            'label': 'درخواست‌های فروشندگی در انتظار بررسی',
+            'count': pending_apps,
+            'url_name': 'admin_seller_applications',
+            'hint': 'تأیید یا رد درخواست‌ها با ثبت دلیل.',
+        },
+        {
+            'label': 'اطلاعات پرداخت در انتظار تأیید',
+            'count': pending_details,
+            'url_name': 'admin_payouts',
+            'hint': 'نام، شماره ملی و شبا را بررسی کنید.',
+        },
+        {
+            'label': 'درخواست‌های پرداخت باز',
+            'count': open_payouts,
+            'url_name': 'admin_payouts',
+            'hint': 'پس از پرداخت واقعی/نمایشی، وضعیت را ثبت کنید.',
+        },
+        {
+            'label': 'بازپرداخت‌های ناموفق',
+            'count': failed_refunds,
+            'url_name': 'admin_refund_failed',
+            'hint': 'تلاش دوباره برای بازگرداندن وجه خریدار.',
+        },
+        {
+            'label': 'پرداخت‌های نامشخص',
+            'count': unknown_payments,
+            'url_name': 'admin_orders',
+            'hint': 'وضعیت پرداخت را از درگاه استعلام کنید.',
+            'anchor': 'unknown-payments',
+        },
+        {
+            'label': 'سفارش‌های در انتظار پذیرش فروشنده',
+            'count': awaiting_orders,
+            'url_name': 'admin_orders',
+            'hint': 'در صورت گذشتن مهلت، وضعیت را پیگیری کنید.',
+        },
+    ]
+    tiles = [
+        {
+            'title': 'درخواست‌های فروشندگی',
+            'desc': f'{pending_apps} درخواست در انتظار بررسی',
+            'url_name': 'admin_seller_applications',
+        },
+        {
+            'title': 'صف پرداخت‌ها',
+            'desc': f'{open_payouts} درخواست باز، {pending_details} اطلاعات در انتظار تأیید',
+            'url_name': 'admin_payouts',
+        },
+        {
+            'title': 'سفارش‌ها و پرداخت‌ها',
+            'desc': f'{awaiting_orders} سفارش در انتظار پذیرش، {unknown_payments} پرداخت نامشخص',
+            'url_name': 'admin_orders',
+        },
+        {
+            'title': 'بازپرداخت‌ها',
+            'desc': f'{failed_refunds} بازپرداخت ناموفق',
+            'url_name': 'admin_refund_failed',
+        },
+        {
+            'title': 'کاربران',
+            'desc': f'{user_count} کاربر ثبت‌شده',
+            'url_name': 'admin_sessions',
+        },
+        {
+            'title': 'دسته‌بندی‌ها',
+            'desc': f'{category_count} دسته‌بندی',
+            'url_name': 'admin_categories',
+        },
+        {
+            'title': 'داشبورد مالی',
+            'desc': 'گزارش درآمد، کمیسیون و تسویه',
+            'url_name': 'admin_reports',
+        },
+        {
+            'title': 'تاریخچهٔ حسابرسی',
+            'desc': 'جست‌وجو در رویدادهای حساس',
+            'url_name': 'admin_audit_log',
+        },
+    ]
+    if str(getattr(settings, 'PAYMENT_MODE', 'mock')).lower() == 'mock':
+        tiles.append({
+            'title': 'کنترل‌های نمایش',
+            'desc': 'سناریوهای درگاه نمایشی و وضعیت دادهٔ نمونه',
+            'url_name': 'demo_controls',
+        })
+    return render(request, 'catalog/admin_panel.html', {
+        'tasks': tasks,
+        'tiles': tiles,
+        'pending_task_count': sum(1 for t in tasks if t['count']),
+        'min_payout': min_payout,
+    })
 
 
 # --- browsing ---
@@ -468,10 +611,10 @@ def seller_products(request):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
-    products = Product.objects.filter(store_id=store.id).order_by('-id')
-    for p in products:
-        p.price_toman = format_toman(p.price)
-        p.available = p.stock_on_hand - p.stock_reserved
+    products = list(
+        Product.objects.filter(store_id=store.id).select_related('store').order_by('-id')
+    )
+    products = decorate_product_list(products)
     return render(request, 'catalog/seller_products.html', {'store': store, 'products': products})
 
 

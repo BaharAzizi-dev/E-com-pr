@@ -2,17 +2,57 @@
 {% load persian_tags %}
 {% block title %}محصولات من{% endblock %}
 {% block content %}
-<h1>محصولات فروشگاه {{ store.name|escape }}</h1>
-<p><a href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
-<div class="table-wrap">
-<table border="1" cellpadding="4">
-  <tr><th scope="col">نام</th><th scope="col">قیمت (تومان)</th><th scope="col">موجودی فیزیکی</th><th scope="col">رزروشده</th><th scope="col">قابل فروش</th><th scope="col">فعال</th><th scope="col">آخرین ویرایش</th><th scope="col">ویرایش</th></tr>
-  {% for p in products %}
-  <tr>
-    <td>{{ p.name|escape }}</td><td>{{ p.price|toman }}</td><td>{{ p.stock_on_hand }}</td><td>{{ p.stock_reserved }}</td><td>{{ p.available }}</td><td>{{ p.is_active }}</td><td>{{ p.updated_at|jalali }}</td>
-    <td><a href="{% url 'seller_product_edit' p.id %}">ویرایش</a></td>
-  </tr>
-  {% empty %}<tr><td colspan="8">محصولی نیست.</td></tr>{% endfor %}
-</table>
-</div>
+<section aria-labelledby="seller-products-heading">
+  <p><a href="{% url 'seller_panel' %}">بازگشت به پنل فروشنده</a></p>
+  <h1 id="seller-products-heading">محصولات من — {{ store.name|escape }}</h1>
+  <p><a class="btn btn-primary" href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">تصویر</th>
+          <th scope="col">نام</th>
+          <th scope="col">قیمت</th>
+          <th scope="col">موجودی قابل فروش</th>
+          <th scope="col">وضعیت</th>
+          <th scope="col">آخرین ویرایش</th>
+          <th scope="col">ویرایش</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in products %}
+        <tr>
+          <td class="seller-product-thumb">
+            {% if p.primary_image_id %}
+            <img src="{% url 'serve_product_image' p.primary_image_id %}" alt="{{ p.name|escape }}" loading="lazy">
+            {% else %}
+            <span class="no-photo" aria-label="بدون تصویر">🧺</span>
+            {% endif %}
+          </td>
+          <td>
+            <a href="{% url 'product_detail' p.id %}">{{ p.name|escape }}</a>
+            {% if p.category_name %}<br><small>{{ p.category_name|escape }}</small>{% endif %}
+          </td>
+          <td>{{ p.price_toman }} تومان{% if p.unit %} / {{ p.unit|escape }}{% endif %}</td>
+          <td>
+            {{ p.available }} از {{ p.stock_on_hand }}
+            {% if p.stock_reserved %}<br><small>{{ p.stock_reserved }} رزروشده</small>{% endif %}
+          </td>
+          <td>
+            {% if p.is_active %}
+            <span class="status-visible">فعال</span>
+            {% else %}
+            <span class="status-anonymous">غیرفعال</span>
+            {% endif %}
+          </td>
+          <td>{{ p.updated_at|jalali }}</td>
+          <td><a href="{% url 'seller_product_edit' p.id %}">ویرایش</a></td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="7">هنوز محصولی نساخته‌ای. با دکمهٔ «افزودن محصول» شروع کن.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
 {% endblock %}

@@ -1,0 +1,37 @@
+{% extends 'base.html' %}
+{% block title %}پنل مدیریت{% endblock %}
+{% block content %}
+<section aria-labelledby="admin-panel-heading">
+  <h1 id="admin-panel-heading">پنل مدیریت</h1>
+  <p>وضعیت کلی بازارچه و کارهایی که امروز باید بررسی شوند.</p>
+
+  <div class="todo-block" id="today-tasks">
+    <h2>کارهای امروز</h2>
+    {% if pending_task_count %}
+    <p>{{ pending_task_count }} مورد منتظر اقدام توست.</p>
+    {% else %}
+    <p>امروز کار بازِ فوری‌ای در صف نیست. 🎉</p>
+    {% endif %}
+    <ul class="todo-list">
+      {% for task in tasks %}
+      <li class="{% if task.count %}todo-open{% else %}todo-clear{% endif %}">
+        <a href="{% url task.url_name %}{% if task.anchor %}#{{ task.anchor }}{% endif %}">
+          <strong>{{ task.label|escape }}</strong>
+          <span class="count-badge">{{ task.count }}</span>
+        </a>
+        <small>{{ task.hint|escape }}</small>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+
+  <div class="tile-grid">
+    {% for tile in tiles %}
+    <a class="panel-tile" href="{% url tile.url_name %}">
+      <h2>{{ tile.title|escape }}</h2>
+      <p>{{ tile.desc|escape }}</p>
+    </a>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

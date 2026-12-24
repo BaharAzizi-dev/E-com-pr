@@ -15,6 +15,9 @@ def user_roles(request):
         'nav_categories': [],
         'nav_unread_count': 0,
         'nav_cart_count': 0,
+        'nav_has_seller_application': False,
+        'nav_is_seller': False,
+        'nav_is_admin': False,
         'room_consent_modal': None,
     }
     if not getattr(request, 'user', None) or not request.user.is_authenticated:
@@ -29,11 +32,18 @@ def user_roles(request):
     uid = request.user.id
     roles = get_user_roles(uid)
     base['user_roles'] = roles
+    base['nav_is_seller'] = 'seller' in roles
+    base['nav_is_admin'] = 'admin' in roles
     try:
         from cart.models import CartItem
         from catalog.discovery import active_categories_with_products
+        from catalog.models import SellerProfile
         from core.models import Notification, Store
         from core.persian import format_rials
+
+        base['nav_has_seller_application'] = SellerProfile.objects.filter(
+            user_id=uid
+        ).exists()
 
         base['nav_categories'] = list(active_categories_with_products())
         base['nav_unread_count'] = format_rials(

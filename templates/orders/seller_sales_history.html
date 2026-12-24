@@ -1,0 +1,75 @@
+{% extends 'base.html' %}
+{% load persian_tags %}
+{% block title %}تاریخچه فروش{% endblock %}
+{% block content %}
+<p><a href="{% url 'seller_panel' %}">بازگشت به پنل فروشنده</a> · <a href="{% url 'seller_wallet' %}#sales-history">کیف پول و گزارش‌ها</a></p>
+<h1>تاریخچه فروش</h1>
+<p>همهٔ سفارش‌های فروشگاه خودت، با مبلغ، کمیسیون، سهم خالص و وضعیت. نام خریدار فقط به‌صورت نام نمایشی نشان داده می‌شود.</p>
+
+<form method="get" action="{% url 'seller_sales_history' %}" class="filter-row">
+  <label for="sales-status">فیلتر وضعیت سفارش</label>
+  <select id="sales-status" name="status">
+    <option value="">همهٔ وضعیت‌ها</option>
+    {% for key, label in status_options %}
+    <option value="{{ key }}"{% if key == status_filter %} selected{% endif %}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button type="submit" class="btn-secondary">فیلتر</button>
+  {% if status_filter %}<a href="{% url 'seller_sales_history' %}">حذف فیلتر</a>{% endif %}
+</form>
+
+{% if not orders %}
+<p>{% if status_filter %}سفارشی با این وضعیت پیدا نشد.{% else %}هنوز سفارشی برای فروشگاه شما ثبت نشده است.{% endif %}</p>
+{% else %}
+<div class="table-wrap">
+<table>
+  <thead>
+    <tr>
+      <th scope="col">تاریخ</th>
+      <th scope="col">شمارهٔ سفارش</th>
+      <th scope="col">محصولات (نام × تعداد)</th>
+      <th scope="col">خریدار</th>
+      <th scope="col">مبلغ خرید</th>
+      <th scope="col">کمیسیون</th>
+      <th scope="col">سهم خالص</th>
+      <th scope="col">وضعیت</th>
+    </tr>
+  </thead>
+  <tbody>
+  {% for order in orders %}
+    <tr>
+      <td>{{ order.created_at|jalali }}</td>
+      <td>{{ order.order_number }}</td>
+      <td>
+        <ul class="sales-items">
+        {% for item in order.items.all %}
+          <li>{{ item.product_name|escape }} × {{ item.quantity }}</li>
+        {% empty %}
+          <li>—</li>
+        {% endfor %}
+        </ul>
+      </td>
+      <td>{{ order.buyer_display_name|escape }}</td>
+      <td>{{ order.subtotal_p|toman }} تومان</td>
+      <td>{{ order.commission_c|toman }} تومان</td>
+      <td>{{ order.seller_net_s|toman }} تومان</td>
+      <td><span class="status-badge status-{{ order.order_status }}">{{ order.order_status_label }}</span></td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}
+
+{% if page_obj.has_other_pages %}
+<nav class="pagination" aria-label="صفحه‌بندی تاریخچه فروش">
+  {% if page_obj.has_previous %}
+  <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">صفحهٔ قبلی</a>
+  {% endif %}
+  <span>صفحهٔ {{ page_obj.number }} از {{ page_obj.paginator.num_pages }}</span>
+  {% if page_obj.has_next %}
+  <a href="?{% if querystring %}{{ querystring }}&amp;{% endif %}page={{ page_obj.next_page_number }}">صفحهٔ بعدی</a>
+  {% endif %}
+</nav>
+{% endif %}
+{% endblock %}

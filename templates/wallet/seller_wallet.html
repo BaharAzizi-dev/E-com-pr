@@ -3,7 +3,7 @@
 {% block title %}کیف پول فروشنده{% endblock %}
 {% block content %}
 <h1>کیف پول و گزارش فروشنده</h1>
-<p><a href="{% url 'seller_orders' %}">مشاهدهٔ سفارش‌های فروش و پذیرش/تحویل</a></p>
+<p><a href="{% url 'seller_orders' %}">مشاهدهٔ سفارش‌های فروش و پذیرش/تحویل</a> · <a href="{% url 'seller_sales_history' %}">تاریخچهٔ کامل فروش</a></p>
 
 <section>
   <h2>موجودی‌ها (بر پایه دفتر کل)</h2>
@@ -71,7 +71,7 @@
   {% endif %}
 </section>
 
-<section>
+<section id="sales-history">
   <h2>فروش‌ها: کمیسیون و سهم خالص هر سفارش</h2>
   <div class="table-wrap">
     <table border="1" cellpadding="4">

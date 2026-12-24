@@ -16,6 +16,10 @@ urlpatterns = [
         name='buyer_order_detail',
     ),
     path(
+        'sell/sales/', views.seller_sales_history,
+        name='seller_sales_history',
+    ),
+    path(
         'orders/<int:order_id>/received/', views.buyer_order_received,
         name='buyer_order_received',
     ),

@@ -11,10 +11,20 @@
 {% for order in orders %}
 <section class="order-card">
   <h2>سفارش {{ order.order_number }}</h2>
+  <p><span class="status-badge status-{{ order.order_status }}">{{ order.order_status_label }}</span></p>
+  {% if order.progress_steps %}
+  <div class="order-progress-section">
+    {% include 'orders/_order_progress.html' with progress_steps=order.progress_steps %}
+  </div>
+  {% endif %}
+  <div class="order-guidance">
+    <h3>حالا چه کار کنم؟</h3>
+    <p>{{ order.guidance }}</p>
+  </div>
   <div class="table-wrap">
   <table>
-    <tr><th scope="col">وضعیت سفارش</th><td>{{ order.order_status_label }}</td></tr>
-    <tr><th scope="col">وضعیت پرداخت</th><td>{{ order.payment_status_label }}</td></tr>
+    <tr><th scope="col">وضعیت سفارش</th><td><span class="status-badge status-{{ order.order_status }}">{{ order.order_status_label }}</span></td></tr>
+    <tr><th scope="col">وضعیت پرداخت</th><td><span class="status-badge payment-{{ order.payment_status }}">{{ order.payment_status_label }}</span></td></tr>
     <tr><th scope="col">وضعیت تسویه</th><td>{{ order.settlement_status_label }}</td></tr>
     <tr><th scope="col">خریدار</th><td>{{ order.buyer.display_name|default:'—'|escape }}</td></tr>
     <tr><th scope="col">مبلغ کل</th><td>{{ order.amount_a|toman }} تومان</td></tr>
@@ -26,8 +36,8 @@
       <td>
         <time datetime="{{ order.sla_deadline_at|date:'c' }}">{{ order.sla_deadline_at|jalali }}</time>
         {% if order.order_status == 'awaiting_seller' %}
-        <span class="sla-countdown" data-deadline="{{ order.sla_deadline_at|date:'c' }}">
-          ({{ order.sla_remaining_minutes }} دقیقهٔ باقی‌مانده)
+        <span class="sla-countdown" data-countdown data-deadline="{{ order.sla_deadline_at|date:'c' }}">
+          {% if order.sla_remaining_seconds %}({{ order.sla_remaining_minutes }} دقیقه باقی‌مانده){% else %}(مهلت تمام شده){% endif %}
         </span>
         {% endif %}
       </td>
@@ -95,20 +105,4 @@
   </div>
 </section>
 {% endfor %}
-
-<script>
-  // A small live countdown; the server-rendered minutes above are the fallback.
-  document.querySelectorAll('.sla-countdown').forEach(function (node) {
-    var deadline = new Date(node.dataset.deadline).getTime();
-    function tick() {
-      var left = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
-      var minutes = Math.floor(left / 60);
-      var seconds = left % 60;
-      node.textContent = '(' + minutes + ' دقیقه و ' + seconds + ' ثانیه)';
-      if (left === 0) { node.textContent = '(مهلت تمام شده)'; }
-    }
-    tick();
-    setInterval(tick, 1000);
-  });
-</script>
 {% endblock %}

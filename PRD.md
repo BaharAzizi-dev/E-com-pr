@@ -1028,6 +1028,20 @@ result in this addendum comes from a check observed on 2026-12-23.
   A new admin-only page `/manage/users/<id>/` shows phone, optional Telegram
   ID, roles, status, store, application status and recent orders, and writes
   an `admin.user_contact_viewed` Audit Log row on every open.
+- **Phase E order progress and seller sales history (2026-12-24).** Buyer order
+  detail and seller order cards show a five-step progress bar (paid, waiting
+  for seller, accepted, ready for handover, completed) with the current step
+  highlighted, status-specific «حالا چه کار کنم؟» guidance, real remaining-time
+  countdowns for the seller SLA deadline and pending-payment expiry (server
+  fallback minutes plus `site.js` second-by-second update), and explicit
+  styled cancelled/rejected/refund alerts. Order lists show coloured status
+  badges; no order-state logic changed. A dedicated seller-only
+  `/sell/sales/` page lists only the signed-in seller's own orders with Jalali
+  date, product names/quantities, buyer display name only, amount, commission,
+  net, status badge, status filter and 20-row pagination. Public rules, home
+  hero and checkout wording now state that payment/refunds/payouts are
+  mock-demo only with no real money transfer; the stale “features not active”
+  and OTP wording was removed.
 
 ### Schema / unmanaged-table handling
 

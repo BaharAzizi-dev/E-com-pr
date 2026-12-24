@@ -1,0 +1,10 @@
+{% if progress_steps %}
+<ol class="order-progress" aria-label="پیشرفت سفارش">
+  {% for step in progress_steps %}
+  <li class="progress-step is-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}>
+    <span class="step-dot" aria-hidden="true"></span>
+    <span class="step-label">{{ step.label }}</span>
+  </li>
+  {% endfor %}
+</ol>
+{% endif %}

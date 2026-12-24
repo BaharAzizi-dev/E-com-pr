@@ -70,9 +70,10 @@
     <textarea id="delivery_note" name="delivery_note" rows="3" maxlength="2000">{{ delivery_note }}</textarea>
   </p>
   <p>
-    <button type="submit" id="pay-btn">پرداخت</button>
+    <button type="submit" id="pay-btn">پرداخت آزمایشی</button>
     <a href="{% url 'cart_detail' %}">بازگشت به سبد خرید</a>
   </p>
+  <p><small>پرداخت در این نسخهٔ نمایشی از طریق درگاه آزمایشی (Mock) انجام می‌شود و پول واقعی جابه‌جا نمی‌شود.</small></p>
 </form>
 <script>
   // PRD 5.3.2: the pay button locks after the first click, so a double click

@@ -4,12 +4,37 @@
 {% block content %}
 <p><a href="{% url 'buyer_orders' %}">بازگشت به سفارش‌های من</a></p>
 <h1>سفارش {{ order.order_number }}</h1>
+{% if order.status_alert %}
+<p class="order-status-alert status-{{ order.order_status }}" role="status">{{ order.status_alert }}</p>
+{% endif %}
+
+{% if progress_steps %}
+<section class="order-progress-section" aria-labelledby="progress-heading">
+  <h2 id="progress-heading">پیشرفت سفارش</h2>
+  {% include 'orders/_order_progress.html' %}
+  {% if order.order_status == 'pending_payment' and order.expires_at %}
+  <p>مهلت پرداخت:
+    <span class="sla-countdown" data-countdown data-deadline="{{ order.expires_at|date:'c' }}">{% if order.payment_remaining_seconds %}({{ order.payment_remaining_minutes }} دقیقه باقی‌مانده){% else %}(مهلت تمام شده){% endif %}</span>
+  </p>
+  {% endif %}
+  {% if order.order_status == 'awaiting_seller' and order.sla_deadline_at %}
+  <p>مهلت پذیرش فروشنده:
+    <span class="sla-countdown" data-countdown data-deadline="{{ order.sla_deadline_at|date:'c' }}">{% if order.sla_remaining_seconds %}({{ order.sla_remaining_minutes }} دقیقه باقی‌مانده){% else %}(مهلت تمام شده){% endif %}</span>
+  </p>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="order-guidance" aria-labelledby="guidance-heading">
+  <h2 id="guidance-heading">حالا چه کار کنم؟</h2>
+  <p>{{ guidance }}</p>
+</section>
 
 <div class="table-wrap">
 <table>
   <tr><th scope="col">فروشگاه</th><td>{{ order.store.name|escape }}</td></tr>
-  <tr><th scope="col">وضعیت سفارش</th><td>{{ order.order_status_label }}</td></tr>
-  <tr><th scope="col">وضعیت پرداخت</th><td>{{ payment_status_label }}</td></tr>
+  <tr><th scope="col">وضعیت سفارش</th><td><span class="status-badge status-{{ order.order_status }}">{{ order.order_status_label }}</span></td></tr>
+  <tr><th scope="col">وضعیت پرداخت</th><td><span class="status-badge payment-{{ order.payment_status }}">{{ payment_status_label }}</span></td></tr>
   <tr><th scope="col">وضعیت تسویه</th><td>{{ settlement_status_label }}</td></tr>
   <tr><th scope="col">مبلغ کل</th><td>{{ order.amount_a|toman }} تومان</td></tr>
   <tr><th scope="col">تاریخ ثبت</th><td>{{ order.created_at|jalali }}</td></tr>

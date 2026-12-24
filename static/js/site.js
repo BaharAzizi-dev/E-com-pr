@@ -118,3 +118,33 @@ document.addEventListener('click', function (event) {
     }
   });
 })();
+
+(function () {
+  var nodes = Array.prototype.slice.call(document.querySelectorAll('[data-countdown]'));
+  if (!nodes.length) { return; }
+  function padNumber(value) { return String(value); }
+  function tick() {
+    var now = Date.now();
+    nodes.forEach(function (node) {
+      var deadline = new Date(node.dataset.deadline).getTime();
+      if (isNaN(deadline)) { return; }
+      var left = Math.max(0, Math.floor((deadline - now) / 1000));
+      if (left === 0) {
+        node.textContent = '(مهلت تمام شده)';
+        return;
+      }
+      var days = Math.floor(left / 86400);
+      var hours = Math.floor((left % 86400) / 3600);
+      var minutes = Math.floor((left % 3600) / 60);
+      var seconds = left % 60;
+      var parts = [];
+      if (days > 0) { parts.push(padNumber(days) + ' روز'); }
+      if (hours > 0) { parts.push(padNumber(hours) + ' ساعت'); }
+      parts.push(padNumber(minutes) + ' دقیقه');
+      parts.push(padNumber(seconds) + ' ثانیه');
+      node.textContent = '(' + parts.join(' و ') + ' باقی‌مانده)';
+    });
+  }
+  tick();
+  window.setInterval(tick, 1000);
+})();

@@ -196,8 +196,134 @@ ACTOR_LABELS = {
 }
 
 
+ORDER_PROGRESS_STEPS = (
+    ('paid', 'پرداخت'),
+    ('awaiting_seller', 'در انتظار فروشنده'),
+    ('accepted', 'پذیرفته‌شده'),
+    ('ready_for_handover', 'آمادهٔ تحویل'),
+    ('completed', 'تکمیل‌شده'),
+)
+ORDER_PROGRESS_INDEX = {
+    'pending_payment': 0,
+    'awaiting_seller': 1,
+    'accepted': 2,
+    'ready_for_handover': 3,
+    'completed': 4,
+}
+ORDER_GUIDANCE = {
+    ('pending_payment', 'buyer'): (
+        'هنوز پرداختی انجام نشده است. اگر مهلت پرداخت تمام نشده، از سبد خرید '
+        'دوباره تلاش کنید؛ با پایان مهلت، سفارش خودکار لغو می‌شود.'
+    ),
+    ('pending_payment', 'seller'): (
+        'این سفارش هنوز پرداخت نشده است و برای شما قابل اقدام نیست.'
+    ),
+    ('awaiting_seller', 'buyer'): (
+        'مبلغ پرداخت شده و سفارش در انتظار پذیرش فروشنده است. فروشنده تا پایان '
+        'مهلت پذیرش فرصت دارد؛ اگر سفارش را رد کند یا مهلت تمام شود، بازپرداخت '
+        'کامل انجام می‌شود و می‌توانید تا قبل از آن سفارش را لغو کنید.'
+    ),
+    ('awaiting_seller', 'seller'): (
+        'این سفارش پرداخت شده و منتظر پذیرش شماست. تا پایان مهلت آن را بپذیرید '
+        'یا با ثبت دلیل رد کنید؛ در صورت رد یا پایان مهلت، سفارش لغو و مبلغ به '
+        'خریدار بازپرداخت می‌شود.'
+    ),
+    ('accepted', 'buyer'): (
+        'فروشنده سفارش را پذیرفته است. اطلاعات تحویل پایین‌تر آمده؛ برای هماهنگی '
+        'با فروشنده تماس بگیرید. لغو مستقیم از این مرحله ممکن نیست.'
+    ),
+    ('accepted', 'seller'): (
+        'سفارش را پذیرفته‌اید. وقتی کالا آمادهٔ تحویل شد، دکمهٔ «آمادهٔ تحویل شد» '
+        'را بزنید؛ لغو در این مرحله فقط با ثبت دلیل و بازپرداخت کامل خریدار ممکن است.'
+    ),
+    ('ready_for_handover', 'buyer'): (
+        'سفارش آمادهٔ تحویل است. طبق اطلاعات تحویل کالا را دریافت کنید و بعد از '
+        'دریافت، دکمهٔ «سفارش را دریافت کردم» را بزنید.'
+    ),
+    ('ready_for_handover', 'seller'): (
+        'سفارش آمادهٔ تحویل است. کالا را طبق اطلاعات تحویل به خریدار برسانید؛ '
+        'خریدار پس از دریافت، تکمیل سفارش را تأیید می‌کند.'
+    ),
+    ('completed', 'buyer'): (
+        'این سفارش تکمیل شده است و نیازی به اقدام دیگری نیست. مبلغ به کیف پول '
+        'فروشنده واریز شده است.'
+    ),
+    ('completed', 'seller'): (
+        'این سفارش تکمیل شده و سهم خالص شما به کیف پولتان واریز شده است؛ نیازی '
+        'به اقدام دیگری نیست.'
+    ),
+    ('cancelled', 'buyer'): (
+        'این سفارش لغو شده است. اگر مبلغی پرداخت شده بود، بازپرداخت کامل مطابق '
+        'وضعیت بازپرداخت پایین انجام می‌شود.'
+    ),
+    ('rejected', 'buyer'): (
+        'فروشنده این سفارش را رد کرده است. مبلغ پرداخت‌شده به‌طور کامل بازپرداخت '
+        'می‌شود؛ وضعیت بازپرداخت را پایین‌تر ببینید.'
+    ),
+    ('disputed', 'buyer'): (
+        'این سفارش در حال بررسی مدیر است؛ تا اعلام نتیجه، اقدام دیگری لازم نیست.'
+    ),
+    ('disputed', 'seller'): (
+        'این سفارش در حال بررسی مدیر است؛ تا اعلام نتیجه، اقدام دیگری لازم نیست.'
+    ),
+}
+
+
+def _order_progress(order):
+    """Return the five buyer-facing fulfilment steps for one order."""
+    current = ORDER_PROGRESS_INDEX.get(order.order_status)
+    if current is None:
+        return []
+    steps = []
+    for index, (key, label) in enumerate(ORDER_PROGRESS_STEPS):
+        if index < current:
+            state = 'done'
+        elif index == current:
+            state = 'current'
+        else:
+            state = 'upcoming'
+        steps.append({'key': key, 'label': label, 'state': state})
+    return steps
+
+
+def _order_guidance(order, viewer):
+    return ORDER_GUIDANCE.get(
+        (order.order_status, viewer),
+        'وضعیت این سفارش را از جدول پایین و تاریخچهٔ وضعیت پیگیری کنید.',
+    )
+
+
+def _order_status_alert(order):
+    """Clear wording for cancelled/rejected/refund states (no state changes)."""
+    if order.order_status == 'cancelled':
+        if order.payment_status == 'refunded':
+            return 'این سفارش لغو شد و مبلغ به‌طور کامل بازپرداخت شد.'
+        if order.payment_status == 'refund_failed':
+            return 'این سفارش لغو شد، اما بازپرداخت ناموفق بود و برای بررسی به مدیر ارجاع شده است.'
+        if order.payment_status in ('refund_pending', 'paid'):
+            return 'این سفارش لغو شد و بازپرداخت کامل در صف پردازش است.'
+        return 'این سفارش لغو شد؛ پرداختی انجام نشده است.'
+    if order.order_status == 'rejected':
+        if order.payment_status == 'refunded':
+            return 'فروشنده سفارش را رد کرد و مبلغ به‌طور کامل بازپرداخت شد.'
+        if order.payment_status == 'refund_failed':
+            return 'فروشنده سفارش را رد کرد، اما بازپرداخت ناموفق بود و برای بررسی به مدیر ارجاع شده است.'
+        if order.payment_status in ('refund_pending', 'paid'):
+            return 'فروشنده سفارش را رد کرد و بازپرداخت کامل در صف پردازش است.'
+        return 'فروشنده سفارش را رد کرد؛ پرداختی انجام نشده است.'
+    if order.order_status == 'disputed':
+        return 'این سفارش در حال بررسی مدیر است.'
+    if order.payment_status == 'refund_pending':
+        return 'بازپرداخت کامل در حال پردازش است و پس از تأیید درگاه ثبت می‌شود.'
+    if order.payment_status == 'refund_failed':
+        return 'بازپرداخت انجام نشد و برای بررسی به مدیر ارجاع شد؛ وجه هنوز بازنگشته است.'
+    if order.payment_status == 'refunded':
+        return 'بازپرداخت کامل انجام شد.'
+    return ''
+
+
 def _decorate_order(order, *, now=None):
-    """Attach display labels and the SLA countdown to one order."""
+    """Attach display labels and the SLA/payment countdown to one order."""
     now = now or timezone.now()
     order.order_status_label = ORDER_STATUS_LABELS.get(
         order.order_status, order.order_status
@@ -214,6 +340,13 @@ def _decorate_order(order, *, now=None):
         seconds = int((order.sla_deadline_at - now).total_seconds())
         order.sla_remaining_seconds = max(0, seconds)
         order.sla_remaining_minutes = max(0, seconds // 60)
+    order.payment_remaining_seconds = None
+    order.payment_remaining_minutes = None
+    if order.order_status == 'pending_payment' and order.expires_at:
+        seconds = int((order.expires_at - now).total_seconds())
+        order.payment_remaining_seconds = max(0, seconds)
+        order.payment_remaining_minutes = max(0, seconds // 60)
+    order.status_alert = _order_status_alert(order)
     return order
 
 
@@ -265,10 +398,46 @@ def seller_orders(request):
     )
     for order in orders:
         _decorate_order(order, now=now)
+        order.progress_steps = _order_progress(order)
+        order.guidance = _order_guidance(order, 'seller')
         order.history_rows = _decorate_history(
             list(order.status_history.all())
         )
     return render(request, 'orders/seller_orders.html', {'orders': orders})
+
+
+@role_required('seller')
+def seller_sales_history(request):
+    """Seller's own sales history with date/products/amounts/commission/net."""
+    if request.method != 'GET':
+        return HttpResponseNotAllowed(['GET'])
+    from wallet.services import seller_orders as wallet_seller_orders
+
+    status = (request.GET.get('status') or '').strip()
+    if status not in ORDER_STATUS_LABELS:
+        status = ''
+    orders_qs = (
+        wallet_seller_orders(request.user.id)
+        .prefetch_related('items')
+        .order_by('-created_at', '-id')
+    )
+    if status:
+        orders_qs = orders_qs.filter(order_status=status)
+    paginator = Paginator(orders_qs, 20)
+    page_obj = paginator.get_page(request.GET.get('page'))
+    for order in page_obj.object_list:
+        _decorate_order(order)
+        order.buyer_display_name = order.buyer.display_name or '—'
+    params = request.GET.copy()
+    params.pop('page', None)
+    return render(request, 'orders/seller_sales_history.html', {
+        'page_obj': page_obj,
+        'paginator': paginator,
+        'orders': page_obj.object_list,
+        'status_filter': status,
+        'status_options': list(ORDER_STATUS_LABELS.items()),
+        'querystring': params.urlencode(),
+    })
 
 
 @role_required('seller')
@@ -350,6 +519,8 @@ def buyer_order_detail(request, order_id):
         'items': order.items.select_related('product'),
         'history': history,
         'payment': payment,
+        'progress_steps': _order_progress(order),
+        'guidance': _order_guidance(order, 'buyer'),
         'payment_status_label': PAYMENT_STATUS_LABELS.get(
             order.payment_status, order.payment_status
         ),

@@ -1,9 +1,13 @@
 .venv/
 .env
+.env.local
+.env.*.local
 __pycache__/
 *.pyc
 db.sqlite3
 private_uploads/
+staticfiles/
+.vercel/
 .pytest_cache/
 .ruff_cache/
 OpenCodeTest/

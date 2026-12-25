@@ -3,6 +3,7 @@ Django settings for config project.
 """
 import os
 import sys
+import urllib.parse
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -24,6 +25,8 @@ SECURE_SSL_REDIRECT = not DEBUG
 SECURE_HSTS_SECONDS = 31536000 if not DEBUG else 0  # one year
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not DEBUG
 SECURE_HSTS_PRELOAD = not DEBUG
+# Vercel terminates TLS at its proxy and forwards X-Forwarded-Proto: https.
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 INSTALLED_APPS = [
     'django.contrib.auth',
@@ -75,16 +78,41 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'config.wsgi.application'
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.postgresql',
-        'NAME': os.getenv('DB_NAME', 'dorm_marketplace'),
-        'USER': os.getenv('DB_USER', 'postgres'),
-        'PASSWORD': os.getenv('DB_PASSWORD', ''),
-        'HOST': os.getenv('DB_HOST', 'localhost'),
-        'PORT': os.getenv('DB_PORT', '5432'),
+def _database_from_url(url):
+    """Build the PostgreSQL connection config from a DATABASE_URL (e.g. Neon)."""
+    parsed = urllib.parse.urlparse(url)
+    options = {
+        key: values[-1]
+        for key, values in urllib.parse.parse_qs(parsed.query).items()
+        if values
     }
-}
+    options.setdefault('sslmode', 'require')
+    return {
+        'ENGINE': 'django.db.backends.postgresql',
+        'NAME': parsed.path.lstrip('/'),
+        'USER': urllib.parse.unquote(parsed.username or ''),
+        'PASSWORD': urllib.parse.unquote(parsed.password or ''),
+        'HOST': parsed.hostname or '',
+        'PORT': str(parsed.port or 5432),
+        'OPTIONS': options,
+        'CONN_MAX_AGE': int(os.getenv('DB_CONN_MAX_AGE', '0')),
+    }
+
+
+DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
+if DATABASE_URL:
+    DATABASES = {'default': _database_from_url(DATABASE_URL)}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.getenv('DB_NAME', 'dorm_marketplace'),
+            'USER': os.getenv('DB_USER', 'postgres'),
+            'PASSWORD': os.getenv('DB_PASSWORD', ''),
+            'HOST': os.getenv('DB_HOST', 'localhost'),
+            'PORT': os.getenv('DB_PORT', '5432'),
+        }
+    }
 
 # Keep the real PBKDF2-SHA256 hasher but with fewer iterations during the
 # automated test run only. Production and demo processes use Django's default
@@ -107,11 +135,21 @@ TIME_ZONE = 'Asia/Tehran'
 USE_I18N = True
 USE_TZ = True
 
-STATIC_URL = 'static/'
+STATIC_URL = '/static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 STATICFILES_DIRS = [BASE_DIR / 'static'] if (BASE_DIR / 'static').exists() else []
 
 PRIVATE_UPLOADS_ROOT = Path(os.getenv('PRIVATE_UPLOADS_ROOT', str(BASE_DIR / 'private_uploads')))
-PRIVATE_UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
+try:
+    PRIVATE_UPLOADS_ROOT.mkdir(parents=True, exist_ok=True)
+except OSError as exc:
+    # Vercel's deployment filesystem is read-only. Uploads need a writable
+    # PRIVATE_UPLOADS_ROOT (e.g. /tmp, ephemeral) or external object storage.
+    import logging
+    logging.getLogger(__name__).warning(
+        'private uploads root %s is not writable (%s); uploads will fail until it is.',
+        PRIVATE_UPLOADS_ROOT, exc,
+    )
 MAX_UPLOAD_BYTES = 5 * 1024 * 1024
 MAX_IMAGE_PIXELS = 25_000_000
 IMAGE_MAX_SIDE = 1600
@@ -133,6 +171,11 @@ SESSION_COOKIE_SECURE = not DEBUG
 CSRF_COOKIE_HTTPONLY = True
 CSRF_COOKIE_SAMESITE = 'Lax'
 CSRF_COOKIE_SECURE = not DEBUG
+CSRF_TRUSTED_ORIGINS = [
+    origin.strip()
+    for origin in os.getenv('DJANGO_CSRF_TRUSTED_ORIGINS', '').split(',')
+    if origin.strip()
+]
 
 TRUSTED_PROXY_COUNT = int(os.getenv('TRUSTED_PROXY_COUNT', '0'))
 

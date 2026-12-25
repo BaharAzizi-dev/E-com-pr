@@ -10,15 +10,9 @@ tzdata==2026.6
 jdatetime==6.1.1
 persiantools==6.2.0
 APScheduler==3.11.3
-pytest==9.2.0
-pytest-django==4.14.0
-ruff==0.17.3
 
 # Catalog section
 Pillow==12.1.1
 
 # Phase 8 wallet payout encryption (PRV-03)
 cryptography==51.0.1
-
-# Phase 10 real-browser Playwright checks (run separately: pytest core/browser_checks.py; uses installed Chrome/Edge)
-playwright==1.66.1

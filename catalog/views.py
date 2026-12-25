@@ -12,6 +12,7 @@ from django.views.decorators.http import require_POST
 
 from accounts.mixins import get_client_ip, has_role
 from accounts.permissions import role_required
+from catalog.demo_images import DEMO_IMAGE_DIR, is_demo_image_filename
 from catalog.discovery import (
     active_categories_with_products,
     badge_display,
@@ -991,6 +992,10 @@ def serve_product_image(request, image_id):
     safe = Path(img.file_path).name
     full = root / safe
     if not full.exists():
-        raise Http404()
+        # Demo-seeded products use committed static cards instead of uploads.
+        if is_demo_image_filename(safe):
+            full = Path(settings.BASE_DIR) / 'static' / DEMO_IMAGE_DIR / safe
+        if not full.exists():
+            raise Http404()
     ctype, _ = mimetypes.guess_type(str(full))
     return FileResponse(open(full, 'rb'), content_type=ctype or 'application/octet-stream')

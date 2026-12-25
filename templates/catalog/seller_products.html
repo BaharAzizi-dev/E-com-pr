@@ -5,7 +5,11 @@
 <section aria-labelledby="seller-products-heading">
   <p><a href="{% url 'seller_panel' %}">بازگشت به پنل فروشنده</a></p>
   <h1 id="seller-products-heading">محصولات من — {{ store.name|escape }}</h1>
+  {% if store.status == 'deleted' %}
+  <p class="alert-warning" id="products-readonly-note">این فروشگاه حذف شده و محصولات فقط خواندنی هستند؛ افزودن یا ویرایش محصول ممکن نیست و محصولات برای خریداران نمایش داده نمی‌شوند.</p>
+  {% else %}
   <p><a class="btn btn-primary" href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
+  {% endif %}
   <div class="table-wrap">
     <table>
       <thead>
@@ -46,10 +50,10 @@
             {% endif %}
           </td>
           <td>{{ p.updated_at|jalali }}</td>
-          <td><a href="{% url 'seller_product_edit' p.id %}">ویرایش</a></td>
+          <td>{% if store.status == 'deleted' %}<span class="status-anonymous">فقط خواندنی</span>{% else %}<a href="{% url 'seller_product_edit' p.id %}">ویرایش</a>{% endif %}</td>
         </tr>
         {% empty %}
-        <tr><td colspan="7">هنوز محصولی نساخته‌ای. با دکمهٔ «افزودن محصول» شروع کن.</td></tr>
+        <tr><td colspan="7">{% if store.status == 'deleted' %}محصولی برای نمایش نیست.{% else %}هنوز محصولی نساخته‌ای. با دکمهٔ «افزودن محصول» شروع کن.{% endif %}</td></tr>
         {% endfor %}
       </tbody>
     </table>

@@ -92,14 +92,17 @@ CREATE TABLE store (
     name                  text   NOT NULL,
     description           text   NOT NULL DEFAULT '',
     image_path            text,
-    status                text   NOT NULL DEFAULT 'active' CHECK (status IN ('active','inactive')),
+    status                text   NOT NULL DEFAULT 'active'
+                          CHECK (status IN ('active','inactive','deleted')),
+    deleted_at            timestamptz,                        -- set only for permanent soft delete
     delivery_instructions text   NOT NULL DEFAULT '',          -- shown to buyer from 'accepted' (OD-20)
     delivery_contact      text,                                -- optional, same visibility
     public_room_label     varchar(30) NOT NULL DEFAULT '',     -- optional opt-in public label
     show_public_room      boolean NOT NULL DEFAULT false,      -- seller consent, default OFF
     room_consent_prompted boolean NOT NULL DEFAULT false,      -- first-open modal state
     created_at            timestamptz NOT NULL DEFAULT now(),
-    updated_at            timestamptz NOT NULL DEFAULT now()
+    updated_at            timestamptz NOT NULL DEFAULT now(),
+    CONSTRAINT store_deleted_consistent CHECK ((status = 'deleted') = (deleted_at IS NOT NULL))
 );
 
 CREATE TABLE product (

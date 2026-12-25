@@ -145,7 +145,7 @@ def best_sellers_this_week(*, limit=5, now=None):
     since = now - timedelta(days=7)
     rows = list(
         _completed_orders()
-        .filter(completed_at__gte=since)
+        .filter(completed_at__gte=since, store__status='active')
         .values('store_id')
         .annotate(total=Count('id'))
         .order_by('-total', 'store_id')[:limit]
@@ -153,8 +153,9 @@ def best_sellers_this_week(*, limit=5, now=None):
     if not rows:
         return []
     names = dict(
-        Store.objects.filter(id__in=[r['store_id'] for r in rows])
-        .values_list('id', 'name')
+        Store.objects.filter(
+            id__in=[r['store_id'] for r in rows], status='active'
+        ).values_list('id', 'name')
     )
     return [
         {
@@ -175,7 +176,7 @@ def _live_feed_base():
     from orders.models import Order, OrderItem
 
     orders = list(
-        Order.objects.filter(order_status='completed')
+        Order.objects.filter(order_status='completed', store__status='active')
         .order_by('-completed_at', '-id')
         .values_list('id', 'store_id', 'completed_at')[:5]
     )

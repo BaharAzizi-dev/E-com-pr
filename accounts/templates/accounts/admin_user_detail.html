@@ -41,7 +41,7 @@
   {% endif %}
   {% if store %}
   <ul>
-    <li>فروشگاه: {{ store.name|escape }} ({{ store.status|escape }})</li>
+    <li>فروشگاه: {{ store.name|escape }} ({{ store.status_label|escape }})</li>
     <li>راه تماس تحویل: {{ store.delivery_contact|default:'—'|escape }}</li>
   </ul>
   {% else %}<p>فروشگاه فعالی ندارد.</p>{% endif %}

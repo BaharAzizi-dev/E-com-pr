@@ -1,9 +1,10 @@
 {% extends 'base.html' %}
+{% load persian_tags %}
 {% block title %}{% if mode == 'edit' %}ویرایش محصول{% else %}افزودن محصول{% endif %}{% endblock %}
 {% block content %}
 <p><a href="{% url 'seller_products' %}">بازگشت به محصولات من</a></p>
 <h1>{% if mode == 'edit' %}ویرایش محصول{% else %}افزودن محصول{% endif %}</h1>
-<form method="post"{% if mode == 'create' %} enctype="multipart/form-data"{% endif %}>{% csrf_token %}
+<form method="post"{% if mode == 'create' %} enctype="multipart/form-data"{% endif %} novalidate>{% csrf_token %}
   <input type="hidden" name="once_token" value="{{ once_token }}">
   {{ form.as_p }}
   {% if mode == 'create' %}
@@ -13,7 +14,9 @@
     <br><small>اولین تصویر به‌عنوان کاور کارت محصول نمایش داده می‌شود. فرمت‌های مجاز: JPG، PNG، WebP.</small>
   </p>
   {% endif %}
-  <p>توجه: موجودی فیزیکی نمی‌تواند کمتر از موجودی رزروشده باشد. (موجودی رزروشده توسط سیستم مدیریت می‌شود.)</p>
+  {% if mode == 'edit' and product and product.stock_reserved %}
+  <p class="alert-warning" id="reserved-stock-note">{{ product.stock_reserved|rials }} عدد در سفارش‌های در حال انجام است، پس موجودی نمی‌تواند کمتر از {{ product.stock_reserved|rials }} باشد.</p>
+  {% endif %}
   <button type="submit">ذخیره</button>
 </form>
 {% if mode == 'edit' and product %}

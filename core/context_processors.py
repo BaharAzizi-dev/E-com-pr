@@ -64,7 +64,11 @@ def user_roles(request):
             and path.startswith('/sell/')
         ):
             store = Store.objects.filter(seller_id=uid).first()
-            if store is not None and not store.room_consent_prompted:
+            if (
+                store is not None
+                and store.status != 'deleted'
+                and not store.room_consent_prompted
+            ):
                 base['room_consent_modal'] = {
                     'store': store,
                     'label': store.public_room_label or '',

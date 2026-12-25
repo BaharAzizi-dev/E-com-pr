@@ -59,6 +59,25 @@ def normalize_digits(value):
     return digits.fa_to_en(str(value))
 
 
+_ARABIC_DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
+
+
+def parse_whole_number(value):
+    """Parse a non-negative whole number typed by a person.
+
+    Accepts Persian, Arabic-Indic or Latin digits with surrounding whitespace.
+    Rejects empty input, signs, decimal points and any text/unit (such as
+    ``"5 بسته"``), raising ``ValueError`` so callers can attach their own
+    field-specific Persian message.
+    """
+    if value is None:
+        raise ValueError('empty')
+    text = normalize_digits(str(value)).strip().translate(_ARABIC_DIGITS)
+    if not text or not text.isascii() or not text.isdigit():
+        raise ValueError('not a non-negative whole number')
+    return int(text)
+
+
 def parse_jalali_date(value):
     """Parse a Jalali ``YYYY/MM/DD`` (or ``YYYY-MM-DD``) input to a date.
 

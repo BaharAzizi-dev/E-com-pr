@@ -652,3 +652,159 @@ Then open `http://127.0.0.1:8000/`; use `/sell/`, `/manage/`, `/sell/sales/`,
   `reports/tests.py`, admin audit-log/refund/payout queue wording, mock
   gateway/dev-inbox internals and live-mode-only pages; no URL removed and no
   payment/ledger/refund/wallet/reservation/order-state/auth logic changed.
+
+## 11. Seller store settings, permanent delete, strict stock/price and the full journey (2026-12-25)
+
+Everything in this section is on branch `feat/seller-store-settings` and uses
+generic fake data only (the phone numbers and passwords below are invented for
+the sandbox). It was exercised by unit tests, real-Chrome browser checks
+(desktop 1280×800 and phone ~390×844) and the two-account journey described in
+11.6. Screenshots are in `docs/design/screens/` and
+`docs/design/screens/journey/`.
+
+### 11.1 Store settings and visibility
+
+1. Sign in as a seller and open `/sell/store/` (or «حساب من → فروشگاه من»).
+   The page shows the store name/status, the edit form, the visibility panel
+   «وضعیت فروشگاه», room-label consent and «حذف دائمی فروشگاه».
+2. Edit the name/description/category/delivery fields and press «ذخیرهٔ
+   اطلاعات فروشگاه». Store names are not unique across sellers; a seller can
+   still have only one store, so creating a second store returns an error.
+3. Under «وضعیت فروشگاه» open «غیرفعال کردن فروشگاه» and press «تأیید
+   غیرفعال‌سازی فروشگاه». An inactive store and its products disappear from the
+   home page, categories, search and product detail (buyers get 404); new
+   purchases are blocked in the cart, on checkout and on the server. Paid
+   orders placed before deactivation can still be accepted, marked ready and
+   received. «فعال‌سازی دوبارهٔ فروشگاه» brings the store back.
+4. A seller with no store yet and an approved account sees the real «ایجاد
+   فروشگاه» form on `/sell/store/` right after the room-consent pop-up.
+
+### 11.2 Permanent soft delete
+
+1. On `/sell/store/` open «حذف دائمی فروشگاه». Read the short Persian
+   explanation (what disappears, what stays, that it cannot be undone).
+2. If any blocker exists, the page lists it in `#store-delete-blockers`
+   (unfinished order including pending payment, open refund, open payout
+   request, positive wallet balance, active stock reservation) and only lets
+   you type the store name after they are resolved.
+3. Otherwise type the **exact** store name in «نام دقیق فروشگاه را بنویس» and
+   press «حذف دائمی فروشگاه». The server also requires the explicit
+   `confirm=1` field, so a hand-crafted POST without it is rejected.
+4. After deletion the store row stays with `status='deleted'` and `deleted_at`
+   set; products are hidden everywhere and deactivated in the same transaction.
+   `/sell/store/` becomes read-only with the notice «این فروشگاه به‌صورت دائمی
+   حذف شده و فقط خواندنی است…»; orders, wallet and sales history remain
+   available, and the same account cannot create a new store.
+
+### 11.3 Stock and price validation
+
+- `/sell/products/new/` and product edit: «موجودی فیزیکی» accepts only
+  non-negative whole numbers (empty, decimals, negatives and mixed text such as
+  `5 بسته` are rejected; Persian digits such as `۸` are accepted and stored as
+  `8`). The unit goes in «واحد». «قیمت (ریال)» must be a positive whole
+  number. The same rules run on the server; the browser check shows the inline
+  Persian errors and the saved values.
+- When editing a product with reserved stock (`stock_reserved > 0`), the form
+  shows the reserved-stock note with the reserved number, and trying to set
+  stock below the reserved amount fails with a Persian error naming that
+  number.
+
+### 11.4 The full manual journey (buyer → seller → admin)
+
+Use separate browser profiles/incognito windows for buyer A and seller B; admin
+can be a third window. Seeded accounts in `PRD.md` section 12.4 still work.
+
+1. **Buyer A:** sign up `09121110001` / `JourneyPass-A-2026!`, log in, set a
+   display name (`سارا خریدار آزمایشی`), buy a seeded Glow Room product from
+   the home page with scenario S1. The result page says «پرداخت با موفقیت
+   انجام شد.» and the order is «در انتظار فروشنده».
+2. **Seller B:** sign up `09121110002` / `JourneyPass-B-2026!`, set display
+   name `رضا فروشنده آزمایشی`, «حساب من → شروع فروشندگی», fill the application
+   (store name `کافهٔ شبانه`, category `سایر`) and submit; `/sell/status/`
+   shows «در انتظار بررسی».
+3. **Admin:** sign in `09000000000`, open the bell — see the seller-application
+   notification — then «حساب من → پنل مدیریت» → «کارهای امروز» → seller
+   applications, fill the required reason and approve B.
+4. **Seller B:** open the approval notification, click «فروشگاه من», in the
+   room-consent pop-up choose «باشه، نمایش بده» with `اتاق ۲۰۵`, then create the
+   store (category «خوراکی و شیرینی»), and on `/sell/products/new/` add a
+   product with price `4000000`, unit `بسته`, badge `تازه`, stock `۸` and three
+   fake images. `/sell/products/` says «محصول ذخیره شد.».
+5. **Public surfaces:** home, `/categories/<id>/`, `/search/?q=...` and the
+   product page show the store name, `📍 اتاق 205`, the badge and a working
+   three-image slideshow.
+6. **Happy order:** A buys B's product (S1). The order page shows the current
+   step «در انتظار فروشنده», «حالا چه کار کنم؟» guidance and a ticking
+   countdown. B gets the new-order notification, accepts and marks ready on
+   `/sell/orders/`. A sees «اطلاعات تحویل» + B's delivery instructions and
+   presses «سفارش را دریافت کردم». B's wallet moves the seller net from pending
+   to available.
+7. **Payout:** B submits fake legal name `Demo Test Seller`, fake national ID
+   `0012345678`, fake IBAN `IR850123456789012345678901` on `/sell/wallet/`
+   (masked on the page). Admin approves on `/manage/payouts/`, B requests the
+   full available amount, admin marks it paid with a fake bank reference; the
+   wallet shows the payout reference and masked IBAN only.
+8. **Failure flows:**
+   - *Seller rejects:* new S1 order → B rejects with reason `ناموجود شد` → A
+     sees «فروشنده سفارش را رد کرد و مبلغ به‌طور کامل بازپرداخت شد.» after the
+     admin runs jobs from `/demo/controls/`.
+   - *Buyer abandons payment:* on the mock gateway choose «بستن پنجره پرداخت»
+     (S4); the order stays «در انتظار پرداخت» with a ticking countdown and the
+     guidance «هنوز پرداختی انجام نشده است…».
+   - *Seller misses SLA:* admin sets `seller_sla_min` to `1` on
+     `/demo/controls/` (restoring it to `5` afterwards). After the deadline
+     (in the automated journey the test backdates only that order's
+     `sla_deadline_at` in the DB) running jobs cancels and fully refunds the
+     order; A sees «این سفارش لغو شد و مبلغ به‌طور کامل بازپرداخت شد.».
+   - *Store deactivated midway:* A adds the product to the cart again and B
+     deactivates the store. Cart shows «ناموجود یا موجودی ناکافی» and the alert
+     «یک یا چند قلم سبد خرید دیگر قابل خرید نیست…»; checkout shows the block
+     alert and `#pay-btn` returns the server error «یکی از اقلام دیگر در دسترس
+     نیست؛ سبد را بررسی کنید.» without creating an order. The earlier paid
+     order still goes accept → ready → received and its net reaches B's wallet.
+9. **Screenshots:** all 31 steps above are saved as
+   `docs/design/screens/journey/01-…png` … `31-seller-wallet-final.png`.
+
+### 11.5 Exact restart commands (PowerShell, from the repo root)
+
+This branch adds migration `core/migrations/0009_store_deleted_at.py`, so run
+`migrate` before starting:
+
+```powershell
+.venv\Scripts\python.exe manage.py migrate
+.venv\Scripts\python.exe manage.py seed_demo
+# terminal 1:
+.venv\Scripts\python.exe manage.py runserver
+# terminal 2 (separate terminal, one scheduler only):
+.venv\Scripts\python.exe manage.py run_scheduler
+```
+
+Then open `http://127.0.0.1:8000/`.
+
+### 11.6 Automated checks and screenshots
+
+- `core/tests_store_settings.py` covers store edit/visibility, soft delete and
+  blockers, delete permissions, hidden products, whole-number stock/price
+  parsing (Persian digits too), reserved-stock note/error and uniqueness rules.
+- `core/browser_checks.py` now also has:
+  `test_store_settings_and_product_form_real_browser` (store edit, validation,
+  reserved note/error, delete panel/blockers, deleted read-only store at
+  desktop + phone) and
+  `test_store_soft_delete_and_room_consent_modal_real_browser` (real Chrome
+  soft-delete + room-consent modal);
+
+  `test_two_account_buyer_seller_admin_journey_real_browser` (desktop
+  1280×800): the full buyer → seller → admin journey including all failure
+  flows above. The only non-UI step is the test-only ORM backdating of one
+  order's seller SLA deadline after the timer was set through Demo Controls;
+  everything else clicks real visible links/buttons.
+- Screenshots in `docs/design/screens/`:
+  `desktop-`/`phone-` + `seller-store.png`, `seller-store-validation.png`,
+  `seller-store-delete-panel.png`, `seller-store-blockers.png`,
+  `store-deleted.png`, `store-room-consent-modal.png`, `product-form.png`,
+  `product-form-validation.png`, `product-reserved-note.png`,
+  `product-reserved-error.png`; plus journey screenshots in
+  `docs/design/screens/journey/`.
+- Final five checks and exact counts are recorded in `PROGRESS.md` under the
+  2026-12-25 entry (pytest, `manage.py test`, `ruff check .`, `manage.py
+  check`, `makemigrations --check --dry-run`, run one at a time).

@@ -593,3 +593,23 @@ authentication logic were not changed.
   and could fail when a random CSRF token happened to contain `D1`; the test now
   strips only random CSRF hidden values before privacy assertions and still
   checks all rendered content.
+
+## Seller store settings, permanent soft delete and strict stock/price (2026-12-25, branch `feat/seller-store-settings`)
+
+| # | Requirement | Implementation | Evidence |
+|---|---|---|---|
+| 1 | Approved seller without a store sees the create-store form on `/sell/store/` after the first-visit room-consent pop-up | `catalog/views.py` (`seller_store` supplies `StoreForm` when `store is None` and `can_create`); `templates/catalog/seller_store.html` | `core/browser_checks.py::test_two_account_buyer_seller_admin_journey_real_browser` (create store through the UI) |
+| 2 | Store edit (name, description, category, delivery instructions, delivery contact) and deactivate/reactivate | `catalog/services.py` (`update_store`, `set_store_status`), `catalog/forms.py`, `templates/catalog/seller_store.html`; hiding in `catalog/discovery.py`, product detail 404, cart/checkout unavailable alerts, server `line_unavailable` checkout error | `core/tests_store_settings.py`, `test_store_settings_and_product_form_real_browser`, journey flow 6d |
+| 3 | Store names are not globally unique; one store per seller account | no unique constraint on `store.name`; `create_store` raises `ServiceError` when the seller already has a store | `core/tests_store_settings.py` uniqueness tests |
+| 4 | Permanent soft delete (`deleted_at`, `status='deleted'`), read-only seller history, no reactivation | `Store.deleted_at` (`core/migrations/0009_store_deleted_at.py`), `delete_store` (deactivates products in the same transaction, writes audit row), read-only guards in store/product views and services; same account cannot recreate a store | `core/tests_store_settings.py` delete tests, `test_store_soft_delete_and_room_consent_modal_real_browser` |
+| 5 | Delete requires explicit server `confirm=1` + exact typed store name; blockers block delete; short Persian explanation before the typed-name step | `delete_store` service validation; `store_delete_blockers` (pending_payment/paid/accepted/ready orders, pending/failed refunds, requested payouts, positive wallet balance, active `StockReservation`); `#delete-store-panel`, `#store-delete-blockers` in `templates/catalog/seller_store.html` | `core/tests_store_settings.py` delete/blocker/permission tests; browser delete-panel/blockers screenshots |
+| 6 | «موجودی فیزیکی» non-negative whole number only (Persian digits accepted; unit in «واحد»); «قیمت (ریال)» positive whole number; client + server validation | `catalog/services.py` `parse_whole_number`, `catalog/forms.py` `ProductForm.clean_stock_on_hand/clean_price`, `static/js/site.js` `data-whole-number` client checks; `templates/catalog/seller_product_form.html` | `core/tests_store_settings.py` stock/price tests; browser product-form validation screenshots |
+| 7 | Reserved-stock note on edit only when `stock_reserved > 0`; setting stock below reserved fails with Persian error naming the reserved number | `templates/catalog/seller_product_form.html` note; `update_product` server check and message | `core/tests_store_settings.py` reserved tests; `desktop-product-reserved-note.png`, `desktop-product-reserved-error.png` |
+| 8 | Deleted store products hidden everywhere and deactivated in same transaction; paid orders survive deactivation | discovery/detail filters, cart/checkout availability checks; accept/ready/received unaffected by store status | journey flow 6d; `core/tests_store_settings.py` |
+| 9 | Real-browser verification of `/sell/store/` + product form and full buyer → seller → admin journey at desktop 1280×800 and phone ~390×844, screenshots saved | `core/browser_checks.py` new tests (see section below); journey saved under `docs/design/screens/journey/` | section 11 of `SANDBOX_WALKTHROUGH.md`; results in `PROGRESS.md` / `AUDIT.md` |
+
+- No payment, ledger, refund, wallet, reservation, order-state, authentication or
+  URL changes; no new packages; all user-provided text escaped. Unit evidence,
+  browser results, exact check counts and the 31 journey screenshots are
+  recorded in `PROGRESS.md` (2026-12-25 entry), `AUDIT.md` and
+  `SANDBOX_WALKTHROUGH.md` section 11.

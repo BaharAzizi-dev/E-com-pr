@@ -1,19 +1,110 @@
 // Small progressive enhancements for the DormBiz theme.
-document.addEventListener('submit', function (event) {
-  var form = event.target;
-  if (!form || form.tagName !== 'FORM') { return; }
-  if (form.dataset.submitting === '1') {
-    event.preventDefault();
-    return;
+(function () {
+  var wholeNumberMessages = {
+    price: {
+      empty: 'قیمت الزامی است.',
+      negative: 'قیمت باید یک عدد صحیح مثبت (بدون متن، اعشار یا علامت منفی) باشد.',
+      invalid: 'قیمت باید یک عدد صحیح مثبت (بدون متن، اعشار یا علامت منفی) باشد.',
+      zero: 'قیمت باید بزرگ‌تر از صفر باشد.'
+    },
+    stock: {
+      empty: 'موجودی فیزیکی الزامی است؛ فقط عدد صحیح غیرمنفی بنویس.',
+      negative: 'موجودی فیزیکی نمی‌تواند منفی باشد.',
+      invalid: 'موجودی فیزیکی باید یک عدد صحیح غیرمنفی باشد؛ متن، اعشار یا علامت منفی مجاز نیست. واحد را در فیلد «واحد» بنویس.',
+      zero: ''
+    }
+  };
+  function normalizeDigits(value) {
+    var out = '';
+    for (var i = 0; i < value.length; i++) {
+      var code = value.charCodeAt(i);
+      if (code >= 0x06F0 && code <= 0x06F9) {
+        out += String.fromCharCode(code - 0x06F0 + 48);
+      } else if (code >= 0x0660 && code <= 0x0669) {
+        out += String.fromCharCode(code - 0x0660 + 48);
+      } else {
+        out += value.charAt(i);
+      }
+    }
+    return out;
   }
-  form.dataset.submitting = '1';
-  window.setTimeout(function () {
-    if (!form.isConnected) { return; }
-    form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (button) {
-      button.disabled = true;
+  function wholeNumberError(field) {
+    var kind = field.getAttribute('data-whole-number');
+    var messages = wholeNumberMessages[kind] || wholeNumberMessages.stock;
+    var raw = normalizeDigits(String(field.value || '')).trim();
+    if (!raw) { return messages.empty; }
+    if (/^-\d+$/.test(raw)) { return messages.negative; }
+    if (!/^\d+$/.test(raw)) { return messages.invalid; }
+    if (kind === 'price' && Number(raw) <= 0) { return messages.zero; }
+    return '';
+  }
+  function clearWholeNumberError(field) {
+    field.setCustomValidity('');
+    field.removeAttribute('aria-invalid');
+    var container = field.parentNode;
+    if (!container) { return; }
+    var box = container.querySelector('[data-client-error-for="' + field.name + '"]');
+    if (box) { box.remove(); }
+  }
+  function showWholeNumberError(field, message) {
+    field.setCustomValidity(message);
+    field.setAttribute('aria-invalid', 'true');
+    var container = field.parentNode;
+    if (!container) { return; }
+    var box = container.querySelector('[data-client-error-for="' + field.name + '"]');
+    if (!box) {
+      box = document.createElement('small');
+      box.className = 'error';
+      box.setAttribute('role', 'alert');
+      box.setAttribute('data-client-error-for', field.name);
+      field.insertAdjacentElement('afterend', box);
+    }
+    box.textContent = message;
+  }
+  function validateWholeNumberFields(form) {
+    var firstInvalid = null;
+    form.querySelectorAll('[data-whole-number]').forEach(function (field) {
+      var message = wholeNumberError(field);
+      if (message) {
+        showWholeNumberError(field, message);
+        if (!firstInvalid) { firstInvalid = field; }
+      } else {
+        clearWholeNumberError(field);
+      }
     });
-  }, 0);
-});
+    if (firstInvalid) {
+      firstInvalid.focus();
+      return false;
+    }
+    return true;
+  }
+  document.addEventListener('input', function (event) {
+    var field = event.target;
+    if (field && field.matches && field.matches('[data-whole-number]')) {
+      clearWholeNumberError(field);
+    }
+  });
+  document.addEventListener('submit', function (event) {
+    var form = event.target;
+    if (!form || form.tagName !== 'FORM') { return; }
+    if (form.querySelector('[data-whole-number]') && !validateWholeNumberFields(form)) {
+      event.preventDefault();
+      delete form.dataset.submitting;
+      return;
+    }
+    if (form.dataset.submitting === '1') {
+      event.preventDefault();
+      return;
+    }
+    form.dataset.submitting = '1';
+    window.setTimeout(function () {
+      if (!form.isConnected) { return; }
+      form.querySelectorAll('button[type="submit"], input[type="submit"]').forEach(function (button) {
+        button.disabled = true;
+      });
+    }, 0);
+  });
+})();
 
 document.addEventListener('click', function (event) {
   var more = event.target.closest('#show-more');

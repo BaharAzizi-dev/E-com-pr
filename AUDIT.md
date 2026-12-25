@@ -1589,3 +1589,100 @@ reservation, order-state or authentication logic was changed; all URLs kept.
 - Open: manual G4 rehearsal, live gateway/SMS adapter and ratings/public store
   page remain outside this work as previously documented; no new open bug in
   the implemented UX fixes.
+
+## Seller store settings, permanent soft delete and strict stock/price — 2026-12-25 (branch `feat/seller-store-settings`)
+
+### What was implemented (user-approved)
+
+- **Store settings / visibility:** edit form on `/sell/store/`; first-visit
+  room-consent pop-up followed by a real «ایجاد فروشگاه» form for an approved
+  seller with no store; seller can deactivate/reactivate the store with an
+  inline confirmation. Inactive stores and their products are hidden from
+  home/categories/search, product detail returns 404 for buyers/anonymous, and
+  cart/checkout/server reject new purchases (`line_unavailable`). Paid orders
+  placed before deactivation continue accept → ready → received.
+- **Store name rules:** `store.name` has no unique constraint (duplicate names
+  across sellers are allowed); one seller can still own only one store and a
+  second `create_store` raises `ServiceError`.
+- **Permanent soft delete:** `Store.deleted_at` + `status='deleted'`
+  (`core/migrations/0009_store_deleted_at.py`, mirrored in
+  `core/sql/schema.sql`). Server requires an explicit POST `confirm=1` plus a
+  `typed_name` matching the exact current store name. Blockers computed by
+  `store_delete_blockers`: any order in `pending_payment`, `paid`, `accepted`,
+  `ready_for_handover`; any pending/failed refund; any requested payout; a
+  positive wallet balance; any active `StockReservation`. The UI lists the
+  blockers with a short Persian explanation before the typed-name step. On
+  success `delete_store` marks the store deleted, deactivates its products in
+  the same transaction and writes an audit row. Seller history (orders, wallet,
+  sales, products list) stays readable but read-only; the same account cannot
+  create a new store; deleted products 404 for non-owner/non-admin.
+- **Stock/price validation:** «موجودی فیزیکی» only non-negative whole numbers
+  (`parse_whole_number` accepts Persian digits, rejects empty/decimals/
+  negatives/mixed text such as `5 بسته`); unit goes in «واحد». «قیمت (ریال)»
+  only positive whole numbers. Both `ProductForm` server-side and
+  `static/js/site.js` client-side (`data-whole-number`).
+- **Reserved-stock note/error:** product edit shows a note with the reserved
+  number only when `stock_reserved > 0`; setting `stock_on_hand` below the
+  reserved amount is rejected on the server with a Persian error that names the
+  reserved number.
+- **Real-browser checks** added to `core/browser_checks.py`: store settings +
+  product form at desktop/phone (including reserved note/error, delete
+  blockers/panel, deleted read-only store, room-consent modal) and a full
+  two-account buyer → seller → admin journey using only visible UI controls
+  (happy path, seller reject + refund via jobs, S4 unpaid, SLA timeout after
+  timer set in Demo Controls and test-only deadline backdating, deactivation
+  midway). 31 journey screenshots in `docs/design/screens/journey/`.
+
+### Issues found while working and how they were handled
+
+- Journey attempt 1: the first visit to `/sell/store/` after the room-consent
+  pop-up rendered only the submit button because `create_form` was not passed
+  in `GET` when `store is None`. Fixed in `catalog/views.py` to supply
+  `StoreForm()` (UI-only fix, no protected logic touched).
+- Journey attempt 2: the S4 assertion expected `payment_status='none'`, but
+  the gateway transaction sets `initiated` on the order's payment once the
+  payment session starts. Corrected the test expectation to `initiated`
+  (the protected payment logic was not changed).
+- Journey attempt 3: `StockReservation` is keyed by `order_item_id` (not a
+  reverse `order_item` relation); the test now checks active reservations via
+  `OrderItem.objects.filter(order_id=...)`.
+- Browser test count grew from 7 to 10 (all pass); all five checks were rerun
+  sequentially and results are below.
+- Doc encoding: an intermediate PowerShell `Set-Content -Encoding UTF8` pass
+  added a UTF-8 BOM to `PROGRESS.md` and `AUDIT.md`. `pytest` failed in
+  `core/tests_encoding.py::EncodingHygieneTests::
+  test_all_project_text_files_have_no_bom_or_mojibake` (the test was not
+  weakened). The BOM was removed from both files, the encoding test passed
+  again (`2 passed in 2.11s`), and all five checks were rerun on the final tree.
+
+### Not changed (protected scope)
+
+No changes to payment, ledger, refund, wallet, reservation, order-state or
+authentication logic; no URL removed or renamed; no new packages; all
+user-provided text escaped in templates; only fake data used. The only
+non-UI step in the journey is test-only ORM backdating of one order's
+`sla_deadline_at` after the seller SLA timer was changed through Demo
+Controls, then restored through the UI.
+
+### Observed results (final tree, five checks run sequentially)
+
+- `pytest -q -s` → **566 passed, 1 warning, 494 subtests passed in 214.43s
+  (0:03:34)** (the one warning is the expected Pillow
+  `DecompressionBombWarning` in `catalog/tests.py::ImageTests::test_reject_bad_images`).
+- `manage.py test --noinput` → **Ran 566 tests in 204.695s, OK**; AC-03
+  **20/20**; T-02 **100/100**; cold start
+  `migrate=3.99s seed=5.51s server+scheduler=3.85s demo_flow=23.59s total=37.46s`.
+- `ruff check .` → **All checks passed!**
+- `manage.py check` → **System check identified no issues (0 silenced).**
+- `manage.py makemigrations --check --dry-run` → **No changes detected**.
+- `pytest -q -s core/browser_checks.py` → **10 passed in 257.89s (0:04:17)**;
+  screenshots in `docs/design/screens/` (new store/product/reserved/delete
+  desktop+phone images) and `docs/design/screens/journey/` (31 images).
+- `scripts/sandbox_smoke.py` reviewed unchanged (its store-create post uses
+  stock `5` and existing URLs, still valid); it was not rerun for this entry.
+- Not available: `git remote`/`gh` (no remote exists). Manual G4 rehearsal,
+  live gateway/SMS adapter and any live-mode pages remain outside this work.
+- Open/flaky found and fixed in the new journey test: the three items in
+  "Issues found while working" above (one real UI dead end in
+  `catalog/views.py`, two wrong test expectations/relations); no protected
+  logic was changed.

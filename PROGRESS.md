@@ -1,5 +1,104 @@
 # PROGRESS
 
+## Seller store settings, permanent soft delete, strict stock/price and browser journey — 2026-12-25 (branch `feat/seller-store-settings`)
+
+### STEP 0 verification
+
+- Branch `feat/seller-store-settings`, HEAD `85ebd3c`.
+- Pre-work baseline on 2026-12-25: `pytest -q -s` **566 passed, 494 subtests
+  passed in 240.68s**; `manage.py test` **Ran 566 tests in 209.214s, OK**;
+  `ruff check .` **All checks passed!**; `manage.py check` **System check
+  identified no issues (0 silenced).**; `manage.py makemigrations --check
+  --dry-run` **No changes detected**. AC-03 20/20, T-02 100/100.
+
+### Approved decisions implemented
+
+- Store edit/deactivate/reactivate on `/sell/store/`; inactive store hidden from
+  home/categories/search/404 detail; cart/checkout/server block new purchases
+  while paid orders continue to completion.
+- Store name not globally unique (no unique constraint); one store per seller
+  account (second `create_store` → `ServiceError`).
+- Permanent soft delete: `Store.deleted_at` (`core/migrations/
+  0009_store_deleted_at.py`, `core/sql/schema.sql`), `status='deleted'`,
+  read-only seller history, no reactivation and no new store for the same
+  account; products deactivated in the same transaction and hidden everywhere.
+  Blockers: pending_payment/paid/accepted/ready orders, pending/failed
+  refunds, requested payouts, positive wallet balance, active stock
+  reservations. Server requires `confirm=1` and exact typed store name; short
+  Persian explanation before the typed-name step.
+- «موجودی فیزیکی» non-negative whole number only (Persian digits accepted;
+  rejects empty/decimals/negatives/`5 بسته`); unit in «واحد»; «قیمت (ریال)»
+  positive whole number; client + server validation. Reserved-stock note on
+  edit only when `stock_reserved > 0`; below-reserved server error names the
+  reserved number.
+- No changes to payment, ledger, refund, wallet, reservation, order-state or
+  authentication logic; no URL changes; no new packages; all text escaped.
+
+### Work log (uncommitted working tree on the branch)
+
+1. `core/tests_store_settings.py` (22 tests) + migration 0009: store
+   edit/visibility, soft delete/blockers/permissions/read-only, duplicate-name
+   and one-store rules, whole-number parsing, reserved note/error; all green
+   in targeted runs.
+2. `core/browser_checks.py`: Test A
+   `test_store_settings_and_product_form_real_browser` (desktop 1280×800 and
+   phone ~390×844; store edit, validation, reserved note/error, delete
+   panel/blockers, deleted read-only store) → targeted **1 passed in 33.95s**;
+   Test B `test_store_soft_delete_and_room_consent_modal_real_browser` →
+   targeted **1 passed in 18.96s**. Screenshots added under
+   `docs/design/screens/` (`desktop-`/`phone-` `seller-store*.png`,
+   `store-deleted.png`, `store-room-consent-modal.png`, `product-form*.png`,
+   `product-reserved-*.png`).
+3. Journey test `test_two_account_buyer_seller_admin_journey_real_browser`
+   written and fixed over four targeted attempts:
+   - Attempt 1 found a real UI dead end: after the room-consent pop-up, the
+     first `/sell/store/` GET showed only the submit button because
+     `create_form` was not supplied when `store is None`. Fixed in
+     `catalog/views.py` (UI-only).
+   - Attempt 2: S4 payment status is `initiated` after the gateway session
+     starts, not `none`; test expectation corrected (no payment logic change).
+   - Attempt 3: active-reservation assertion now filters via
+     `OrderItem.objects.filter(order_id=...)` (`StockReservation` is keyed by
+     `order_item_id`).
+   - Attempt 4: **1 passed in 74.71s**; all 31 journey screenshots generated in
+     `docs/design/screens/journey/01-buyer-home.png` …
+     `31-seller-wallet-final.png`.
+4. Full browser file: `pytest -q -s core/browser_checks.py` →
+   **10 passed in 257.89s (0:04:17)**.
+5. Docs: `SANDBOX_WALKTHROUGH.md` section 11 (store settings, delete, strict
+   stock/price, manual journey, restart commands, checks), `PRD.md` addendum,
+   `Checklist.md` section and `AUDIT.md` section (2026-12-25). Journey/UI
+   screenshots listed there. `scripts/sandbox_smoke.py` reviewed: its store
+   create post uses stock `5` and the existing routes, so it remains valid
+   unchanged under the new validation.
+6. Doc-encoding fix: an intermediate PowerShell `Set-Content -Encoding UTF8`
+   pass added a UTF-8 BOM to `PROGRESS.md` and `AUDIT.md`; the full pytest run
+   caught it in `core/tests_encoding.py::EncodingHygieneTests::
+   test_all_project_text_files_have_no_bom_or_mojibake`. The BOM was removed
+   (both files verified UTF-8 without BOM) and all five checks were rerun
+   sequentially on the final tree.
+
+### Final check results (five checks run sequentially on the final tree, never pytest and `manage.py test` in parallel)
+
+- `pytest -q -s` → **566 passed, 1 warning, 494 subtests passed in 214.43s
+  (0:03:34)**. The one warning is the expected Pillow
+  `DecompressionBombWarning` in `catalog/tests.py::ImageTests::test_reject_bad_images`.
+- `manage.py test --noinput` → **Ran 566 tests in 204.695s, OK**; AC-03
+  **20/20**; T-02 **100/100**; cold start
+  `migrate=3.99s seed=5.51s server+scheduler=3.85s demo_flow=23.59s total=37.46s`.
+- `ruff check .` → **All checks passed!**
+- `manage.py check` → **System check identified no issues (0 silenced).**
+- `manage.py makemigrations --check --dry-run` → **No changes detected**.
+- `pytest -q -s core/browser_checks.py` → **10 passed in 257.89s (0:04:17)**
+  (includes the store settings/product form test, the soft-delete/room-consent
+  modal test and the full buyer → seller → admin journey).
+- Not run / not available: `git remote`/`gh` (no remote exists); manual G4
+  rehearsal and live-mode pages remain outside scope; `scripts/sandbox_smoke.py`
+  was reviewed, not rerun against a throw-away database for this entry.
+- Open items: none in the implemented scope; manual G4 rehearsal, live
+  gateway/SMS adapter and ratings/public store page remain as previously
+  documented outside this work.
+
 ## UI redesign and in-app notifications — 2026-12-23 (branch `feat/ui-redesign-notifications`)
 
 ### Approved plan (user-approved 2026-12-23)

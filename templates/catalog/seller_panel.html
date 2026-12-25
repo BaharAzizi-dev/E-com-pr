@@ -27,6 +27,7 @@
     <a class="panel-tile" href="{% url 'seller_store' %}">
       <h2>فروشگاه من</h2>
       <p class="tile-note">{{ store.name|default:'هنوز ساخته نشده'|escape }}</p>
+      {% if store %}<p>وضعیت: <strong class="{% if store.status == 'active' %}status-visible{% else %}status-anonymous{% endif %}">{{ store.status_label|escape }}</strong></p>{% endif %}
       <p>نام، دسته‌بندی و برچسب مکان عمومی فروشگاه.</p>
     </a>
     <a class="panel-tile" href="{% url 'seller_wallet' %}">
@@ -45,7 +46,7 @@
     </a>
   </div>
 
-  {% if store %}
+  {% if store and store.status != 'deleted' %}
   <p><a class="btn btn-primary" href="{% url 'seller_product_create' %}">افزودن محصول</a></p>
   {% endif %}
 </section>

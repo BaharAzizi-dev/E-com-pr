@@ -41,8 +41,12 @@ from catalog.services import (
     apply_for_seller,
     create_product,
     create_store,
+    delete_store,
     require_approved_seller,
+    set_store_status,
+    store_delete_blockers,
     update_product,
+    update_store,
     update_store_room_consent,
 )
 from core import form_tokens
@@ -487,40 +491,123 @@ def seller_store(request):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = Store.objects.filter(seller_id=request.user.id).first()
+    edit_form = None
+    create_form = None
     if request.method == 'POST':
-        if store is not None:
-            # A double-clicked stale create form must not become a 403: the
-            # store already exists, so the second click is a plain redirect.
+        if store is None:
+            create_form = StoreForm(request.POST)
+            if create_form.is_valid():
+                try:
+                    pending = request.session.pop('room_consent_pending', None) or {}
+                    create_store(
+                        request.user,
+                        name=create_form.cleaned_data['name'],
+                        description=create_form.cleaned_data.get('description', ''),
+                        category_id=int(create_form.cleaned_data['category']),
+                        delivery_instructions=create_form.cleaned_data.get('delivery_instructions', ''),
+                        delivery_contact=create_form.cleaned_data.get('delivery_contact', ''),
+                        public_room_label=pending.get('label', ''),
+                        show_public_room=bool(pending.get('show')),
+                        room_consent_prompted=bool(pending),
+                        ip=get_client_ip(request),
+                    )
+                    if pending:
+                        messages.success(request, 'نظرت دربارهٔ نمایش مکان عمومی ذخیره شد.')
+                    return redirect('seller_store')
+                except ServiceError as e:
+                    create_form.add_error(None, str(e))
+        elif store.status == 'deleted':
+            messages.error(
+                request,
+                'این فروشگاه حذف شده و فقط خواندنی است؛ امکان ویرایش، تغییر وضعیت یا حذف دوباره نیست.',
+            )
             return redirect('seller_store')
-        form = StoreForm(request.POST)
-        if form.is_valid():
-            try:
-                pending = request.session.pop('room_consent_pending', None) or {}
-                create_store(
-                    request.user,
-                    name=form.cleaned_data['name'],
-                    description=form.cleaned_data.get('description', ''),
-                    category_id=int(form.cleaned_data['category']),
-                    delivery_instructions=form.cleaned_data.get('delivery_instructions', ''),
-                    delivery_contact=form.cleaned_data.get('delivery_contact', ''),
-                    public_room_label=pending.get('label', ''),
-                    show_public_room=bool(pending.get('show')),
-                    room_consent_prompted=bool(pending),
-                    ip=get_client_ip(request),
-                )
-                if pending:
-                    messages.success(request, 'نظرت دربارهٔ نمایش مکان عمومی ذخیره شد.')
+        else:
+            action = request.POST.get('action', '')
+            if action == 'update':
+                edit_form = StoreForm(request.POST)
+                if edit_form.is_valid():
+                    try:
+                        update_store(
+                            request.user, store,
+                            name=edit_form.cleaned_data['name'],
+                            description=edit_form.cleaned_data.get('description', ''),
+                            category_id=int(edit_form.cleaned_data['category']),
+                            delivery_instructions=edit_form.cleaned_data.get(
+                                'delivery_instructions', ''
+                            ),
+                            delivery_contact=edit_form.cleaned_data.get(
+                                'delivery_contact', ''
+                            ),
+                            ip=get_client_ip(request),
+                        )
+                        messages.success(request, 'اطلاعات فروشگاه ذخیره شد.')
+                        return redirect('seller_store')
+                    except ServiceError as e:
+                        edit_form.add_error(None, str(e))
+            elif action in ('deactivate', 'activate'):
+                target = 'active' if action == 'activate' else 'inactive'
+                try:
+                    set_store_status(
+                        request.user, store, target,
+                        confirmed=request.POST.get('confirm') in ('1', 'yes', 'on', 'true'),
+                        ip=get_client_ip(request),
+                    )
+                except ServiceError as e:
+                    messages.error(request, str(e))
+                else:
+                    if target == 'active':
+                        messages.success(request, 'فروشگاه دوباره فعال شد و برای خریداران نمایش داده می‌شود.')
+                    else:
+                        messages.success(
+                            request,
+                            'فروشگاه غیرفعال شد؛ محصولاتش دیگر برای خریداران نمایش داده نمی‌شوند '
+                            'و سفارش‌های پرداخت‌شدهٔ قبلی همچنان قابل انجام‌اند.',
+                        )
                 return redirect('seller_store')
-            except ServiceError as e:
-                form.add_error(None, str(e))
-    else:
-        form = StoreForm()
+            elif action == 'delete':
+                try:
+                    delete_store(
+                        request.user, store,
+                        typed_name=request.POST.get('typed_name', ''),
+                        confirmed=request.POST.get('confirm') in ('1', 'yes', 'on', 'true'),
+                        ip=get_client_ip(request),
+                    )
+                except ServiceError as e:
+                    messages.error(request, str(e))
+                else:
+                    messages.success(
+                        request,
+                        'فروشگاه به‌صورت دائمی حذف شد. اطلاعات و تاریخچهٔ آن برای تو باقی می‌ماند '
+                        'اما دیگر قابل بازگشت نیست.',
+                    )
+                return redirect('seller_store')
+            else:
+                return redirect('seller_store')
+    elif store is None:
+        # First visit (after the room-consent pop-up): show the empty
+        # create-store form, not just a bare submit button.
+        create_form = StoreForm()
+    elif store is not None and store.status != 'deleted':
+        edit_form = StoreForm(initial={
+            'name': store.name,
+            'description': store.description,
+            'category': str(store.category_id),
+            'delivery_instructions': store.delivery_instructions,
+            'delivery_contact': store.delivery_contact or '',
+        })
     if store is not None:
         decorate_store(store)
+    blockers = []
+    if store is not None and store.status != 'deleted':
+        blockers = store_delete_blockers(store)
     return render(request, 'catalog/seller_store.html', {
         'store': store,
-        'form': form if store is None else None,
+        'form': create_form if store is None else None,
+        'edit_form': edit_form if store is not None and store.status != 'deleted' else None,
         'can_create': store is None,
+        'can_manage': store is not None and store.status != 'deleted',
+        'delete_blockers': blockers,
         'room_consent_action': reverse_room_consent(),
     })
 
@@ -590,6 +677,16 @@ def seller_room_consent(request):
     return redirect(_safe_next(request, 'seller_store'))
 
 
+def _deleted_store_redirect(request, store):
+    if store.status == 'deleted':
+        messages.error(
+            request,
+            'این فروشگاه حذف شده و فقط خواندنی است؛ امکان افزودن یا ویرایش محصول نیست.',
+        )
+        return redirect('seller_products')
+    return None
+
+
 def _safe_next(request, default_name):
     from django.urls import reverse
     from django.utils.http import url_has_allowed_host_and_scheme
@@ -629,6 +726,9 @@ def seller_product_create(request):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
+    blocked = _deleted_store_redirect(request, store)
+    if blocked is not None:
+        return blocked
     once_token = form_tokens.new_token()
     if request.method == 'POST':
         once_token = request.POST.get('once_token', '')
@@ -691,6 +791,9 @@ def seller_product_edit(request, product_id):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
+    blocked = _deleted_store_redirect(request, store)
+    if blocked is not None:
+        return blocked
     product = get_object_or_404(Product.objects.select_related('store'), id=product_id, store_id=store.id)
     images = list(ProductImage.objects.filter(product_id=product.id).order_by('sort_order'))
     once_token = form_tokens.new_token()
@@ -752,6 +855,9 @@ def seller_product_image_upload(request, product_id):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
+    blocked = _deleted_store_redirect(request, store)
+    if blocked is not None:
+        return blocked
     product = get_object_or_404(Product, id=product_id, store_id=store.id)
     image_once_token = request.POST.get('image_once_token', '')
     if form_tokens.is_replayed(request, image_once_token):
@@ -798,6 +904,9 @@ def seller_product_image_delete(request, product_id, image_id):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
+    blocked = _deleted_store_redirect(request, store)
+    if blocked is not None:
+        return blocked
     product = get_object_or_404(Product, id=product_id, store_id=store.id)
     image = get_object_or_404(ProductImage, id=image_id, product_id=product.id)
     old_order = image.sort_order
@@ -832,6 +941,9 @@ def seller_product_image_move(request, product_id, image_id, direction):
         from django.core.exceptions import PermissionDenied
         raise PermissionDenied
     store = get_object_or_404(Store, seller_id=request.user.id)
+    blocked = _deleted_store_redirect(request, store)
+    if blocked is not None:
+        return blocked
     product = get_object_or_404(Product, id=product_id, store_id=store.id)
     image = get_object_or_404(ProductImage, id=image_id, product_id=product.id)
     with transaction.atomic():

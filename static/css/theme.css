@@ -195,6 +195,12 @@ button.btn-secondary, input.btn-secondary, .btn-secondary {
   box-shadow: none;
 }
 button.btn-secondary:hover, .btn-secondary:hover { background: var(--cream-deep); }
+button.btn-danger, input.btn-danger, .btn-danger {
+  background: var(--red);
+  color: #fff;
+  border-color: var(--red);
+}
+button.btn-danger:hover, .btn-danger:hover { background: #8f1b12; }
 button.btn-quiet, .btn-quiet, button.modal-close {
   background: transparent;
   color: var(--ink);

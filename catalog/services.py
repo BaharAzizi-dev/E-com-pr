@@ -7,7 +7,7 @@ from catalog.models import Category, SellerProfile, StockMovement
 from core.audit import write_audit
 from core.models import Product, Store
 from core.notifications import notify, notify_admins
-from core.persian import normalize_digits
+from core.persian import format_rials, normalize_digits, parse_whole_number
 
 
 class ServiceError(Exception):
@@ -185,12 +185,10 @@ def create_store(user, *, name, description, category_id, delivery_instructions,
                  public_room_label='', show_public_room=False, room_consent_prompted=False, ip=None):
     require_approved_seller(user)
     uid = _actor_id(user)
-    name = (name or '').strip()
+    name = _clean_store_name(name)
     description = (description or '').strip() if description is not None else ''
     delivery_instructions = (delivery_instructions or '').strip() if delivery_instructions is not None else ''
     delivery_contact = (delivery_contact or '').strip() or None
-    if not name:
-        raise ServiceError('نام فروشگاه الزامی است.')
     raw_label = normalize_digits(public_room_label or '').strip()
     if len(raw_label) > 30:
         raise ServiceError('برچسب مکان عمومی حداکثر ۳۰ نویسه است.')
@@ -242,6 +240,8 @@ def update_store_room_consent(user, store, *, show_public_room, public_room_labe
     uid = _actor_id(user)
     if str(store.seller_id) != str(uid):
         raise ServiceError('دسترسی غیرمجاز.')
+    if store.status == 'deleted':
+        raise ServiceError('این فروشگاه حذف شده و فقط خواندنی است.')
     label = normalize_digits(public_room_label or '').strip()
     if len(label) > 30:
         raise ServiceError('برچسب مکان عمومی حداکثر ۳۰ نویسه است.')
@@ -276,14 +276,258 @@ def update_store_room_consent(user, store, *, show_public_room, public_room_labe
     return store
 
 
+def _clean_store_name(name):
+    cleaned = (name or '').strip()
+    if not cleaned:
+        raise ServiceError('نام فروشگاه الزامی است.')
+    if len(cleaned) > 200:
+        raise ServiceError('نام فروشگاه حداکثر ۲۰۰ نویسه است.')
+    if any(ord(ch) < 32 or ord(ch) == 127 for ch in cleaned):
+        raise ServiceError('نام فروشگاه نویسهٔ نامعتبر دارد.')
+    return cleaned
+
+
+def _store_audit_state(store):
+    return {
+        'name': store.name,
+        'description': store.description,
+        'category_id': store.category_id,
+        'delivery_instructions': store.delivery_instructions,
+        'delivery_contact': store.delivery_contact or '',
+    }
+
+
+def _require_owned_store(user, store):
+    uid = _actor_id(user)
+    if store is None or str(store.seller_id) != str(uid):
+        raise ServiceError('دسترسی غیرمجاز.')
+    return uid
+
+
+def update_store(user, store, *, name, description, category_id, delivery_instructions,
+                 delivery_contact, ip=None):
+    """Edit the seller's own store information and audit the before/after state."""
+    require_approved_seller(user)
+    uid = _require_owned_store(user, store)
+    name = _clean_store_name(name)
+    description = (description or '').strip() if description is not None else ''
+    delivery_instructions = (
+        (delivery_instructions or '').strip() if delivery_instructions is not None else ''
+    )
+    delivery_contact = (delivery_contact or '').strip() or None
+    try:
+        category_id = int(category_id)
+    except (TypeError, ValueError):
+        raise ServiceError('دسته‌بندی نامعتبر است.')
+    cat = Category.objects.filter(id=category_id, is_active=True).first()
+    if cat is None:
+        raise ServiceError('دسته‌بندی نامعتبر است.')
+    with transaction.atomic():
+        locked = Store.objects.select_for_update().filter(id=store.id).first()
+        if locked is None or str(locked.seller_id) != str(uid):
+            raise ServiceError('دسترسی غیرمجاز.')
+        if locked.status == 'deleted':
+            raise ServiceError('این فروشگاه حذف شده و فقط خواندنی است.')
+        before = _store_audit_state(locked)
+        after = {
+            'name': name,
+            'description': description,
+            'category_id': cat.id,
+            'delivery_instructions': delivery_instructions,
+            'delivery_contact': delivery_contact or '',
+        }
+        if before == after:
+            return locked
+        locked.name = name
+        locked.description = description
+        locked.category_id = cat.id
+        locked.delivery_instructions = delivery_instructions
+        locked.delivery_contact = delivery_contact
+        locked.updated_at = timezone.now()
+        locked.save(update_fields=[
+            'name', 'description', 'category_id', 'delivery_instructions',
+            'delivery_contact', 'updated_at',
+        ])
+        write_audit(
+            uid, 'store.updated', target_type='store', target_id=locked.id,
+            before_state=before, after_state=after, ip=ip,
+        )
+    return locked
+
+
+def set_store_status(user, store, target_status, *, confirmed=False, ip=None):
+    """Deactivate or reactivate an owned store; never changes a deleted store."""
+    if target_status not in ('active', 'inactive'):
+        raise ServiceError('وضعیت فروشگاه نامعتبر است.')
+    if not confirmed:
+        raise ServiceError('برای تغییر وضعیت فروشگاه باید تأیید کنی.')
+    require_approved_seller(user)
+    uid = _require_owned_store(user, store)
+    with transaction.atomic():
+        locked = Store.objects.select_for_update().filter(id=store.id).first()
+        if locked is None or str(locked.seller_id) != str(uid):
+            raise ServiceError('دسترسی غیرمجاز.')
+        if locked.status == 'deleted':
+            raise ServiceError('این فروشگاه حذف شده و قابل فعال‌سازی دوباره نیست.')
+        if locked.status == target_status:
+            return locked
+        before = {'status': locked.status}
+        locked.status = target_status
+        locked.updated_at = timezone.now()
+        locked.save(update_fields=['status', 'updated_at'])
+        action = 'store.activated' if target_status == 'active' else 'store.deactivated'
+        write_audit(
+            uid, action, target_type='store', target_id=locked.id,
+            before_state=before, after_state={'status': target_status}, ip=ip,
+        )
+    from catalog.discovery import invalidate_live_feed_cache
+
+    invalidate_live_feed_cache()
+    return locked
+
+
+def store_delete_blockers(store):
+    """Plain-Persian reasons that currently prevent permanently deleting a store."""
+    from inventory.models import StockReservation
+    from orders.models import Order
+    from refunds.models import Refund
+    from wallet.models import PayoutRequest
+    from wallet.services import get_wallet
+
+    reasons = []
+    product_ids = list(
+        Product.objects.filter(store_id=store.id).values_list('id', flat=True)
+    )
+    open_orders = (
+        Order.objects.filter(store_id=store.id)
+        .exclude(order_status__in=('completed', 'cancelled', 'rejected'))
+        .count()
+    )
+    if open_orders:
+        reasons.append(
+            f'{format_rials(open_orders)} سفارش در حال انجام داری. تا همهٔ سفارش‌ها '
+            'تکمیل یا لغو نشوند، فروشگاه حذف نمی‌شود.'
+        )
+    unresolved_refunds = Refund.objects.filter(
+        order__store_id=store.id, status__in=('pending', 'failed')
+    ).count()
+    if unresolved_refunds:
+        reasons.append(
+            f'{format_rials(unresolved_refunds)} بازپرداخت هنوز کامل نشده است. '
+            'اول باید وضعیت بازپرداخت خریدار روشن شود.'
+        )
+    open_payouts = PayoutRequest.objects.filter(
+        seller_id=store.seller_id, status='requested'
+    ).count()
+    if open_payouts:
+        reasons.append(
+            f'{format_rials(open_payouts)} درخواست پرداخت باز داری. تا نتیجهٔ آن '
+            'مشخص نشود، فروشگاه حذف نمی‌شود.'
+        )
+    wallet = get_wallet(store.seller_id)
+    money = sum(int(wallet.get(key, 0) or 0) for key in ('pending', 'available', 'payout_hold'))
+    if money > 0:
+        reasons.append(
+            f'در کیف پولت {format_rials(money)} ریال مانده است. برای حذف فروشگاه، '
+            'اول موجودی کیف پول باید صفر شود.'
+        )
+    active_reservations = StockReservation.objects.filter(
+        product_id__in=product_ids, status='active'
+    ).count()
+    if active_reservations:
+        reasons.append(
+            f'{format_rials(active_reservations)} رزرو موجودی فعال روی محصولات این '
+            'فروشگاه است. تا رزرو آزاد یا تکمیل نشود، فروشگاه حذف نمی‌شود.'
+        )
+    return reasons
+
+
+def delete_store(user, store, *, typed_name, confirmed=False, ip=None):
+    """Permanent soft delete of an owned store; blocked until nothing is open.
+
+    Products are deactivated in the same transaction so a concurrent checkout
+    cannot create a reservation on a deleted store and strand reserved stock.
+    Rows, orders, history, stock numbers and audit trail are kept.
+    """
+    require_approved_seller(user)
+    uid = _require_owned_store(user, store)
+    if not confirmed:
+        raise ServiceError('برای حذف فروشگاه باید تأیید کنی.')
+    with transaction.atomic():
+        locked = Store.objects.select_for_update().filter(id=store.id).first()
+        if locked is None or str(locked.seller_id) != str(uid):
+            raise ServiceError('دسترسی غیرمجاز.')
+        if locked.status == 'deleted':
+            raise ServiceError('این فروشگاه قبلاً حذف شده است.')
+        if (typed_name or '').strip() != locked.name.strip():
+            raise ServiceError('نام واردشده با نام فروشگاه یکسان نیست.')
+        product_ids = list(
+            Product.objects.select_for_update()
+            .filter(store_id=locked.id)
+            .order_by('id')
+            .values_list('id', flat=True)
+        )
+        blockers = store_delete_blockers(locked)
+        if blockers:
+            raise ServiceError('حذف فروشگاه ممکن نیست: ' + ' '.join(blockers))
+        now = timezone.now()
+        deactivated = 0
+        if product_ids:
+            deactivated = Product.objects.filter(
+                id__in=product_ids, is_active=True
+            ).update(is_active=False, updated_at=now)
+        before = {'status': locked.status, 'name': locked.name}
+        locked.status = 'deleted'
+        locked.deleted_at = now
+        locked.updated_at = now
+        locked.save(update_fields=['status', 'deleted_at', 'updated_at'])
+        write_audit(
+            uid, 'store.deleted', target_type='store', target_id=locked.id,
+            before_state=before,
+            after_state={
+                'status': 'deleted',
+                'deleted_at': now.isoformat(),
+                'products_deactivated': deactivated,
+            },
+            ip=ip,
+        )
+    from catalog.discovery import invalidate_live_feed_cache
+
+    invalidate_live_feed_cache()
+    return locked
+
+
+STOCK_INVALID_MESSAGE = (
+    'موجودی فیزیکی باید یک عدد صحیح غیرمنفی باشد؛ متن، اعشار یا علامت منفی '
+    'مجاز نیست. واحد را در فیلد «واحد» بنویس.'
+)
+PRICE_INVALID_MESSAGE = (
+    'قیمت باید یک عدد صحیح مثبت (بدون متن، اعشار یا علامت منفی) باشد.'
+)
+
+
+def parse_stock_on_hand(value):
+    """Strict non-negative whole number for physical stock (Persian digits ok)."""
+    raw = str(value).strip() if value is not None else ''
+    if raw == '':
+        raise ServiceError('موجودی فیزیکی الزامی است؛ فقط عدد صحیح غیرمنفی بنویس.')
+    normalized = normalize_digits(raw).strip()
+    if normalized.startswith('-'):
+        raise ServiceError('موجودی فیزیکی نمی‌تواند منفی باشد.')
+    try:
+        return parse_whole_number(raw)
+    except ValueError:
+        raise ServiceError(STOCK_INVALID_MESSAGE)
+
+
 def validate_price_rials(value):
     raw = str(value).strip() if value is not None else ''
     if raw == '':
         raise ServiceError('قیمت الزامی است.')
-    # reject decimals/text/negatives
-    if not raw.isdigit():
-        raise ServiceError('قیمت باید عدد صحیح ریال و بزرگ‌تر از صفر باشد.')
-    price = int(raw)
+    try:
+        price = parse_whole_number(raw)
+    except ValueError:
+        raise ServiceError(PRICE_INVALID_MESSAGE)
     if price <= 0:
         raise ServiceError('قیمت باید بزرگ‌تر از صفر باشد.')
     return price
@@ -300,12 +544,7 @@ def create_product(user, store, *, name, category_id, description, price, stock_
     unit_val = _clean_optional_text(unit, 15, 'واحد محصول')
     badge_val = _clean_optional_text(badge, 20, 'برچسب محصول')
     price_val = validate_price_rials(price)
-    try:
-        stock_val = int(str(stock_on_hand).strip())
-    except (TypeError, ValueError):
-        raise ServiceError('موجودی نامعتبر است.')
-    if stock_val < 0:
-        raise ServiceError('موجودی نمی‌تواند منفی باشد.')
+    stock_val = parse_stock_on_hand(stock_on_hand)
     cat = Category.objects.filter(id=category_id, is_active=True).first()
     if cat is None:
         raise ServiceError('دسته‌بندی نامعتبر است.')
@@ -350,10 +589,7 @@ def update_product(user, product, *, name, category_id, description, price, stoc
     unit_val = _clean_optional_text(unit, 15, 'واحد محصول')
     badge_val = _clean_optional_text(badge, 20, 'برچسب محصول')
     price_val = validate_price_rials(price)
-    try:
-        new_stock = int(str(stock_on_hand).strip())
-    except (TypeError, ValueError):
-        raise ServiceError('موجودی نامعتبر است.')
+    new_stock = parse_stock_on_hand(stock_on_hand)
     cat = Category.objects.filter(id=category_id, is_active=True).first()
     if cat is None:
         raise ServiceError('دسته‌بندی نامعتبر است.')
@@ -361,7 +597,12 @@ def update_product(user, product, *, name, category_id, description, price, stoc
         # lock row for stock floor (AC-03)
         locked = Product.objects.select_for_update().get(id=product.id)
         if new_stock < locked.stock_reserved:
-            raise ServiceError('موجودی فیزیکی نمی‌تواند کمتر از موجودی رزروشده باشد.')
+            reserved_display = format_rials(locked.stock_reserved)
+            raise ServiceError(
+                f'موجودی فیزیکی نمی‌تواند کمتر از {reserved_display} باشد؛ '
+                f'{reserved_display} عدد در سفارش‌های در حال انجام است، پس موجودی '
+                f'نمی‌تواند کمتر از {reserved_display} باشد.'
+            )
         before = {'price': locked.price, 'stock_on_hand': locked.stock_on_hand, 'stock_reserved': locked.stock_reserved, 'is_active': locked.is_active}
         delta = new_stock - locked.stock_on_hand
         locked.name = name

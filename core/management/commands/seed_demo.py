@@ -373,7 +373,8 @@ class Command(BaseCommand):
             self.created['store'] += 1
         else:
             self.existing['store'] += 1
-            if store.status != 'active':
+            # A permanently deleted store is never reactivated by seeding.
+            if store.status == 'inactive':
                 store.status = 'active'
                 store.save(update_fields=['status'])
             update_store_room_consent(

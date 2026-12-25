@@ -84,6 +84,7 @@ class Store(models.Model):
     description = models.TextField(blank=True, default='')
     image_path = models.TextField(null=True, blank=True)
     status = models.CharField(max_length=20, default='active')
+    deleted_at = models.DateTimeField(null=True, blank=True)
     delivery_instructions = models.TextField(blank=True, default='')
     delivery_contact = models.TextField(null=True, blank=True)
     public_room_label = models.CharField(max_length=30, blank=True, default='')
@@ -95,6 +96,14 @@ class Store(models.Model):
     class Meta:
         db_table = 'store'
         managed = False
+
+    @property
+    def status_label(self):
+        return {
+            'active': 'فعال',
+            'inactive': 'غیرفعال',
+            'deleted': 'حذف‌شده',
+        }.get(self.status, self.status)
 
 
 class Product(models.Model):

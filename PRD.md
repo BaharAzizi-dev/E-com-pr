@@ -1078,3 +1078,74 @@ result in this addendum comes from a check observed on 2026-12-23.
 - Focused feature tests: `catalog/tests_ui_features.py` (features 1–6) and
   `core/tests_notifications.py` (feature 7); full five checks and browser/smoke
   results are recorded in `PROGRESS.md` and `AUDIT.md`.
+
+## Addendum: seller store settings, permanent soft delete, strict stock/price and reserved-stock note (2026-12-25, branch `feat/seller-store-settings`)
+
+User-approved decisions implemented on this branch (no payment, ledger, refund,
+wallet, reservation, order-state, authentication or URL changes):
+
+### Store settings and visibility
+
+- `/sell/store/` for an approved seller without a store shows the real
+  «ایجاد فروشگاه» form (name, description, category, delivery instructions,
+  delivery contact) directly after the first-visit room-consent pop-up; the
+  form posts to the existing `/sell/store/` URL.
+- Store name uniqueness: `store.name` has **no** unique constraint, so two
+  different sellers may use the same store name. One seller account can still
+  own only one store; a second store via the service raises `ServiceError`.
+- Seller can deactivate and reactivate the store from `/sell/store/` with an
+  inline confirmation. An inactive store and all its products are hidden from
+  home, categories, search and product detail (buyers/anonymous get 404);
+  cart and checkout mark the lines unavailable, and the server rejects checkout
+  with `CheckoutError('یکی از اقلام دیگر در دسترس نیست؛ سبد را بررسی کنید.')`
+  without creating an order. Paid orders placed before deactivation still go
+  through accept → ready → received normally.
+
+### Permanent soft delete
+
+- Delete is a permanent soft delete: `Store.deleted_at` (`core/migrations/
+  0009_store_deleted_at.py`, `core/sql/schema.sql`) and `status='deleted'`.
+  There is no reactivation and the same account cannot create a new store.
+- Deletion requires the signed-in seller, a POST with explicit
+  `confirm=1` and a `typed_name` that matches the exact current store name;
+  the server never relies on the client-side hidden field alone.
+- Blockers (server-computed and listed on the page before the typed-name
+  step): any order in `pending_payment`, `paid`, `accepted` or
+  `ready_for_handover`; any `pending`/`failed` refund; any open (`requested`)
+  payout request; a positive wallet available/pending balance; any active
+  `StockReservation`.
+- A short Persian explanation appears before the typed-name confirmation.
+  On success the store is marked `deleted` and its products are deactivated in
+  the same transaction so they disappear everywhere and leave no dangling
+  active reservation. Orders, wallet, sales history and store data stay
+  readable for the seller.
+- Deleted store products are hidden from home/categories/search and 404 on
+  product detail for non-owner/non-admin; creating/editing products and store
+  edits are rejected with a read-only Persian message.
+
+### Stock and price validation
+
+- «موجودی فیزیکی» accepts only non-negative whole numbers. Empty values,
+  decimals, negative values and mixed text (e.g. `5 بسته`) are rejected on the
+  client and the server; Persian digits (`۸`) are accepted and normalized to
+  Latin digits. The unit belongs in «واحد».
+- «قیمت (ریال)» accepts only a positive whole number (Persian digits accepted).
+- 422/422-style server validation and inline Persian messages; no silent
+  coercion of partial numbers.
+
+### Reserved stock note and error
+
+- Product edit shows a reserved-stock note **only when** `stock_reserved > 0`,
+  including the reserved number. Trying to set `stock_on_hand` below the
+  reserved amount fails on the server with a Persian error that names the
+  reserved number.
+
+### Real-browser evidence
+
+- `core/browser_checks.py`: store settings/product-form test, soft-delete +
+  room-consent modal test and the two-account buyer → seller → admin journey
+  (happy path, reject/refund, S4 unpaid, SLA timeout, deactivation midway).
+  Desktop 1280×800 and phone ~390×844 screenshots are in
+  `docs/design/screens/` and `docs/design/screens/journey/`. Manual steps are
+  in `SANDBOX_WALKTHROUGH.md` section 11; results are in `PROGRESS.md` and
+  `AUDIT.md`.

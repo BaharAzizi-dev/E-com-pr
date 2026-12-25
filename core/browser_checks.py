@@ -22,12 +22,16 @@ on this machine. System Firefox/WebKit are not Playwright's patched builds and
 are not claimed as run. Test identities/IBANs are obviously fake; no real
 secret, national ID or IBAN is used or printed.
 """
+import json
 import os
 import shutil
+import tempfile
 import unittest
+import uuid
 from datetime import timedelta
 from io import StringIO
 from pathlib import Path
+from urllib.parse import quote
 
 from cryptography.fernet import Fernet
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
@@ -36,8 +40,11 @@ from django.db import connection, transaction
 from django.test import override_settings
 from django.utils import timezone
 
+from accounts.mixins import get_user_roles
+from cart.services import add_to_cart, cart_summary
 from catalog.images import save_private_image
-from catalog.models import ProductImage, SellerProfile
+from catalog.models import Category, ProductImage, SellerProfile
+from catalog.services import ServiceError, create_store
 from core.demo_reset import (
     DELETE_ORDER,
     _append_only_triggers_temporarily_disabled,
@@ -48,8 +55,11 @@ from core.models import AuditLog, Notification, Product, Store, User
 from core.notification_messages import TEXTS
 from core.notifications import notify
 from core.persian import format_rials
+from inventory.models import StockReservation
 from ledger.models import LedgerTransaction
-from orders.models import Order, Payment
+from ledger.services import ledger_is_balanced, wallet_matches_ledger
+from orders.checkout import CALLBACK_PATH, checkout
+from orders.models import Order, OrderItem, Payment
 from wallet.crypto import KEY_ENV
 from wallet.models import PayoutRequest
 from wallet.services import (
@@ -80,6 +90,22 @@ FAKE_DELIVERY_NOTE = 'browser fixture delivery note'
 SCREENSHOT_ROOT = Path(__file__).resolve().parent.parent / 'browser_screenshots'
 DOCS_SCREENSHOT_ROOT = Path(__file__).resolve().parent.parent / 'docs' / 'design' / 'screens'
 ANON_SELLER_PHONE = '09000000012'
+JOURNEY_A_PHONE = '09121110001'
+JOURNEY_B_PHONE = '09121110002'
+JOURNEY_A_PASSWORD = 'JourneyPass-A-2026!'
+JOURNEY_B_PASSWORD = 'JourneyPass-B-2026!'
+JOURNEY_A_NAME = 'سارا خریدار آزمایشی'
+JOURNEY_B_NAME = 'رضا فروشنده آزمایشی'
+JOURNEY_STORE_NAME = 'کافهٔ شبانه'
+JOURNEY_PRODUCT_NAME = 'کیک هویج آزمایشی'
+JOURNEY_DELIVERY_INSTRUCTIONS = 'تحویل در لابی خوابگاه آزمایشی'
+JOURNEY_BANK_REF = 'TRX-DEMO-0001'
+
+
+def _state(value):
+    if isinstance(value, str):
+        return json.loads(value)
+    return value or {}
 
 
 def _overflow_problems(page):
@@ -142,6 +168,12 @@ def _label_and_reachability_problems(page):
                     rect.width === 0 ||
                     rect.height === 0
                 ) {
+                    continue;
+                }
+                // Controls inside a closed <details> are not rendered (the
+                // account menu and the deactivate/delete confirmation panels).
+                const closedDetails = el.closest('details:not([open])');
+                if (closedDetails && !el.closest('summary')) {
                     continue;
                 }
                 el.scrollIntoView({block: 'center', inline: 'center'});
@@ -289,8 +321,8 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
         return path
 
     def _docs_capture(self, page, filename):
-        DOCS_SCREENSHOT_ROOT.mkdir(parents=True, exist_ok=True)
         path = DOCS_SCREENSHOT_ROOT / filename
+        path.parent.mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(path), full_page=True)
         self.assertGreater(path.stat().st_size, 0, f'empty screenshot {path}')
         self._screenshots.append(path)
@@ -318,6 +350,104 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
     def _submit_and_wait(self, page, locator):
         with page.expect_navigation():
             locator.click()
+
+    def _signup(self, page, phone, password):
+        page.goto(self.live_server_url + '/accounts/signup/')
+        page.fill('#id_phone', phone)
+        page.fill('#id_password', password)
+        page.fill('#id_password2', password)
+        self._submit_and_wait(
+            page, page.locator('form[action="/accounts/signup/"] button[type=submit]')
+        )
+        self.assertIn('/accounts/login/', page.url)
+
+    def _login_with_password(self, page, phone, password):
+        page.goto(self.live_server_url + '/accounts/login/')
+        page.fill('#id_phone', phone)
+        page.fill('#id_password', password)
+        self._submit_and_wait(
+            page, page.locator('form[action="/accounts/login/"] button[type=submit]')
+        )
+        self.assertTrue(
+            page.url.rstrip('/') == self.live_server_url.rstrip('/'),
+            f'login landed on {page.url}',
+        )
+
+    def _set_display_name(self, page, name):
+        page.goto(self.live_server_url + '/account/')
+        page.fill('#id_display_name', name)
+        form = page.locator('form[action="/account/"]').first
+        self._submit_and_wait(page, form.locator('button[type=submit]'))
+
+    def _account_menu_link(self, page, href):
+        menu = page.locator('details.account-menu')
+        if not menu.evaluate('el => el.open'):
+            menu.locator('summary').click()
+        link = menu.locator(f'nav.account-menu-panel a[href="{href}"]')
+        self.assertTrue(link.is_visible(), f'account menu link {href} not visible')
+        self._submit_and_wait(page, link)
+
+    def _open_bell(self, page):
+        self._submit_and_wait(page, page.locator('a.nav-pill.bell-link'))
+
+    def _start_unpaid_order(self, buyer, product):
+        add_to_cart(buyer.id, product.id, quantity=1)
+        summary = cart_summary(buyer.id)
+        result = checkout(
+            buyer.id,
+            idempotency_key=f'browser-check-{uuid.uuid4().hex}',
+            callback_url=CALLBACK_PATH,
+            displayed_subtotal=summary['subtotal_p'],
+            displayed_amount=summary['amount_a'],
+        )
+        return result.order
+
+    def _buy_product(self, page, product, *, scenario='S1', delivery_note='', from_home=False):
+        if from_home:
+            page.goto(self.live_server_url + '/')
+            link = page.locator(
+                f'#product-grid a.product-name[href="/products/{product.id}/"]'
+            ).first
+            # The home grid loads 4 cards at a time; click the real "show more"
+            # control until the wanted card has been appended.
+            while link.count() == 0:
+                more = page.locator('#show-more')
+                if more.count() == 0:
+                    break
+                cards_before = page.locator('#product-grid .product-card').count()
+                with page.expect_response(
+                    lambda response: '/products/more/' in response.url
+                ):
+                    more.click()
+                page.wait_for_function(
+                    "(n) => document.querySelectorAll('#product-grid .product-card').length > n",
+                    arg=cards_before,
+                )
+                link = page.locator(
+                    f'#product-grid a.product-name[href="/products/{product.id}/"]'
+                ).first
+            self.assertTrue(link.is_visible(), f'product {product.id} not on home')
+            self._submit_and_wait(page, link)
+            self.assertIn(f'/products/{product.id}/', page.url)
+        else:
+            page.goto(self.live_server_url + f'/products/{product.id}/')
+        self._submit_and_wait(
+            page, page.locator('form[action="/cart/items/add/"] button[type=submit]')
+        )
+        self.assertIn('/cart/', page.url)
+        self._submit_and_wait(page, page.locator('a[href="/checkout/"]'))
+        self.assertIn('/checkout/', page.url)
+        if delivery_note:
+            page.fill('#delivery_note', delivery_note)
+        self._submit_and_wait(page, page.locator('#pay-btn'))
+        self.assertIn('/mock-gateway/pay/', page.url)
+        self._submit_and_wait(
+            page, page.locator(f'button[name="scenario"][value="{scenario}"]').last
+        )
+
+    def _journey_shot(self, page, name):
+        self.assertEqual(_overflow_problems(page), [], f'overflow on journey/{name}')
+        return self._docs_capture(page, f'journey/{name}.png')
 
     def test_prd_12_7_core_demo_flow_in_real_browser(self):
         seller_context = self._context()
@@ -1156,3 +1286,1133 @@ class TestRealBrowserDemo(StaticLiveServerTestCase):
                 }"""
             )
             self.assertEqual(problems, [], f'accessibility problems on {path}')
+
+    def test_store_settings_and_product_form_real_browser(self):
+        """Real Chrome desktop + ~390px checks for store settings and product form."""
+        browser_name = 'chromium'
+        viewports = [
+            ('desktop', {'width': 1280, 'height': 800}),
+            ('phone', {'width': 390, 'height': 844}),
+        ]
+        seller_user = User.objects.get(phone=SELLER_PHONE)
+        buyer_user = User.objects.get(phone=BUYER_PHONE)
+        store = Store.objects.get(seller_id=seller_user.id)
+        seeded_product = (
+            Product.objects.filter(store_id=store.id, is_active=True)
+            .order_by('-id')
+            .first()
+        )
+        self.assertIsNotNone(seeded_product)
+
+        for viewport_name, viewport in viewports:
+            seller_context = self._context(viewport=viewport)
+            seller = self._page(seller_context)
+            anon_context = self._context(viewport=viewport)
+            anon = self._page(anon_context)
+            self._login(seller, SELLER_PHONE)
+            store.refresh_from_db()
+            before_description = store.description
+
+            # Store page + validation of an empty name.
+            seller.goto(self.live_server_url + '/sell/store/')
+            self.assertIn('فروشگاه من', seller.content())
+            self.assertEqual(seller.locator('#room-consent-modal').count(), 0)
+            self._check_page(
+                seller, browser_name, viewport_name, f'{viewport_name}-seller-store'
+            )
+            self._docs_capture(seller, f'{viewport_name}-seller-store.png')
+
+            seller.fill('#id_name', '')
+            # The browser's required attribute blocks empty submits; remove it
+            # for this one request to verify the server-side message as well.
+            seller.eval_on_selector(
+                '#id_name', "el => el.removeAttribute('required')"
+            )
+            edit_form = seller.locator(
+                'section[aria-labelledby="store-edit-heading"] form'
+            )
+            self._submit_and_wait(seller, edit_form.locator('button[type=submit]'))
+            self.assertIn('نام فروشگاه الزامی است.', seller.content())
+            store.refresh_from_db()
+            self.assertEqual(store.name, 'Glow Room')
+            self.assertEqual(_overflow_problems(seller), [])
+            self._docs_capture(seller, f'{viewport_name}-seller-store-validation.png')
+
+            # Valid update saves and is audited with before/after state.
+            seller.goto(self.live_server_url + '/sell/store/')
+            new_description = f'توضیح آزمایشی {viewport_name}'
+            seller.fill('#id_name', store.name)
+            seller.fill('#id_description', new_description)
+            seller.select_option('#id_category', value=str(store.category_id))
+            seller.fill('#id_delivery_instructions', 'تحویل آزمایشی در لابی')
+            seller.fill('#id_delivery_contact', '09120000000')
+            self._submit_and_wait(seller, edit_form.locator('button[type=submit]'))
+            self.assertIn('اطلاعات فروشگاه ذخیره شد.', seller.content())
+            store.refresh_from_db()
+            self.assertEqual(store.description, new_description)
+            audit = AuditLog.objects.filter(
+                action='store.updated', target_type='store', target_id=store.id
+            ).latest('id')
+            self.assertEqual(_state(audit.before_state)['description'], before_description)
+            self.assertEqual(_state(audit.after_state)['description'], new_description)
+
+            # Deactivate: hidden from home, category, search and product URL.
+            seller.goto(self.live_server_url + '/sell/store/')
+            seller.locator('#deactivate-store-panel summary').click()
+            self._submit_and_wait(
+                seller,
+                seller.locator('#deactivate-store-panel form button[type=submit]'),
+            )
+            self.assertIn('فروشگاه غیرفعال شد', seller.content())
+            store.refresh_from_db()
+            self.assertEqual(store.status, 'inactive')
+            self.assertTrue(
+                AuditLog.objects.filter(
+                    action='store.deactivated', target_type='store', target_id=store.id
+                ).exists()
+            )
+            anon.goto(self.live_server_url + '/')
+            home_html = anon.content()
+            self.assertNotIn(f'/products/{seeded_product.id}/', home_html)
+            self.assertNotIn('Glow Room', home_html)
+            anon.goto(self.live_server_url + f'/categories/{store.category_id}/')
+            self.assertNotIn('Glow Room', anon.content())
+            anon.goto(self.live_server_url + '/search/?q=' + quote('Glow Room'))
+            self.assertNotIn(f'/products/{seeded_product.id}/', anon.content())
+            response = anon_context.request.get(
+                self.live_server_url + f'/products/{seeded_product.id}/'
+            )
+            self.assertEqual(response.status, 404)
+
+            # Reactivate restores the store and its products.
+            seller.goto(self.live_server_url + '/sell/store/')
+            seller.locator('#activate-store-panel summary').click()
+            self._submit_and_wait(
+                seller,
+                seller.locator('#activate-store-panel form button[type=submit]'),
+            )
+            self.assertIn('فروشگاه دوباره فعال شد', seller.content())
+            store.refresh_from_db()
+            self.assertEqual(store.status, 'active')
+            anon.goto(self.live_server_url + '/')
+            self.assertIn(f'/products/{seeded_product.id}/', anon.content())
+
+            # Permanent-delete panel explains consequences and is blocked by
+            # the seeded wallet balance before any test order exists.
+            seller.goto(self.live_server_url + '/sell/store/')
+            self.assertTrue(seller.locator('#store-delete-blockers').is_visible())
+            self.assertIn('کیف پول', seller.locator('#store-delete-blockers').inner_text())
+            seller.locator('#delete-store-panel summary').click()
+            panel_text = seller.locator('#delete-store-panel').inner_text()
+            self.assertIn('قابل بازگشت نیست', panel_text)
+            self.assertIn('محصولات در همان لحظه غیرفعال می‌شوند', panel_text)
+            self.assertEqual(seller.locator('#delete-store-form').count(), 0)
+            self._docs_capture(seller, f'{viewport_name}-seller-store-delete-panel.png')
+
+            # Product create form: client-side whole-number validation.
+            seller.goto(self.live_server_url + '/sell/products/new/')
+            self.assertIn('افزودن محصول', seller.content())
+            self.assertEqual(seller.locator('#reserved-stock-note').count(), 0)
+            self.assertNotIn('موجودی رزروشده توسط سیستم', seller.content())
+            self._check_page(
+                seller, browser_name, viewport_name, f'{viewport_name}-product-form'
+            )
+            self._docs_capture(seller, f'{viewport_name}-product-form.png')
+
+            product_name = f'Test Product {viewport_name}'
+            seller.fill('#id_name', product_name)
+            seller.select_option('#id_category', value=str(store.category_id))
+            seller.fill('#id_description', 'توضیح آزمایشی محصول')
+            seller.fill('#id_price', '100000')
+            seller.fill('#id_unit', 'بسته')
+            seller.fill('#id_badge', 'تازه')
+            seller.fill('#id_stock_on_hand', '5 بسته')
+            count_before = Product.objects.filter(store_id=store.id).count()
+            seller.locator('main form button[type=submit]:has-text("ذخیره")').click()
+            seller.wait_for_selector('[data-client-error-for="stock_on_hand"]')
+            self.assertIn(
+                'واحد را در فیلد «واحد» بنویس',
+                seller.locator('[data-client-error-for="stock_on_hand"]').inner_text(),
+            )
+            self.assertIn('/sell/products/new/', seller.url)
+            self.assertEqual(
+                Product.objects.filter(store_id=store.id).count(), count_before
+            )
+
+            seller.fill('#id_stock_on_hand', '5')
+            seller.fill('#id_price', '1000.5')
+            seller.locator('main form button[type=submit]:has-text("ذخیره")').click()
+            seller.wait_for_selector('[data-client-error-for="price"]')
+            self.assertIn(
+                'عدد صحیح مثبت',
+                seller.locator('[data-client-error-for="price"]').inner_text(),
+            )
+
+            seller.fill('#id_price', '0')
+            seller.locator('main form button[type=submit]:has-text("ذخیره")').click()
+            seller.wait_for_selector('[data-client-error-for="price"]')
+            self.assertIn(
+                'بزرگ‌تر از صفر',
+                seller.locator('[data-client-error-for="price"]').inner_text(),
+            )
+
+            seller.fill('#id_price', '100000')
+            seller.fill('#id_stock_on_hand', '-1')
+            seller.locator('main form button[type=submit]:has-text("ذخیره")').click()
+            seller.wait_for_selector('[data-client-error-for="stock_on_hand"]')
+            self.assertIn(
+                'نمی‌تواند منفی باشد',
+                seller.locator('[data-client-error-for="stock_on_hand"]').inner_text(),
+            )
+            self.assertEqual(
+                Product.objects.filter(store_id=store.id).count(), count_before
+            )
+            self.assertEqual(_overflow_problems(seller), [])
+            self._docs_capture(
+                seller, f'{viewport_name}-product-form-validation.png'
+            )
+
+            # Persian digits pass both client and server validation.
+            seller.fill('#id_price', '۴۰۰۰۰۰۰')
+            seller.fill('#id_stock_on_hand', '۱۲')
+            self._submit_and_wait(
+                seller, seller.locator('main form button[type=submit]:has-text("ذخیره")')
+            )
+            self.assertIn('/sell/products/', seller.url)
+            self.assertIn('محصول ذخیره شد.', seller.content())
+            product = Product.objects.get(store_id=store.id, name=product_name)
+            self.assertEqual(product.price, 4_000_000)
+            self.assertEqual(product.stock_on_hand, 12)
+            self.assertEqual(product.unit, 'بسته')
+            self.assertEqual(product.badge, 'تازه')
+
+            # An active (unpaid) order holds reserved stock and shows the note.
+            order = self._start_unpaid_order(buyer_user, product)
+            self.assertEqual(order.order_status, 'pending_payment')
+            product.refresh_from_db()
+            self.assertEqual((product.stock_on_hand, product.stock_reserved), (12, 1))
+            self.assertTrue(
+                StockReservation.objects.filter(
+                    product_id=product.id, status='active'
+                ).exists()
+            )
+            seller.goto(self.live_server_url + f'/sell/products/{product.id}/edit/')
+            note = seller.locator('#reserved-stock-note')
+            self.assertTrue(note.is_visible())
+            self.assertIn(
+                '۱ عدد در سفارش‌های در حال انجام است، پس موجودی نمی‌تواند کمتر از ۱ باشد.',
+                note.inner_text(),
+            )
+            self.assertEqual(_overflow_problems(seller), [])
+            self._docs_capture(seller, f'{viewport_name}-product-reserved-note.png')
+
+            seller.fill('#id_stock_on_hand', '0')
+            self._submit_and_wait(
+                seller, seller.locator('main form button[type=submit]:has-text("ذخیره")')
+            )
+            self.assertIn(
+                'موجودی فیزیکی نمی‌تواند کمتر از ۱ باشد؛ ۱ عدد در سفارش‌های در حال انجام است، '
+                'پس موجودی نمی‌تواند کمتر از ۱ باشد.',
+                seller.content(),
+            )
+            product.refresh_from_db()
+            self.assertEqual((product.stock_on_hand, product.stock_reserved), (12, 1))
+            self._docs_capture(seller, f'{viewport_name}-product-reserved-error.png')
+
+            # Store deletion stays blocked while an order/reservation is open.
+            seller.goto(self.live_server_url + '/sell/store/')
+            blockers = seller.locator('#store-delete-blockers')
+            self.assertTrue(blockers.is_visible())
+            blockers_text = blockers.inner_text()
+            self.assertIn('سفارش در حال انجام داری', blockers_text)
+            self.assertIn('رزرو موجودی فعال', blockers_text)
+            seller.locator('#delete-store-panel summary').click()
+            self.assertEqual(seller.locator('#delete-store-form').count(), 0)
+            self.assertEqual(_overflow_problems(seller), [])
+            self._docs_capture(seller, f'{viewport_name}-seller-store-blockers.png')
+            self._assert_no_console_errors(seller, f'{viewport_name}-store-product')
+            self._assert_no_console_errors(anon, f'{viewport_name}-anon-visibility')
+
+    def test_store_soft_delete_and_room_consent_modal_real_browser(self):
+        """Room-consent modal then permanent soft delete in real Chrome."""
+        viewport = {'width': 1280, 'height': 800}
+        seller_context = self._context(viewport=viewport)
+        seller = self._page(seller_context)
+        anon_context = self._context(viewport=viewport)
+        anon = self._page(anon_context)
+        seller_user = User.objects.get(phone=ANON_SELLER_PHONE)
+        store = Store.objects.get(seller_id=seller_user.id)
+        store_id = store.id
+        old_name = store.name
+        product_ids = list(
+            Product.objects.filter(store_id=store.id).values_list('id', flat=True)
+        )
+        self.assertTrue(product_ids)
+        self._login(seller, ANON_SELLER_PHONE)
+
+        # First visit to the store page opens the room-consent modal.
+        seller.goto(self.live_server_url + '/sell/store/')
+        modal = seller.locator('#room-consent-modal')
+        self.assertTrue(modal.is_visible())
+        self.assertEqual(
+            modal.locator('[role="dialog"]').get_attribute('aria-modal'), 'true'
+        )
+        self.assertTrue(modal.locator('button[value="show"]').is_visible())
+        self.assertTrue(modal.locator('button[value="anonymous"]').is_visible())
+        self.assertEqual(_overflow_problems(seller), [])
+        self._docs_capture(seller, 'desktop-store-room-consent-modal.png')
+        modal.locator('#public-room-label').fill('اتاق ۲۰۵')
+        self._submit_and_wait(seller, modal.locator('button[value="show"]'))
+        self.assertEqual(seller.locator('#room-consent-modal').count(), 0)
+        self.assertIn('نمایش داده می‌شود — اتاق 205', seller.content())
+        store.refresh_from_db()
+        self.assertTrue(store.show_public_room)
+        self.assertTrue(store.room_consent_prompted)
+        self.assertEqual(store.public_room_label, 'اتاق 205')
+        self._check_page(seller, 'chromium', 'desktop', 'store-consent-saved')
+
+        # Delete panel: explanation, typed-name mismatch, then exact name.
+        seller.locator('#delete-store-panel summary').click()
+        panel_text = seller.locator('#delete-store-panel').inner_text()
+        self.assertIn('حذف دائمی', panel_text)
+        self.assertIn('قابل بازگشت نیست', panel_text)
+        self.assertIn('محصولات در همان لحظه غیرفعال می‌شوند', panel_text)
+        self.assertIn('نام دقیق فروشگاه', panel_text)
+        seller.fill('#delete-store-typed-name', 'نام اشتباه')
+        self._submit_and_wait(
+            seller, seller.locator('#delete-store-form button[type=submit]')
+        )
+        self.assertIn('نام واردشده با نام فروشگاه یکسان نیست.', seller.content())
+        store.refresh_from_db()
+        self.assertEqual(store.status, 'active')
+        self.assertIsNone(store.deleted_at)
+        self.assertFalse(AuditLog.objects.filter(action='store.deleted').exists())
+
+        seller.locator('#delete-store-panel summary').click()
+        seller.fill('#delete-store-typed-name', old_name)
+        self._submit_and_wait(
+            seller, seller.locator('#delete-store-form button[type=submit]')
+        )
+        self.assertIn('فروشگاه به‌صورت دائمی حذف شد', seller.content())
+        store.refresh_from_db()
+        self.assertEqual(store.status, 'deleted')
+        self.assertIsNotNone(store.deleted_at)
+        self.assertEqual(store.name, old_name)
+        self.assertIn('حذف‌شده', seller.content())
+        self.assertTrue(seller.locator('#store-deleted-readonly').is_visible())
+        self.assertNotIn('ویرایش اطلاعات فروشگاه', seller.content())
+        self.assertEqual(seller.locator('#delete-store-form').count(), 0)
+        self.assertEqual(seller.locator('#room-consent-modal').count(), 0)
+        self.assertFalse(
+            Product.objects.filter(store_id=store_id, is_active=True).exists()
+        )
+        self.assertFalse(
+            StockReservation.objects.filter(
+                product_id__in=product_ids, status='active'
+            ).exists()
+        )
+        self._check_page(seller, 'chromium', 'desktop', 'store-deleted')
+        self._docs_capture(seller, 'desktop-store-deleted.png')
+
+        # Products list is read-only; create/edit URLs redirect with a message.
+        seller.goto(self.live_server_url + '/sell/products/')
+        self.assertTrue(seller.locator('#products-readonly-note').is_visible())
+        self.assertEqual(seller.locator('a[href="/sell/products/new/"]').count(), 0)
+        self.assertIn('فقط خواندنی', seller.content())
+        for product_id in product_ids:
+            self.assertEqual(
+                seller.locator(f'a[href="/sell/products/{product_id}/edit/"]').count(),
+                0,
+            )
+        self._check_page(seller, 'chromium', 'desktop', 'store-deleted-products')
+        seller.goto(self.live_server_url + '/sell/products/new/')
+        self.assertIn('/sell/products/', seller.url)
+        self.assertIn('فقط خواندنی', seller.content())
+        seller.goto(self.live_server_url + f'/sell/products/{product_ids[0]}/edit/')
+        self.assertIn('/sell/products/', seller.url)
+
+        # Hidden from every buyer surface; product URLs are 404.
+        anon.goto(self.live_server_url + '/')
+        self.assertNotIn(old_name, anon.content())
+        for product_id in product_ids:
+            self.assertNotIn(f'/products/{product_id}/', anon.content())
+        anon.goto(self.live_server_url + f'/categories/{store.category_id}/')
+        self.assertNotIn(old_name, anon.content())
+        anon.goto(self.live_server_url + '/search/?q=' + quote(old_name))
+        for product_id in product_ids:
+            self.assertNotIn(f'/products/{product_id}/', anon.content())
+        for product_id in product_ids:
+            response = anon_context.request.get(
+                self.live_server_url + f'/products/{product_id}/'
+            )
+            self.assertEqual(response.status, 404)
+
+        # A deleted store cannot be recreated under the same account.
+        seller.goto(self.live_server_url + '/sell/store/')
+        self.assertEqual(seller.locator('main form').count(), 0)
+        self.assertNotIn('ایجاد فروشگاه', seller.content())
+        with self.assertRaises(ServiceError):
+            create_store(
+                seller_user,
+                name='فروشگاه دوم',
+                description='',
+                category_id=store.category_id,
+                delivery_instructions='',
+                delivery_contact='',
+            )
+        self.assertEqual(Store.objects.filter(seller_id=seller_user.id).count(), 1)
+        # A redirecting POST as well cannot recreate or edit it.
+        csrf_token = next(
+            cookie['value']
+            for cookie in seller_context.cookies()
+            if cookie['name'] == 'csrftoken'
+        )
+        with seller.expect_navigation():
+            seller.evaluate(
+                """(token) => {
+                    const f = document.createElement('form');
+                    f.method = 'post';
+                    f.action = '/sell/store/';
+                    const csrf = document.createElement('input');
+                    csrf.name = 'csrfmiddlewaretoken';
+                    csrf.value = token;
+                    const name = document.createElement('input');
+                    name.name = 'name';
+                    name.value = 'فروشگاه دوم';
+                    f.appendChild(csrf);
+                    f.appendChild(name);
+                    document.body.appendChild(f);
+                    f.submit();
+                }""",
+                csrf_token,
+            )
+        self.assertIn('فقط خواندنی', seller.content())
+        self.assertEqual(Store.objects.filter(seller_id=seller_user.id).count(), 1)
+        self._assert_no_console_errors(seller, 'store-delete-seller')
+        self._assert_no_console_errors(anon, 'store-delete-anon')
+
+    def test_two_account_buyer_seller_admin_journey_real_browser(self):
+        """One real-browser journey: buyer + new seller + admin through the UI.
+
+        Uses only visible links/buttons and clear Persian labels; the only
+        non-UI shortcut is the test-only ORM backdating of the seller SLA
+        deadline after the timer was set through Demo Controls. Screenshots
+        are saved under docs/design/screens/journey/.
+        """
+        from PIL import Image, ImageDraw
+
+        base = self.live_server_url
+        viewport = {'width': 1280, 'height': 800}
+        a_context = self._context(viewport=viewport)
+        b_context = self._context(viewport=viewport)
+        admin_context = self._context(viewport=viewport)
+        anon_context = self._context(viewport=viewport)
+        a = self._page(a_context)
+        b = self._page(b_context)
+        admin = self._page(admin_context)
+        anon = self._page(anon_context)
+        category = Category.objects.get(name='خوراکی و شیرینی')
+
+        def open_buyer_order(page, order_id):
+            self._account_menu_link(page, '/orders/')
+            self._submit_and_wait(
+                page, page.locator(f'a[href="/orders/{order_id}/"]')
+            )
+            self.assertIn(f'/orders/{order_id}/', page.url)
+
+        # ------------------------------------------------------------------
+        # 1. Buyer A signs up, logs in, sets a display name and buys a seeded
+        #    Glow Room product through the home page.
+        # ------------------------------------------------------------------
+        self._signup(a, JOURNEY_A_PHONE, JOURNEY_A_PASSWORD)
+        self._login_with_password(a, JOURNEY_A_PHONE, JOURNEY_A_PASSWORD)
+        self._set_display_name(a, JOURNEY_A_NAME)
+        a_user = User.objects.get(phone=JOURNEY_A_PHONE)
+        self.assertEqual(a_user.display_name, JOURNEY_A_NAME)
+
+        glow_store = Store.objects.get(
+            seller_id=User.objects.get(phone=SELLER_PHONE).id
+        )
+        seeded_product = (
+            Product.objects.filter(
+                store_id=glow_store.id,
+                category_id=glow_store.category_id,
+                is_active=True,
+                stock_on_hand__gt=0,
+            )
+            .order_by('-created_at', '-id')
+            .first()
+        )
+        self.assertIsNotNone(seeded_product)
+        a.goto(base + '/')
+        self._journey_shot(a, '01-buyer-home')
+        self._buy_product(a, seeded_product, from_home=True)
+        self.assertIn('پرداخت با موفقیت انجام شد.', a.content())
+        order_first = Order.objects.filter(buyer_id=a_user.id).latest('id')
+        order_first.refresh_from_db()
+        self.assertEqual(order_first.order_status, 'awaiting_seller')
+        self.assertEqual(order_first.payments.latest('id').status, 'paid')
+        self._journey_shot(a, '02-buyer-payment-success')
+
+        # ------------------------------------------------------------------
+        # 2. Seller B signs up, applies, admin approves via the notification
+        #    and the panel, then B chooses a public room, creates a store and
+        #    creates a product with three fake images.
+        # ------------------------------------------------------------------
+        self._signup(b, JOURNEY_B_PHONE, JOURNEY_B_PASSWORD)
+        self._login_with_password(b, JOURNEY_B_PHONE, JOURNEY_B_PASSWORD)
+        self._set_display_name(b, JOURNEY_B_NAME)
+        b_user = User.objects.get(phone=JOURNEY_B_PHONE)
+        self.assertEqual(b_user.display_name, JOURNEY_B_NAME)
+
+        self._account_menu_link(b, '/sell/apply/')
+        self.assertEqual(b.url.rstrip('/'), base + '/sell/apply')
+        self.assertIn('درخواست فروشندگی', b.content())
+        b.fill('#id_store_name', JOURNEY_STORE_NAME)
+        b.fill('#id_description', 'فروشگاه آزمایشی کافهٔ شبانه در خوابگاه')
+        self.assertEqual(
+            b.locator('#id_activity_category option[value="سایر"]').count(), 1
+        )
+        b.select_option('#id_activity_category', value='سایر')
+        b.fill('#id_dorm_building', 'خوابگاه آزمایشی مرورگر')
+        b.check('#id_terms_accepted')
+        self._submit_and_wait(
+            b, b.locator('form[method="post"] button[type=submit]').last
+        )
+        self.assertIn('/sell/status/', b.url)
+        self.assertIn('در انتظار بررسی', b.content())
+        self.assertEqual(
+            SellerProfile.objects.get(user_id=b_user.id).review_status,
+            'pending_review',
+        )
+        self._journey_shot(b, '03-seller-application-submitted')
+
+        # Admin sees the real bell notification, opens the panel's today-tasks
+        # link and approves B's application with a reason.
+        self._login(admin, ADMIN_PHONE)
+        self._open_bell(admin)
+        self.assertIn(TEXTS['admin_seller_application_submitted'], admin.content())
+        self._journey_shot(admin, '04-admin-notification')
+        self._account_menu_link(admin, '/manage/')
+        self.assertIn('پنل مدیریت', admin.content())
+        self._submit_and_wait(
+            admin,
+            admin.locator('#today-tasks a[href="/manage/seller-applications/"]'),
+        )
+        self.assertIn('/manage/seller-applications/', admin.url)
+        review_form = admin.locator(
+            f'form[action="/manage/seller-applications/{b_user.id}/review/"]'
+        )
+        review_form.locator('input[name="reason"]').fill('تأیید درخواست آزمایشی')
+        self._submit_and_wait(admin, review_form.locator('button[value="approve"]'))
+        self.assertEqual(
+            SellerProfile.objects.get(user_id=b_user.id).review_status, 'approved'
+        )
+        self.assertIn('seller', get_user_roles(b_user.id))
+        self._journey_shot(admin, '05-admin-approved-application')
+
+        # B opens the approval notification, lands on the apply page and
+        # follows "فروشگاه من" to the create-store page + room-consent modal.
+        self._open_bell(b)
+        self.assertIn(TEXTS['application_approved'], b.content())
+        approval_link = b.locator(
+            'a.notification-message', has_text=TEXTS['application_approved']
+        )
+        self.assertEqual(approval_link.count(), 1)
+        self._submit_and_wait(b, approval_link)
+        self.assertIn('/sell/apply/', b.url)
+        self.assertIn('درخواست شما تأیید شده است.', b.content())
+        self._submit_and_wait(b, b.locator('main a[href="/sell/store/"]'))
+        self.assertIn('/sell/store/', b.url)
+        modal = b.locator('#room-consent-modal')
+        self.assertTrue(modal.is_visible())
+        modal.locator('#public-room-label').fill('اتاق ۲۰۵')
+        self._submit_and_wait(b, modal.locator('button[name="action"][value="show"]'))
+        self.assertEqual(b.locator('#room-consent-modal').count(), 0)
+        self.assertIn('/sell/store/', b.url)
+        self._journey_shot(b, '06-seller-store-create-form')
+
+        create_form = b.locator('form:has(#id_name)')
+        create_form.locator('#id_name').fill(JOURNEY_STORE_NAME)
+        create_form.locator('#id_description').fill('کافهٔ کوچک آزمایشی خوابگاه')
+        create_form.locator('#id_category').select_option(value=str(category.id))
+        create_form.locator('#id_delivery_instructions').fill(
+            JOURNEY_DELIVERY_INSTRUCTIONS
+        )
+        create_form.locator('#id_delivery_contact').fill(JOURNEY_B_PHONE)
+        self._submit_and_wait(b, create_form.locator('button[type=submit]'))
+        self.assertIn('/sell/store/', b.url)
+        store = Store.objects.get(seller_id=b_user.id)
+        self.assertEqual(store.name, JOURNEY_STORE_NAME)
+        self.assertEqual(store.status, 'active')
+        self.assertTrue(store.show_public_room)
+        self.assertTrue(store.room_consent_prompted)
+        self.assertEqual(store.public_room_label, 'اتاق 205')
+        self.assertIn('اتاق 205', b.content())
+        self._journey_shot(b, '07-seller-store-created')
+
+        # B creates one product with Persian-digit stock and three images.
+        self._account_menu_link(b, '/sell/products/')
+        self.assertIn('محصولات من', b.content())
+        self._submit_and_wait(b, b.locator('a[href="/sell/products/new/"]'))
+        self.assertIn('/sell/products/new/', b.url)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            image_paths = []
+            for index, color in enumerate(('#ffd166', '#a0e7e5', '#ffadad'), start=1):
+                image = Image.new('RGB', (480, 360), color)
+                draw = ImageDraw.Draw(image)
+                draw.rectangle((18, 18, 461, 341), outline='#231f20', width=6)
+                draw.text((32, 32), f'Journey fake image {index}', fill='#231f20')
+                path = Path(tmpdir) / f'journey-{index}.png'
+                image.save(path, format='PNG')
+                image_paths.append(str(path))
+            b.set_input_files('#product-image-create', image_paths)
+
+            b.fill('#id_name', JOURNEY_PRODUCT_NAME)
+            b.select_option('#id_category', value=str(category.id))
+            b.fill('#id_description', 'کیک هویج خانگی آزمایشی برای مرورگر')
+            b.fill('#id_price', '4000000')
+            b.fill('#id_unit', 'بسته')
+            b.fill('#id_badge', 'تازه')
+            b.fill('#id_stock_on_hand', '۸')
+            if not b.is_checked('#id_is_active'):
+                b.check('#id_is_active')
+            self._submit_and_wait(
+                b, b.locator('main form button[type=submit]:has-text("ذخیره")')
+            )
+        self.assertIn('/sell/products/', b.url)
+        self.assertIn('محصول ذخیره شد.', b.content())
+        self.assertIn(JOURNEY_PRODUCT_NAME, b.content())
+        product = Product.objects.get(store_id=store.id, name=JOURNEY_PRODUCT_NAME)
+        self.assertEqual(product.price, 4_000_000)
+        self.assertEqual(product.stock_on_hand, 8)
+        self.assertEqual(product.stock_reserved, 0)
+        self.assertTrue(product.is_active)
+        self.assertEqual(product.unit, 'بسته')
+        self.assertEqual(product.category_id, category.id)
+        images = list(
+            ProductImage.objects.filter(product_id=product.id).order_by('sort_order')
+        )
+        self.assertEqual(len(images), 3)
+        self.assertEqual([img.sort_order for img in images], [1, 2, 3])
+        self._journey_shot(b, '08-seller-products')
+
+        # ------------------------------------------------------------------
+        # 3. The new product is visible on home, category, search and detail
+        #    with its room label and a working three-image slideshow.
+        # ------------------------------------------------------------------
+        anon.goto(base + '/')
+        product_link = anon.locator(
+            f'#product-grid a.product-name[href="/products/{product.id}/"]'
+        )
+        self.assertTrue(product_link.is_visible())
+        home_html = anon.content()
+        self.assertIn(JOURNEY_STORE_NAME, home_html)
+        self.assertIn('📍 اتاق 205', home_html)
+        self._journey_shot(anon, '09-buyer-home-new-product')
+
+        anon.goto(base + f'/categories/{category.id}/')
+        category_html = anon.content()
+        self.assertIn(JOURNEY_STORE_NAME, category_html)
+        self.assertIn('📍 اتاق 205', category_html)
+        self._journey_shot(anon, '10-buyer-category-new-store')
+
+        anon.goto(base + '/search/?q=' + quote('کیک هویج'))
+        search_html = anon.content()
+        self.assertIn(f'/products/{product.id}/', search_html)
+        self.assertIn(JOURNEY_PRODUCT_NAME, search_html)
+        self._journey_shot(anon, '11-buyer-search')
+
+        anon.goto(base + f'/products/{product.id}/')
+        detail_html = anon.content()
+        self.assertIn(JOURNEY_STORE_NAME, detail_html)
+        self.assertIn('📍 اتاق 205', detail_html)
+        self.assertIn('تازه', detail_html)
+        self.assertEqual(anon.locator('[data-slideshow] .slide').count(), 3)
+        self.assertEqual(anon.locator('[data-slideshow] .slide-thumb').count(), 3)
+        anon.wait_for_function(
+            "() => Array.from(document.querySelectorAll('[data-slideshow] .slide'))"
+            ".every(img => img.complete && img.naturalWidth > 0)"
+        )
+        self.assertEqual(
+            anon.locator('.slide.is-active').get_attribute('data-slide-index'), '0'
+        )
+        anon.locator('.slide-next').click()
+        self.assertEqual(
+            anon.locator('.slide.is-active').get_attribute('data-slide-index'), '1'
+        )
+        self.assertEqual(
+            anon.locator('.slide-thumb.is-active').get_attribute('data-slide-thumb'),
+            '1',
+        )
+        self.assertEqual(
+            anon.locator('.slide-thumb.is-active').get_attribute('aria-pressed'),
+            'true',
+        )
+        self._journey_shot(anon, '12-buyer-product-gallery')
+
+        # ------------------------------------------------------------------
+        # 4. Happy path: A buys B's product, B accepts and marks ready, A
+        #    confirms receipt; the seller wallet moves pending -> available.
+        # ------------------------------------------------------------------
+        self._buy_product(a, product, scenario='S1', delivery_note='لطفاً تماس بگیرید')
+        self.assertIn('پرداخت با موفقیت انجام شد.', a.content())
+        order_happy = Order.objects.filter(buyer_id=a_user.id).latest('id')
+        order_happy.refresh_from_db()
+        self.assertEqual(order_happy.store_id, store.id)
+        self.assertEqual(order_happy.seller_id, b_user.id)
+        self.assertEqual(order_happy.order_status, 'awaiting_seller')
+        self.assertEqual(order_happy.payment_status, 'paid')
+        seller_net_s = order_happy.seller_net_s
+        self.assertGreater(seller_net_s, 0)
+        wallet_before = get_wallet(b_user.id)
+        self.assertEqual(wallet_before['pending'], seller_net_s)
+        self.assertEqual(wallet_before['available'], 0)
+
+        open_buyer_order(a, order_happy.id)
+        self.assertEqual(
+            a.locator('.progress-step.is-current .step-label').inner_text().strip(),
+            'در انتظار فروشنده',
+        )
+        self.assertEqual(
+            a.locator('#guidance-heading').inner_text().strip(), 'حالا چه کار کنم؟'
+        )
+        guidance = a.locator('.order-guidance').inner_text()
+        self.assertIn('در انتظار پذیرش فروشنده', guidance)
+        self.assertIn('بازپرداخت کامل', guidance)
+        countdown = a.locator('.sla-countdown[data-countdown]')
+        self.assertTrue(countdown.is_visible())
+        a.wait_for_function(
+            "() => { const n = document.querySelector('.sla-countdown[data-countdown]');"
+            " return !!n && n.textContent.includes('ثانیه'); }"
+        )
+        first_tick = countdown.inner_text()
+        a.wait_for_function(
+            "(prev) => document.querySelector('.sla-countdown[data-countdown]')"
+            ".textContent !== prev",
+            arg=first_tick,
+        )
+        self._journey_shot(a, '13-buyer-order-awaiting-seller')
+
+        self._open_bell(b)
+        self.assertIn(TEXTS['new_paid_order'], b.content())
+        new_order_link = b.locator(
+            'a.notification-message', has_text=TEXTS['new_paid_order']
+        ).first
+        self._submit_and_wait(b, new_order_link)
+        self.assertIn('/sell/orders/', b.url)
+        self.assertIn(order_happy.order_number, b.content())
+        self.assertTrue(b.locator('.sla-countdown[data-countdown]').first.is_visible())
+        b.wait_for_function(
+            "() => { const n = document.querySelector('.sla-countdown[data-countdown]');"
+            " return !!n && n.textContent.includes('ثانیه'); }"
+        )
+        seller_guidance = b.locator('.order-guidance').first.inner_text()
+        self.assertIn('حالا چه کار کنم؟', seller_guidance)
+        self.assertIn('منتظر پذیرش شماست', seller_guidance)
+        self._journey_shot(b, '14-seller-new-order')
+
+        self._submit_and_wait(
+            b, b.locator(f'form[action="/sell/orders/{order_happy.id}/accept/"] button')
+        )
+        order_happy.refresh_from_db()
+        self.assertEqual(order_happy.order_status, 'accepted')
+        self._submit_and_wait(
+            b, b.locator(f'form[action="/sell/orders/{order_happy.id}/ready/"] button')
+        )
+        order_happy.refresh_from_db()
+        self.assertEqual(order_happy.order_status, 'ready_for_handover')
+        self._journey_shot(b, '15-seller-order-ready')
+
+        self._open_bell(a)
+        self.assertIn(TEXTS['seller_accepted'], a.content())
+        self.assertIn(TEXTS['ready_for_handover'], a.content())
+        self._journey_shot(a, '16-buyer-notifications')
+
+        open_buyer_order(a, order_happy.id)
+        accepted_html = a.content()
+        self.assertIn('اطلاعات تحویل', accepted_html)
+        self.assertIn(JOURNEY_DELIVERY_INSTRUCTIONS, accepted_html)
+        self._submit_and_wait(
+            a, a.locator(f'form[action="/orders/{order_happy.id}/received/"] button')
+        )
+        order_happy.refresh_from_db()
+        self.assertEqual(order_happy.order_status, 'completed')
+        self.assertEqual(order_happy.settlement_status, 'credited')
+        self.assertIn('تکمیل شده', a.locator('.order-guidance').inner_text())
+        wallet_after = get_wallet(b_user.id)
+        self.assertEqual(wallet_after['pending'], 0)
+        self.assertEqual(wallet_after['available'], seller_net_s)
+        self.assertTrue(ledger_is_balanced())
+        self.assertTrue(wallet_matches_ledger(b_user.id))
+        self._journey_shot(a, '17-buyer-order-completed')
+
+        self._account_menu_link(b, '/sell/wallet/')
+        sales_history = b.locator('#sales-history').inner_text()
+        self.assertIn(order_happy.order_number, sales_history)
+        self.assertIn(JOURNEY_A_NAME, sales_history)
+        self.assertNotIn(JOURNEY_A_PHONE, sales_history)
+        self.assertNotIn(JOURNEY_A_PHONE, b.content())
+        self._journey_shot(b, '18-seller-wallet-sales')
+        self._account_menu_link(b, '/sell/sales/')
+        sales_page = b.content()
+        self.assertIn(order_happy.order_number, sales_page)
+        self.assertIn(JOURNEY_A_NAME, sales_page)
+        self.assertNotIn(JOURNEY_A_PHONE, sales_page)
+
+        # ------------------------------------------------------------------
+        # 5. Payout: B submits fake identity + IBAN, admin approves, B asks
+        #    for the full available amount, admin marks it paid; secrets stay
+        #    masked on the seller pages.
+        # ------------------------------------------------------------------
+        self._account_menu_link(b, '/sell/wallet/')
+        b.fill('#legal_name', FAKE_LEGAL_NAME)
+        b.fill('#national_id', FAKE_NATIONAL_ID)
+        b.fill('#iban', FAKE_IBAN)
+        self._submit_and_wait(
+            b, b.locator('form[action="/sell/wallet/payout-details/"] button')
+        )
+        self.assertEqual(
+            SellerProfile.objects.get(user_id=b_user.id).payout_details_status,
+            DETAILS_PENDING,
+        )
+        details_html = b.content()
+        self.assertIn(mask_iban(FAKE_IBAN), details_html)
+        self.assertIn(mask_national_id(FAKE_NATIONAL_ID), details_html)
+        self.assertNotIn(FAKE_IBAN, details_html)
+        self.assertNotIn(FAKE_NATIONAL_ID, details_html)
+        self._journey_shot(b, '19-seller-payout-details')
+
+        self._account_menu_link(admin, '/manage/payouts/')
+        details_form = admin.locator(
+            f'form[action="/manage/payouts/details/{b_user.id}/approve/"]'
+        )
+        details_form.locator('input[name="reason"]').fill('تأیید اطلاعات آزمایشی')
+        self._submit_and_wait(admin, details_form.locator('button[type=submit]'))
+        self.assertEqual(
+            SellerProfile.objects.get(user_id=b_user.id).payout_details_status,
+            DETAILS_APPROVED,
+        )
+
+        self._account_menu_link(b, '/sell/wallet/')
+        available = get_wallet(b_user.id)['available']
+        self.assertEqual(available, seller_net_s)
+        b.fill('#amount', str(available))
+        self._submit_and_wait(
+            b, b.locator('form[action="/sell/wallet/payouts/request/"] button')
+        )
+        payout = PayoutRequest.objects.get(seller_id=b_user.id)
+        self.assertEqual(payout.status, STATUS_REQUESTED)
+        self.assertEqual(payout.amount, available)
+        self.assertTrue(payout.payout_ref.startswith('PO-'))
+        wallet_hold = get_wallet(b_user.id)
+        self.assertEqual(wallet_hold['available'], 0)
+        self.assertEqual(wallet_hold['payout_hold'], available)
+        self._journey_shot(b, '20-seller-payout-requested')
+
+        self._account_menu_link(admin, '/manage/payouts/')
+        paid_form = admin.locator(
+            f'form[action="/manage/payouts/{payout.id}/mark-paid/"]'
+        )
+        paid_form.locator(f'#bank-reference-{payout.id}').fill(JOURNEY_BANK_REF)
+        self._submit_and_wait(admin, paid_form.locator('button[type=submit]'))
+        payout.refresh_from_db()
+        self.assertEqual(payout.status, STATUS_PAID)
+        self.assertEqual(payout.bank_reference, JOURNEY_BANK_REF)
+        wallet_paid = get_wallet(b_user.id)
+        self.assertEqual(wallet_paid['available'], 0)
+        self.assertEqual(wallet_paid['payout_hold'], 0)
+        self.assertEqual(wallet_paid['lifetime_paid_out'], available)
+        self.assertTrue(ledger_is_balanced())
+
+        self._account_menu_link(b, '/sell/wallet/')
+        paid_html = b.content()
+        self.assertIn(payout.payout_ref, paid_html)
+        self.assertIn(JOURNEY_BANK_REF, paid_html)
+        self.assertIn(mask_iban(FAKE_IBAN), paid_html)
+        self.assertNotIn(FAKE_IBAN, paid_html)
+        self.assertNotIn(FAKE_NATIONAL_ID, paid_html)
+        self._journey_shot(b, '21-seller-paid-out')
+
+        # ------------------------------------------------------------------
+        # 6a. Failure flow: seller rejects; the refund stays pending until the
+        #     admin runs the real jobs from Demo Controls, then completes.
+        # ------------------------------------------------------------------
+        self._buy_product(a, product, scenario='S1')
+        order_rej = Order.objects.filter(buyer_id=a_user.id).latest('id')
+        order_rej.refresh_from_db()
+        self.assertEqual(order_rej.order_status, 'awaiting_seller')
+        self.assertEqual(order_rej.payment_status, 'paid')
+
+        self._account_menu_link(b, '/sell/orders/')
+        self.assertIn(order_rej.order_number, b.content())
+        b.fill(f'#reject-reason-{order_rej.id}', 'ناموجود شد')
+        self._submit_and_wait(
+            b, b.locator(f'form[action="/sell/orders/{order_rej.id}/reject/"] button')
+        )
+        order_rej.refresh_from_db()
+        self.assertEqual(order_rej.order_status, 'rejected')
+        self.assertEqual(order_rej.payment_status, 'refund_pending')
+        self.assertNotIn(order_rej.order_number, b.locator('main').inner_text())
+
+        self._account_menu_link(admin, '/demo/controls/')
+        self._submit_and_wait(
+            admin, admin.locator('form[action="/demo/controls/run-jobs/"] button')
+        )
+        self.assertIn('/demo/controls/', admin.url)
+        order_rej.refresh_from_db()
+        self.assertEqual(order_rej.order_status, 'rejected')
+        self.assertEqual(order_rej.payment_status, 'refunded')
+        self.assertTrue(ledger_is_balanced())
+
+        self._open_bell(a)
+        a_html = a.content()
+        self.assertIn(TEXTS['order_rejected'], a_html)
+        self.assertIn(TEXTS['refund_pending'], a_html)
+        self.assertIn(TEXTS['refund_completed'], a_html)
+        self._journey_shot(a, '22-buyer-refund-notifications')
+
+        open_buyer_order(a, order_rej.id)
+        rejected_alert = a.locator('.order-status-alert.status-rejected')
+        self.assertEqual(
+            rejected_alert.inner_text().strip(),
+            'فروشنده سفارش را رد کرد و مبلغ به‌طور کامل بازپرداخت شد.',
+        )
+        self._journey_shot(a, '23-buyer-order-rejected-refunded')
+
+        # ------------------------------------------------------------------
+        # 6b. Failure flow: buyer closes the mock gateway without paying
+        #     (S4); the order stays pending_payment with an active reservation
+        #     and the buyer sees the payment-step guidance/countdown.
+        # ------------------------------------------------------------------
+        a.goto(base + f'/products/{product.id}/')
+        self._submit_and_wait(
+            a, a.locator('form[action="/cart/items/add/"] button[type=submit]')
+        )
+        self.assertIn('/cart/', a.url)
+        self._submit_and_wait(a, a.locator('a[href="/checkout/"]'))
+        self.assertIn('/checkout/', a.url)
+        self._submit_and_wait(a, a.locator('#pay-btn'))
+        self.assertIn('/mock-gateway/pay/', a.url)
+        a.locator('button[name="scenario"][value="S4"]').last.click()
+        a.wait_for_selector(
+            'p[role="status"]:has-text("پنجره پرداخت بسته شد؛ به فروشگاه اطلاعی داده نشد.")'
+        )
+        self.assertIn('/mock-gateway/pay/', a.url)
+        order_unpaid = Order.objects.filter(buyer_id=a_user.id).latest('id')
+        order_unpaid.refresh_from_db()
+        self.assertEqual(order_unpaid.store_id, store.id)
+        self.assertEqual(order_unpaid.order_status, 'pending_payment')
+        self.assertEqual(order_unpaid.payment_status, 'initiated')
+        self.assertTrue(
+            StockReservation.objects.filter(
+                order_item_id__in=OrderItem.objects.filter(
+                    order_id=order_unpaid.id
+                ).values('id'),
+                status='active',
+            ).exists()
+        )
+
+        self._account_menu_link(a, '/orders/')
+        self.assertIn(order_unpaid.order_number, a.content())
+        self.assertIn('در انتظار پرداخت', a.content())
+        self._submit_and_wait(
+            a, a.locator(f'a[href="/orders/{order_unpaid.id}/"]')
+        )
+        self.assertEqual(
+            a.locator('.progress-step.is-current .step-label').inner_text().strip(),
+            'پرداخت',
+        )
+        self.assertIn(
+            'هنوز پرداختی انجام نشده است', a.locator('.order-guidance').inner_text()
+        )
+        unpaid_countdown = a.locator('.sla-countdown[data-countdown]')
+        self.assertTrue(unpaid_countdown.is_visible())
+        a.wait_for_function(
+            "() => { const n = document.querySelector('.sla-countdown[data-countdown]');"
+            " return !!n && n.textContent.includes('ثانیه'); }"
+        )
+        self._journey_shot(a, '24-buyer-order-unpaid')
+
+        # ------------------------------------------------------------------
+        # 6c. Failure flow: seller misses the SLA. The admin lowers the seller
+        #     SLA through Demo Controls, the test backdates only that order's
+        #     deadline in the DB, the jobs cancel + refund it, then the timer
+        #     is restored through the UI.
+        # ------------------------------------------------------------------
+        self._account_menu_link(admin, '/demo/controls/')
+        ttl_value = admin.locator('#id_reservation_ttl_min').input_value()
+        admin.locator('#id_seller_sla_min').fill('1')
+        auto_value = admin.locator('#id_auto_complete_min').input_value()
+        self._submit_and_wait(
+            admin, admin.locator('form[action="/demo/controls/timers/"] button')
+        )
+        self.assertIn('تایمرهای نمایش ذخیره شدند.', admin.content())
+        self.assertEqual(admin.locator('#id_seller_sla_min').input_value(), '1')
+
+        self._buy_product(a, product, scenario='S1')
+        order_sla = Order.objects.filter(buyer_id=a_user.id).latest('id')
+        order_sla.refresh_from_db()
+        self.assertEqual(order_sla.store_id, store.id)
+        self.assertEqual(order_sla.order_status, 'awaiting_seller')
+        self.assertEqual(order_sla.payment_status, 'paid')
+        self.assertIsNotNone(order_sla.sla_deadline_at)
+        # Test-only time backdating after the timer was set via the real UI.
+        Order.objects.filter(pk=order_sla.id).update(
+            sla_deadline_at=timezone.now() - timedelta(minutes=1)
+        )
+
+        self._account_menu_link(admin, '/demo/controls/')
+        self._submit_and_wait(
+            admin, admin.locator('form[action="/demo/controls/run-jobs/"] button')
+        )
+        order_sla.refresh_from_db()
+        self.assertEqual(order_sla.order_status, 'cancelled')
+        self.assertEqual(order_sla.payment_status, 'refunded')
+        self.assertTrue(ledger_is_balanced())
+
+        self._open_bell(a)
+        sla_notifications = a.content()
+        self.assertIn(TEXTS['order_cancelled'], sla_notifications)
+        self.assertIn(TEXTS['refund_pending'], sla_notifications)
+        self.assertIn(TEXTS['refund_completed'], sla_notifications)
+        self._journey_shot(a, '25-buyer-cancel-notifications')
+
+        open_buyer_order(a, order_sla.id)
+        cancelled_alert = a.locator('.order-status-alert.status-cancelled')
+        self.assertEqual(
+            cancelled_alert.inner_text().strip(),
+            'این سفارش لغو شد و مبلغ به‌طور کامل بازپرداخت شد.',
+        )
+        self._journey_shot(a, '26-buyer-order-cancelled-refunded')
+
+        # Restore the seller SLA timer via Demo Controls.
+        self._account_menu_link(admin, '/demo/controls/')
+        admin.locator('#id_reservation_ttl_min').fill(ttl_value)
+        admin.locator('#id_seller_sla_min').fill('5')
+        admin.locator('#id_auto_complete_min').fill(auto_value)
+        self._submit_and_wait(
+            admin, admin.locator('form[action="/demo/controls/timers/"] button')
+        )
+        self.assertIn('تایمرهای نمایش ذخیره شدند.', admin.content())
+        self.assertEqual(admin.locator('#id_seller_sla_min').input_value(), '5')
+
+        # ------------------------------------------------------------------
+        # 6d. Failure flow: buyer already paid and then adds the same product
+        #     to the cart again; seller deactivates the store midway. New
+        #     purchase is blocked in cart/checkout and on the server, while
+        #     the paid order still goes accept -> ready -> received.
+        # ------------------------------------------------------------------
+        self._buy_product(a, product, scenario='S1')
+        order_deact = Order.objects.filter(buyer_id=a_user.id).latest('id')
+        order_deact.refresh_from_db()
+        self.assertEqual(order_deact.store_id, store.id)
+        self.assertEqual(order_deact.order_status, 'awaiting_seller')
+        self.assertEqual(order_deact.payment_status, 'paid')
+
+        a.goto(base + f'/products/{product.id}/')
+        self._submit_and_wait(
+            a, a.locator('form[action="/cart/items/add/"] button[type=submit]')
+        )
+        self.assertIn('/cart/', a.url)
+        self.assertIn(JOURNEY_PRODUCT_NAME, a.content())
+
+        self._account_menu_link(b, '/sell/store/')
+        b.locator('#deactivate-store-panel summary').click()
+        self._submit_and_wait(
+            b,
+            b.locator('#deactivate-store-panel form button[type=submit]'),
+        )
+        self.assertIn('فروشگاه غیرفعال شد', b.content())
+        store.refresh_from_db()
+        self.assertEqual(store.status, 'inactive')
+        self._journey_shot(b, '27-seller-store-deactivated')
+
+        a.goto(base + '/')
+        home_after = a.content()
+        self.assertNotIn(f'/products/{product.id}/', home_after)
+        self.assertNotIn(JOURNEY_PRODUCT_NAME, home_after)
+        a.goto(base + f'/categories/{category.id}/')
+        self.assertNotIn(JOURNEY_STORE_NAME, a.content())
+        a.goto(base + '/search/?q=' + quote(JOURNEY_PRODUCT_NAME))
+        self.assertNotIn(f'/products/{product.id}/', a.content())
+        self.assertEqual(
+            a_context.request.get(base + f'/products/{product.id}/').status, 404
+        )
+        self.assertEqual(
+            anon_context.request.get(base + f'/products/{product.id}/').status, 404
+        )
+
+        a.locator('nav.navbar a[href="/cart/"]').click()
+        a.wait_for_url('**/cart/')
+        cart_html = a.content()
+        self.assertIn('ناموجود یا موجودی ناکافی', cart_html)
+        cart_alert = a.locator('[role="alert"]')
+        self.assertIn(
+            'یک یا چند قلم سبد خرید دیگر قابل خرید نیست', cart_alert.inner_text()
+        )
+        self._journey_shot(a, '28-buyer-cart-unavailable')
+
+        self._submit_and_wait(a, a.locator('a[href="/checkout/"]'))
+        self.assertIn('/checkout/', a.url)
+        self.assertIn(
+            'یک یا چند قلم دیگر قابل خرید نیست و پرداخت مسدود است.',
+            a.locator('[role="alert"]').inner_text(),
+        )
+        self._journey_shot(a, '29-buyer-checkout-blocked')
+
+        orders_before = Order.objects.filter(buyer_id=a_user.id).count()
+        self._submit_and_wait(a, a.locator('#pay-btn'))
+        self.assertIn('/checkout/', a.url)
+        self.assertIn(
+            'یکی از اقلام دیگر در دسترس نیست؛ سبد را بررسی کنید.', a.content()
+        )
+        self.assertEqual(
+            Order.objects.filter(buyer_id=a_user.id).count(), orders_before
+        )
+
+        # The paid order placed before deactivation still completes normally.
+        self._account_menu_link(b, '/sell/orders/')
+        self.assertIn(order_deact.order_number, b.content())
+        self._submit_and_wait(
+            b, b.locator(f'form[action="/sell/orders/{order_deact.id}/accept/"] button')
+        )
+        order_deact.refresh_from_db()
+        self.assertEqual(order_deact.order_status, 'accepted')
+        self._submit_and_wait(
+            b, b.locator(f'form[action="/sell/orders/{order_deact.id}/ready/"] button')
+        )
+        order_deact.refresh_from_db()
+        self.assertEqual(order_deact.order_status, 'ready_for_handover')
+
+        open_buyer_order(a, order_deact.id)
+        deact_detail = a.content()
+        self.assertIn('اطلاعات تحویل', deact_detail)
+        self.assertIn(JOURNEY_DELIVERY_INSTRUCTIONS, deact_detail)
+        self._submit_and_wait(
+            a, a.locator(f'form[action="/orders/{order_deact.id}/received/"] button')
+        )
+        order_deact.refresh_from_db()
+        self.assertEqual(order_deact.order_status, 'completed')
+        self.assertEqual(order_deact.settlement_status, 'credited')
+        self._journey_shot(a, '30-buyer-order-completed-after-deactivation')
+
+        wallet_final = get_wallet(b_user.id)
+        self.assertEqual(wallet_final['pending'], 0)
+        self.assertEqual(wallet_final['payout_hold'], 0)
+        self.assertEqual(wallet_final['available'], order_deact.seller_net_s)
+        self.assertTrue(ledger_is_balanced())
+        self.assertTrue(wallet_matches_ledger(b_user.id))
+
+        self._account_menu_link(b, '/sell/wallet/')
+        final_history = b.locator('#sales-history').inner_text()
+        self.assertIn(order_deact.order_number, final_history)
+        self.assertIn(JOURNEY_A_NAME, final_history)
+        self.assertNotIn(JOURNEY_A_PHONE, final_history)
+        self.assertNotIn(JOURNEY_A_PHONE, b.content())
+        self._journey_shot(b, '31-seller-wallet-final')
+
+        self._assert_no_console_errors(a, 'journey-buyer')
+        self._assert_no_console_errors(b, 'journey-seller')
+        self._assert_no_console_errors(admin, 'journey-admin')
+        self._assert_no_console_errors(anon, 'journey-anon')

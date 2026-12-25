@@ -3,12 +3,94 @@
 {% block title %}فروشگاه من{% endblock %}
 {% block content %}
 <section aria-labelledby="seller-store-heading">
+  <p><a href="{% url 'seller_panel' %}">بازگشت به پنل فروشنده</a></p>
   <h1 id="seller-store-heading">فروشگاه من</h1>
   {% if store %}
   <p>نام: <strong>{{ store.name|escape }}</strong></p>
-  <p>وضعیت: <strong>{{ store.status }}</strong></p>
+  <p>وضعیت: <strong class="{% if store.status == 'active' %}status-visible{% else %}status-anonymous{% endif %}">{{ store.status_label|escape }}</strong></p>
   {% if store.completed_count_display %}<p>{{ store.completed_count_display }} تکمیل‌شده</p>{% endif %}
+  {% if store.status == 'deleted' %}
+  <div class="alert-warning" id="store-deleted-readonly">
+    <p>این فروشگاه به‌صورت دائمی حذف شده و فقط خواندنی است؛ نه محصولی برای خریداران نمایش داده می‌شود و نه امکان افزودن یا ویرایش محصول وجود دارد.</p>
+    <p>سفارش‌ها، اطلاعات و تاریخچهٔ فروشگاه برای تو باقی می‌ماند. این فروشگاه دیگر قابل فعال‌سازی یا بازگشت نیست و با همین حساب نمی‌توانی فروشگاه تازه‌ای بسازی.</p>
+  </div>
+  <p><a class="btn" href="{% url 'seller_products' %}">مشاهدهٔ محصولات (فقط خواندنی)</a></p>
+  {% else %}
   <p><a class="btn" href="{% url 'seller_products' %}">مدیریت محصولات</a></p>
+
+  <section aria-labelledby="store-edit-heading">
+    <h2 id="store-edit-heading">ویرایش اطلاعات فروشگاه</h2>
+    {% if edit_form %}
+    <form method="post" action="{% url 'seller_store' %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="update">
+      {{ edit_form.as_p }}
+      <button type="submit">ذخیرهٔ اطلاعات فروشگاه</button>
+    </form>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="store-status-heading">
+    <h2 id="store-status-heading">وضعیت فروشگاه</h2>
+    {% if store.status == 'active' %}
+    <p>فروشگاه تو فعال است و محصولاتت در صفحهٔ اصلی، دسته‌بندی‌ها و جستجو دیده می‌شوند.</p>
+    <details id="deactivate-store-panel">
+      <summary>غیرفعال کردن فروشگاه</summary>
+      <form method="post" action="{% url 'seller_store' %}" class="seller-actions">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="deactivate">
+        <input type="hidden" name="confirm" value="1">
+        <p>با غیرفعال شدن، فروشگاه و محصولاتت از صفحهٔ اصلی، دسته‌بندی‌ها، جستجو و صفحهٔ محصول برای خریداران پنهان می‌شوند و خرید جدید ممکن نیست. سفارش‌های پرداخت‌شدهٔ قبلی همچنان برای تو و خریدار نمایش داده می‌شوند و می‌توانی به آن‌ها رسیدگی کنی. اطلاعاتت حذف نمی‌شود و هر زمان می‌توانی دوباره فعال کنی.</p>
+        <button type="submit" class="btn-secondary">تأیید غیرفعال‌سازی فروشگاه</button>
+      </form>
+    </details>
+    {% else %}
+    <p>فروشگاه تو غیرفعال است؛ محصولاتت برای خریداران نمایش داده نمی‌شوند و خرید جدید ممکن نیست. سفارش‌های پرداخت‌شدهٔ قبلی همچنان قابل انجام‌اند.</p>
+    <details id="activate-store-panel">
+      <summary>فعال‌سازی دوبارهٔ فروشگاه</summary>
+      <form method="post" action="{% url 'seller_store' %}" class="seller-actions">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="activate">
+        <input type="hidden" name="confirm" value="1">
+        <p>با فعال‌سازی دوباره، فروشگاه و محصولات فعالِ تو دوباره در صفحهٔ اصلی، دسته‌بندی‌ها و جستجو برای خریداران نمایش داده می‌شوند.</p>
+        <button type="submit">تأیید فعال‌سازی دوباره</button>
+      </form>
+    </details>
+    {% endif %}
+  </section>
+
+  <section aria-labelledby="store-delete-heading">
+    <h2 id="store-delete-heading">حذف دائمی فروشگاه</h2>
+    {% if delete_blockers %}
+    <div class="alert-warning" id="store-delete-blockers">
+      <p>تا این موارد حل نشوند، حذف دائمی فروشگاه ممکن نیست:</p>
+      <ul>
+        {% for reason in delete_blockers %}<li>{{ reason|escape }}</li>{% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+    <details id="delete-store-panel">
+      <summary>حذف دائمی فروشگاه</summary>
+      <div class="consent-box">
+        <p>با حذف دائمی، فروشگاه و محصولاتش برای خریداران ناپدید می‌شوند و محصولات دیگر در صفحهٔ اصلی، دسته‌بندی‌ها، جستجو و صفحهٔ محصول دیده نمی‌شوند. سفارش‌ها، اطلاعات و تاریخچهٔ فروشگاه برای تو باقی می‌ماند، اما این کار قابل بازگشت نیست؛ نه می‌توانی فروشگاه را دوباره فعال کنی و نه با همین حساب فروشگاه تازه‌ای بسازی.</p>
+        <p><small>حذف فقط وقتی ممکن است که سفارش در حال انجام (حتی در انتظار پرداخت)، بازپرداخت باز، درخواست پرداخت باز، موجودی مثبت کیف پول یا رزرو موجودی فعال نداشته باشی. محصولات در همان لحظه غیرفعال می‌شوند تا رزرو موجودی بلاتکلیف نماند.</small></p>
+        {% if delete_blockers %}
+        <p>ابتدا موارد بالا را حل کن؛ بعد از آن می‌توانی نام فروشگاه را برای تأیید حذف وارد کنی.</p>
+        {% else %}
+        <form method="post" action="{% url 'seller_store' %}" id="delete-store-form">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="delete">
+          <input type="hidden" name="confirm" value="1">
+          <p>
+            <label for="delete-store-typed-name">برای تأیید حذف دائمی، نام دقیق فروشگاه را بنویس: <strong>{{ store.name|escape }}</strong></label>
+            <input id="delete-store-typed-name" type="text" name="typed_name" autocomplete="off" required>
+          </p>
+          <button type="submit" class="btn-danger">حذف دائمی فروشگاه</button>
+        </form>
+        {% endif %}
+      </div>
+    </details>
+  </section>
 
   <div class="consent-box" id="public-room-consent">
     <h2>نمایش مکان عمومی 🏠</h2>
@@ -18,7 +100,7 @@
     <p>وضعیت فعلی: <span class="status-anonymous">ناشناس (فقط عبارت عمومی مثل «یک سفارش…» نمایش داده می‌شود)</span></p>
     {% endif %}
     <p><small>این برچسب کاملاً اختیاری است و هر زمان می‌توانی خاموشش کنی. خوابگاه/ساختمان خصوصی تو هیچ‌وقت عمومی نمی‌شود.</small></p>
-    <form method="post" action="{% url 'seller_room_consent' %}">
+    <form method="post" action="{{ room_consent_action }}">
       {% csrf_token %}
       <input type="hidden" name="next" value="{% url 'seller_store' %}">
       <p>
@@ -31,6 +113,7 @@
       </div>
     </form>
   </div>
+  {% endif %}
   {% else %}
     {% if can_create %}
     <h2>ایجاد فروشگاه</h2>
